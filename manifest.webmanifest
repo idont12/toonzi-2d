@@ -1,0 +1,22 @@
+{
+  "name": "Toonzi 2D",
+  "short_name": "Toonzi",
+  "description": "Make 2D animations: draw, rig, key and export to video, the web, Unity, Godot and Blender.",
+  "id": "./",
+  "start_url": "./?app",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "background_color": "#FFFFFF",
+  "theme_color": "#FFFFFF",
+  "categories": ["graphics", "design", "productivity"],
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/logo.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "file_handlers": [
+    { "action": "./?app", "accept": { "application/json": [".json"] } }
+  ]
+}

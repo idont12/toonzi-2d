@@ -11,7 +11,9 @@
      sizeMin, sizeMax, sizeEnd       random size at birth, from … to; size at the end of life (× the size)
      color, color2, colorMode        'life': color fades to color2 as it ages; 'random': each one picks between the two
      ptSrc, ptPick          ptShape 'pictures': the layer whose frames are the pictures; 'random' or 'life' (in order over each one's life)
-     fade, ptGlow, ptShape, spin, area   fade out at the end; add light (bright where they overlap); circle / soft / square / star / spark / ring; turn (deg/s, random ±); born inside a circle this wide
+     fade, ptGlow, ptShape, spin    fade out at the end; add light (bright where they overlap); circle / soft / square / star / spark / ring; turn (deg/s, random ±)
+     ptArea, area, areaH    where they are born: 'point', 'line' (area long), 'circle' (inside, area wide), 'ring' (on its edge), 'box' (area × areaH)
+     ptLook                 the look it started from (fire, snow…): its icon in the layer list
    On the stage, the selected layer shows an arrow: drag its tip to set the direction and the speed (Shift: 15° steps).
    Game engines: js/io/godot.js makes a CPUParticles2D and js/io/unity.js a ParticleSystem with the same settings. */
 'use strict';
@@ -19,15 +21,15 @@
   const U = SB.util, S = SB.state, tree = SB.tree, TR = SB.tracks, X = SB.xf, h = U.h;
   const MAX = 3000, ARROW = 0.4; // the arrow is 0.4 px long per px/s of speed
   const DEF = { emitOn: true, emit: 'stream', rate: 40, count: 60, every: 2, repeat: true, prewarm: true, life: 1.6, lifeVar: 0.3, ptSpeed: 260, speedVar: 0.3, ptDir: -90, ptSpread: 25,
-    ptGravity: 200, drag: 0, sizeMin: 8, sizeMax: 22, sizeEnd: 0.2, color: '#FFB020', color2: '#FF4F8B', colorMode: 'life', fade: true, ptGlow: false, ptShape: 'circle', spin: 0, area: 0, seed: 1, ptSrc: '', ptPick: 'random', ptSpace: 'local' };
+    ptGravity: 200, drag: 0, sizeMin: 8, sizeMax: 22, sizeEnd: 0.2, color: '#FFB020', color2: '#FF4F8B', colorMode: 'life', fade: true, ptGlow: false, ptShape: 'circle', spin: 0, area: 0, seed: 1, ptSrc: '', ptPick: 'random', ptSpace: 'local', ptArea: 'circle', areaH: 120 };
   const PRESETS = {
-    fire: { label: 'Fire', v: { emit: 'stream', rate: 90, life: 1, lifeVar: 0.4, ptSpeed: 230, speedVar: 0.4, ptDir: -90, ptSpread: 12, ptGravity: -120, drag: 0.9, sizeMin: 50, sizeMax: 90, sizeEnd: 0.15, color: '#FFD23F', color2: '#FF3D1F', colorMode: 'life', fade: true, ptGlow: true, ptShape: 'soft', spin: 0, area: 40 } },
+    fire: { label: 'Fire', v: { emit: 'stream', rate: 90, life: 1, lifeVar: 0.4, ptSpeed: 230, speedVar: 0.4, ptDir: -90, ptSpread: 12, ptGravity: -120, drag: 0.9, sizeMin: 50, sizeMax: 90, sizeEnd: 0.15, color: '#FFD23F', color2: '#FF3D1F', colorMode: 'life', fade: true, ptGlow: true, ptShape: 'soft', spin: 0, area: 40, ptArea: 'line' } },
     smoke: { label: 'Smoke', v: { emit: 'stream', rate: 22, life: 3.4, lifeVar: 0.3, ptSpeed: 80, speedVar: 0.4, ptDir: -90, ptSpread: 16, ptGravity: -25, drag: 0.4, sizeMin: 60, sizeMax: 110, sizeEnd: 2.4, color: '#77737F', color2: '#C9C5D2', colorMode: 'life', fade: true, ptGlow: false, ptShape: 'soft', spin: 0, area: 20 } },
-    snow: { label: 'Snow', v: { emit: 'stream', rate: 30, life: 7, lifeVar: 0.2, ptSpeed: 60, speedVar: 0.5, ptDir: 90, ptSpread: 20, ptGravity: 8, drag: 0, sizeMin: 5, sizeMax: 14, sizeEnd: 1, color: '#FFFFFF', color2: '#DDE8FF', colorMode: 'random', fade: true, ptGlow: false, ptShape: 'circle', spin: 0, area: 900 } },
-    rain: { label: 'Rain', v: { emit: 'stream', rate: 90, life: 1.2, lifeVar: 0.1, ptSpeed: 900, speedVar: 0.15, ptDir: 100, ptSpread: 2, ptGravity: 400, drag: 0, sizeMin: 3, sizeMax: 5, sizeEnd: 1, color: '#9CC8FF', color2: '#6FA8F0', colorMode: 'random', fade: false, ptGlow: false, ptShape: 'spark', spin: 0, area: 1000 } },
+    snow: { label: 'Snow', v: { emit: 'stream', rate: 30, life: 7, lifeVar: 0.2, ptSpeed: 60, speedVar: 0.5, ptDir: 90, ptSpread: 20, ptGravity: 8, drag: 0, sizeMin: 5, sizeMax: 14, sizeEnd: 1, color: '#FFFFFF', color2: '#DDE8FF', colorMode: 'random', fade: true, ptGlow: false, ptShape: 'circle', spin: 0, area: 900, ptArea: 'line' } },
+    rain: { label: 'Rain', v: { emit: 'stream', rate: 90, life: 1.2, lifeVar: 0.1, ptSpeed: 900, speedVar: 0.15, ptDir: 100, ptSpread: 2, ptGravity: 400, drag: 0, sizeMin: 3, sizeMax: 5, sizeEnd: 1, color: '#9CC8FF', color2: '#6FA8F0', colorMode: 'random', fade: false, ptGlow: false, ptShape: 'spark', spin: 0, area: 1000, ptArea: 'line' } },
     confetti: { label: 'Confetti', v: { emit: 'burst', count: 140, every: 3, repeat: true, life: 2.8, lifeVar: 0.3, ptSpeed: 700, speedVar: 0.45, ptDir: -90, ptSpread: 50, ptGravity: 900, drag: 1.4, sizeMin: 10, sizeMax: 20, sizeEnd: 1, color: '#FF4F8B', color2: '#3EC6A8', colorMode: 'random', fade: true, ptGlow: false, ptShape: 'square', spin: 360, area: 10 } },
     sparkles: { label: 'Sparkles', v: { emit: 'stream', rate: 26, life: 1.1, lifeVar: 0.4, ptSpeed: 60, speedVar: 0.6, ptDir: -90, ptSpread: 180, ptGravity: 0, drag: 1, sizeMin: 10, sizeMax: 26, sizeEnd: 0, color: '#FFF3B0', color2: '#FFD84D', colorMode: 'random', fade: true, ptGlow: true, ptShape: 'star', spin: 90, area: 120 } },
-    bubbles: { label: 'Bubbles', v: { emit: 'stream', rate: 8, life: 4, lifeVar: 0.3, ptSpeed: 90, speedVar: 0.4, ptDir: -90, ptSpread: 12, ptGravity: -10, drag: 0.2, sizeMin: 12, sizeMax: 34, sizeEnd: 1.2, color: '#BDEBFF', color2: '#FFFFFF', colorMode: 'random', fade: true, ptGlow: false, ptShape: 'ring', spin: 0, area: 60 } },
+    bubbles: { label: 'Bubbles', v: { emit: 'stream', rate: 8, life: 4, lifeVar: 0.3, ptSpeed: 90, speedVar: 0.4, ptDir: -90, ptSpread: 12, ptGravity: -10, drag: 0.2, sizeMin: 12, sizeMax: 34, sizeEnd: 1.2, color: '#BDEBFF', color2: '#FFFFFF', colorMode: 'random', fade: true, ptGlow: false, ptShape: 'ring', spin: 0, area: 60, ptArea: 'line' } },
     magic: { label: 'Magic trail', v: { emit: 'stream', rate: 60, life: 1.2, lifeVar: 0.5, ptSpeed: 40, speedVar: 0.8, ptDir: 90, ptSpread: 180, ptGravity: 60, drag: 0.5, sizeMin: 4, sizeMax: 12, sizeEnd: 0, color: '#B794FF', color2: '#5BE7FF', colorMode: 'life', fade: true, ptGlow: true, ptShape: 'star', spin: 180, area: 10 } },
   };
   const val = (v, k) => v[k] ?? DEF[k];
@@ -53,7 +55,7 @@
       const L = life * (1 - lv * rnd(seed, n, 1)), age = lt - tb; if (age < 0 || age >= L || !sending(tb)) continue;
       const sp = at('ptSpeed', tb) * (1 + U.clamp(val(v, 'speedVar'), 0, 1) * (2 * rnd(seed, n, 2) - 1)), ang = (at('ptDir', tb) + at('ptSpread', tb) * (2 * rnd(seed, n, 3) - 1)) * Math.PI / 180;
       const vx = Math.cos(ang) * sp, vy = Math.sin(ang) * sp, g = at('ptGravity', tb), k = Math.max(0, val(v, 'drag'));
-      const ar = val(v, 'area') / 2 * Math.sqrt(rnd(seed, n, 4)), aa = rnd(seed, n, 5) * Math.PI * 2, x0 = Math.cos(aa) * ar, y0 = Math.sin(aa) * ar;
+      const [x0, y0] = bornAt(v, seed, n);
       let x, y, cvx, cvy, gy, gvy; // air drag k: speed falls off as e^(−k·age); gravity keeps pulling
       if (k > 1e-4) { const e = Math.exp(-k * age), f = (1 - e) / k; x = x0 + vx * f; y = y0 + vy * f; gy = g / k * (age - f); cvx = vx * e; cvy = vy * e; gvy = g / k * (1 - e); }
       else { x = x0 + vx * age; y = y0 + vy * age; gy = 0.5 * g * age * age; cvx = vx; cvy = vy; gvy = g * age; }
@@ -68,6 +70,22 @@
       if (out.length >= MAX) break;
     }
     return out;
+  }
+  /** Where particle n is born, in the layer's space (from Born on: a point, a line, inside a circle, on a ring, in a box). */
+  function bornAt(v, seed, n) {
+    const A = Math.max(0, val(v, 'area')), k = val(v, 'ptArea'), r4 = rnd(seed, n, 4), r5 = rnd(seed, n, 5);
+    if (k === 'point' || A <= 0) return [0, 0];
+    if (k === 'line') return [(r4 - 0.5) * A, 0];
+    if (k === 'box') return [(r4 - 0.5) * A, (r5 - 0.5) * Math.max(0, val(v, 'areaH'))];
+    const aa = r5 * Math.PI * 2, ar = k === 'ring' ? A / 2 : A / 2 * Math.sqrt(r4); return [Math.cos(aa) * ar, Math.sin(aa) * ar];
+  }
+  /** The outline of where they are born (for the stage): [x, y, …] in the layer's space, closed unless it is a line. */
+  function bornShape(v) {
+    const A = Math.max(0, val(v, 'area')), k = val(v, 'ptArea'), H = Math.max(0, val(v, 'areaH'));
+    if (k === 'point' || A <= 0) return null;
+    if (k === 'line') return { pts: [-A / 2, 0, A / 2, 0], closed: false };
+    if (k === 'box') return { pts: [-A / 2, -H / 2, A / 2, -H / 2, A / 2, H / 2, -A / 2, H / 2], closed: true };
+    const pts = []; for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2; pts.push(Math.cos(a) * A / 2, Math.sin(a) * A / 2); } return { pts, closed: true };
   }
   /** ptSpace 'world': for a birth time tb, how the layer was then, in its space now: { R: matrix, gx, gy: stage down
       in it (× the scale then), k: size factor, dr: turn }. Kept per 1/120 s while drawing one frame. */
@@ -117,41 +135,44 @@
   SB.types.add({
     id: 'particles', label: 'Particles', icon: 'particles', color: '--c-shape', visual: true, frames: false, fx: true,
     defaults: () => Object.assign({}, DEF, { seed: 1 + Math.floor(Math.random() * 9999) }),
-    bounds(o) { const r = Math.max(30, val(o, 'area') / 2 + 10); return { x0: -r, y0: -r, x1: r, y1: r }; }, // the emitter, not the particles (they fly far)
+    bounds(o) { const k = val(o, 'ptArea'), A = k === 'point' ? 0 : val(o, 'area') / 2 + 10, rx = Math.max(30, A), ry = Math.max(30, k === 'line' ? 10 : k === 'box' ? val(o, 'areaH') / 2 + 10 : A); return { x0: -rx, y0: -ry, x1: rx, y1: ry }; }, // the emitter, not the particles (they fly far)
+    iconOf: o => { const k = o.ptLook && PRESETS[o.ptLook] ? o.ptLook : Object.keys(PRESETS).find(k => PRESETS[k].label === o.name); return k ? 'pt_' + k : 'particles'; },
     draw, alive,
     props: () => [['emitOn', 'Emitting'], ['rate', 'Particles per second'], ['ptSpeed', 'Speed'], ['ptDir', 'Direction'], ['ptSpread', 'Spread'], ['ptGravity', 'Gravity'], ['sizeMin', 'Smallest size'], ['sizeMax', 'Biggest size'], ['color', 'Color'], ['color2', 'Second color']],
     sections: o => {
-      const burst = val(o, 'emit') === 'burst';
+      const burst = val(o, 'emit') === 'burst', ar = val(o, 'ptArea'), pics = val(o, 'ptShape') === 'pictures';
       return [
         { title: 'Particles', fields: [
-          { k: '_preset', label: 'Start from', type: 'select', options: [['', 'Pick a look…'], ...Object.entries(PRESETS).map(([k, p]) => [k, p.label])], get: () => '', set: (t, k) => { if (PRESETS[k]) { Object.assign(t, PRESETS[k].v); if (t === o) SB.toast(PRESETS[k].label + ': change anything below.'); } }, rerender: true },
-          F('emitOn', 'Emitting', 'check', { text: 'Sending out particles', anim: true, title: 'Off: no new particles (the ones already out finish their life). Key it to start and stop them; it works in Unity and Godot too' }),
-          F('emit', 'Send out', 'seg', { options: [['stream', 'A stream', 'A steady flow'], ['burst', 'Bursts', 'Many at once']] }),
-          burst ? F('count', 'How many', 'num', { min: 1, max: MAX, step: 1 }) : F('rate', 'Per second', 'num', { min: 0.1, max: 800, step: 1 }),
-          burst ? F('repeat', '', 'check', { text: 'Again and again', rerender: true }) : F('prewarm', '', 'check', { text: 'Already flowing at the start' }),
+          { k: '_preset', label: 'Look', type: 'select', help: 'A ready look to start from. Then change anything.', options: [['', o.ptLook && PRESETS[o.ptLook] ? PRESETS[o.ptLook].label : 'Pick a look…'], ...Object.entries(PRESETS).map(([k, p]) => [k, p.label])], get: () => '', set: (t, k) => { if (PRESETS[k]) { Object.assign(t, PRESETS[k].v, { ptLook: k }); if (t === o) SB.toast(PRESETS[k].label + ': change anything below.'); } }, rerender: true },
+          F('emitOn', 'Emitting', 'check', { text: 'On', anim: true, help: 'Off: no new particles (those out finish their life). Key it to start and stop them; Unity and Godot too.' }),
+          F('emit', 'Send', 'seg', { options: [['stream', 'Stream', 'A steady flow'], ['burst', 'Bursts', 'Many at once']], rerender: true }),
+          burst ? F('count', 'Per burst', 'num', { min: 1, max: MAX, step: 1 }) : F('rate', 'Per second', 'num', { min: 0.1, max: 800, step: 1, anim: true }),
+          burst ? F('repeat', '', 'check', { text: 'Repeat', rerender: true }) : F('prewarm', '', 'check', { text: 'Already flowing at the start' }),
           burst && val(o, 'repeat') !== false ? F('every', 'Every (s)', 'num', { min: 0.1, max: 60, step: 0.1 }) : null,
-          F('life', 'Life (s)', 'num', { min: 0.05, max: 30, step: 0.1 }), F('lifeVar', 'Life varies', 'range', { min: 0, max: 0.95, step: 0.05 }),
-          F('area', 'Born inside', 'num', { min: 0, max: 4000, step: 1, title: 'Width of the circle they start in (0: one point)' }),
+          F('life', 'Life (s)', 'num', { min: 0.05, max: 30, step: 0.1, help: 'How long each particle lives.' }), F('lifeVar', 'Life varies', 'range', { min: 0, max: 0.95, step: 0.05, help: 'More: some live much shorter than Life.' }),
+        ] },
+        { title: 'Born on', fields: [
+          F('ptArea', '', 'seg', { options: [['point', 'spPoint', 'A point'], ['line', 'spLine', 'A line (rain, snow)'], ['circle', 'spCircle', 'Inside a circle'], ['ring', 'spRing', 'The edge of a circle'], ['box', 'spBox', 'Inside a box']], rerender: true }),
+          ar === 'point' ? null : F('area', ar === 'box' ? 'Width' : ar === 'line' ? 'Length' : 'Size', 'num', { min: 0, max: 4000, step: 1, anim: false, help: 'Shown as a dashed outline on the stage. Turn the layer to turn it.' }),
+          ar === 'box' ? F('areaH', 'Height', 'num', { min: 0, max: 4000, step: 1 }) : null,
         ] },
         { title: 'Motion', fields: [
-          { type: 'note', text: 'Drag the arrow on the stage to aim them: its direction, and its length for the speed.' },
-          F('ptSpeed', 'Speed', 'num', { min: 0, max: 5000, step: 1, anim: true }), F('speedVar', 'Speed varies', 'range', { min: 0, max: 1, step: 0.05 }),
-          F('ptDir', 'Direction °', 'num', { min: -360, max: 360, step: 1, anim: true }), F('ptSpread', 'Spread ±°', 'range', { min: 0, max: 180, step: 1, anim: true }),
-          F('ptGravity', 'Gravity', 'num', { min: -3000, max: 3000, step: 10, anim: true }), F('drag', 'Air drag', 'range', { min: 0, max: 5, step: 0.1 }),
+          F('ptSpeed', 'Speed', 'num', { min: 0, max: 5000, step: 1, anim: true, help: 'Pixels a second. Or drag the arrow on the stage: its length is the speed, its angle the direction.' }), F('speedVar', 'Speed varies', 'range', { min: 0, max: 1, step: 0.05 }),
+          F('ptDir', 'Direction °', 'num', { min: -360, max: 360, step: 1, anim: true, help: '0 right, 90 down, -90 up.' }), F('ptSpread', 'Spread ±°', 'range', { min: 0, max: 180, step: 1, anim: true, help: '0: all the same way. 180: every way.' }),
+          F('ptGravity', 'Gravity', 'num', { min: -3000, max: 3000, step: 10, anim: true, help: 'Pulls them down. Below 0: up (fire, bubbles).' }), F('drag', 'Air drag', 'range', { min: 0, max: 5, step: 0.1, help: 'Slows them down as they fly.' }),
           F('spin', 'Spin °/s', 'num', { min: 0, max: 2000, step: 10 }),
-          F('ptSpace', 'When it moves', 'seg', { options: [['local', 'Carry them', 'Moving, turning or scaling the layer carries the particles along (local position)'], ['world', 'Leave a trail', 'Each particle leaves from where the layer was and flies on by itself (global position): a moving emitter leaves a trail']] }),
+          F('ptSpace', 'Layer moves', 'seg', { options: [['local', 'Carry them', 'Moving the layer carries the particles along'], ['world', 'Leave a trail', 'Each one flies on from where the layer was: a moving emitter leaves a trail']] }),
         ] },
         { title: 'Look', fields: [
-          F('ptShape', 'Shape', 'select', { options: [['circle', 'Dots'], ['soft', 'Soft dots (fire, smoke)'], ['square', 'Squares'], ['star', 'Stars'], ['spark', 'Sparks (streaks)'], ['ring', 'Rings (bubbles)'], ['pictures', 'Pictures from a layer (your own)']], rerender: true }),
-          val(o, 'ptShape') === 'pictures' ? { k: 'ptSrc', label: 'Pictures from', type: 'select', options: () => [['', 'Pick a layer…'], ...tree.all().filter(x => x.id !== o.id && x.type !== 'particles' && x.type !== 'group' && SB.types.get(x.type).visual && SB.types.get(x.type).render !== false).map(x => [x.id, `${x.name}${x.frames && x.frames.length > 1 ? ` (${x.frames.length} frames)` : ''}`])], set: (t, id) => { t.ptSrc = id; const s = tree.find(id); if (s && !s.hidden) { s.hidden = true; SB.toast(`${s.name} is hidden now, so only the particles show it. Its frames are the pictures.`); } }, rerender: true } : null,
-          val(o, 'ptShape') === 'pictures' ? F('ptPick', 'Pictures', 'seg', { options: [['random', 'Random', 'Each particle picks one of the pictures'], ['life', 'In order', 'Each particle plays the pictures one after another over its life']] }) : null,
-          val(o, 'ptShape') === 'pictures' ? { type: 'note', text: 'Every frame of that layer is one picture: draw your own particle there (a leaf, a heart, a coin…), or several frames for random ones. Colors don\'t tint pictures; fade, size and spin still work.' } : null,
+          F('ptShape', 'Shape', 'select', { options: [['circle', 'Dots'], ['soft', 'Soft dots'], ['square', 'Squares'], ['star', 'Stars'], ['spark', 'Sparks'], ['ring', 'Rings'], ['pictures', 'Your pictures…']], rerender: true, help: 'Soft dots for fire and smoke, sparks for rain and speed, rings for bubbles. Your pictures: the frames of a layer you draw.' }),
+          pics ? { k: 'ptSrc', label: 'From layer', type: 'select', options: () => [['', 'Pick a layer…'], ...tree.all().filter(x => x.id !== o.id && x.type !== 'particles' && x.type !== 'group' && SB.types.get(x.type).visual && SB.types.get(x.type).render !== false).map(x => [x.id, x.name])], rerender: true, help: 'Every frame of that layer is one picture (a leaf, a heart, a coin…). Colors don’t tint pictures.' } : null,
+          pics ? F('ptPick', 'Pictures', 'seg', { options: [['random', 'Random', 'Each particle picks one'], ['life', 'In order', 'Each one plays them over its life']] }) : null,
           F('sizeMin', 'Size from', 'num', { min: 0, max: 1000, step: 1, anim: true }), F('sizeMax', 'Size to', 'num', { min: 0, max: 1000, step: 1, anim: true }),
-          F('sizeEnd', 'Size at the end ×', 'range', { min: 0, max: 4, step: 0.05 }),
-          F('color', 'Color', 'color', { anim: true }), F('color2', 'Second color', 'color', { anim: true }),
-          F('colorMode', 'Colors', 'seg', { options: [['life', 'First → second', 'Each one changes color as it ages'], ['random', 'Random mix', 'Each one gets its own color between the two']] }),
-          F('fade', '', 'check', { text: 'Fade out at the end' }), F('ptGlow', '', 'check', { text: 'Glow (adds light where they overlap)' }),
-          F('seed', 'Random seed', 'num', { min: 1, max: 99999, step: 1, title: 'Another number gives another random pattern' }),
+          F('sizeEnd', 'End size ×', 'range', { min: 0, max: 4, step: 0.05, help: 'Their size when they die: 0 shrink away, 1 the same, 2 twice as big (smoke).' }),
+          F('color', 'Color', 'color', { anim: true }), F('color2', 'Color 2', 'color', { anim: true }),
+          F('colorMode', 'Colors', 'seg', { options: [['life', 'Fade 1 → 2', 'Each one changes color as it ages'], ['random', 'Mix', 'Each one gets a color between the two']] }),
+          F('fade', '', 'check', { text: 'Fade out' }), F('ptGlow', '', 'check', { text: 'Glow', help: 'Adds light where they overlap (fire, magic).' }),
+          F('seed', 'Seed', 'num', { min: 1, max: 99999, step: 1, help: 'Another number: another random pattern.' }),
         ] },
       ];
     },
@@ -179,18 +200,19 @@
   }
   /** Is it sending out new particles at the layer's time lt (Emitting, keyed or not)? */
   const emitting = (o, lt) => (o.tracks && o.tracks.emitOn && o.tracks.emitOn.length ? TR.value(o, 'emitOn', lt) : o.emitOn) !== false;
-  SB.particles = { DEF, PRESETS, alive, val, ARROW, settings, keyed, emitting, picture, pictures, strip };
+  SB.particles = { DEF, PRESETS, alive, val, ARROW, settings, keyed, emitting, picture, pictures, strip, bornAt, bornShape };
 
   // ---------- on the stage: the emitter and its arrow
   const sel = () => { const o = tree.sel(); return o && o.type === 'particles' && tree.inRange(o) && !tree.hidden(o) && !S.playing ? o : null; };
   /** The arrow's ends on the stage (local origin → speed along the direction, in the layer's space). */
   function arrow(o) {
     const lt = tree.localTime(o), M = X.world(o), sp = TR.value(o, 'ptSpeed', lt) ?? val(o, 'ptSpeed'), d = (TR.value(o, 'ptDir', lt) ?? val(o, 'ptDir')) * Math.PI / 180, L = Math.max(20, sp * ARROW);
-    const a = M.transformPoint(U.pt(0, 0)), b = M.transformPoint(U.pt(Math.cos(d) * L, Math.sin(d) * L)); return { M, a, b, d, L, ptSpread: (TR.value(o, 'ptSpread', lt) ?? val(o, 'ptSpread')) * Math.PI / 180 };
+    const a = M.transformPoint(U.pt(0, 0)), b = M.transformPoint(U.pt(Math.cos(d) * L, Math.sin(d) * L)); return { M, a, b, d, L, spread: (TR.value(o, 'ptSpread', lt) ?? val(o, 'ptSpread')) * Math.PI / 180 };
   }
   SB.overlays.extra.push(O => {
     const o = sel(); if (!o) return; const c = O.c, dp = O.dpr, A = arrow(o), [ax, ay] = O.P(A.a.x, A.a.y), [bx, by] = O.P(A.b.x, A.b.y);
     c.save(); c.lineCap = 'round';
+    const bs = bornShape(o); if (bs) { c.strokeStyle = 'rgba(255,138,61,.8)'; c.lineWidth = 1.5 * dp; c.setLineDash([5 * dp, 4 * dp]); c.beginPath(); for (let i = 0; i < bs.pts.length; i += 2) { const q = A.M.transformPoint(U.pt(bs.pts[i], bs.pts[i + 1])), [x, y] = O.P(q.x, q.y); i ? c.lineTo(x, y) : c.moveTo(x, y); } if (bs.closed) c.closePath(); c.stroke(); c.setLineDash([]); }
     for (const s of [-1, 1]) { const e = A.M.transformPoint(U.pt(Math.cos(A.d + s * A.spread) * A.L * 0.8, Math.sin(A.d + s * A.spread) * A.L * 0.8)), [ex, ey] = O.P(e.x, e.y); c.strokeStyle = 'rgba(255,138,61,.55)'; c.setLineDash([4 * dp, 4 * dp]); c.lineWidth = 1.5 * dp; c.beginPath(); c.moveTo(ax, ay); c.lineTo(ex, ey); c.stroke(); }
     c.setLineDash([]); const ang = Math.atan2(by - ay, bx - ax), hs = 12 * dp;
     for (const [col, w] of [['#fff', 6], ['#FF8A3D', 3]]) { c.strokeStyle = col; c.lineWidth = w * dp; c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by); c.moveTo(bx - Math.cos(ang - 0.45) * hs, by - Math.sin(ang - 0.45) * hs); c.lineTo(bx, by); c.lineTo(bx - Math.cos(ang + 0.45) * hs, by - Math.sin(ang + 0.45) * hs); c.stroke(); }
@@ -212,9 +234,9 @@
   // ---------- adding one
   SB.add = SB.add || {};
   SB.add.particles = (preset = 'sparkles') => {
-    const p = S.project, o = tree.make('particles', Object.assign({ name: PRESETS[preset] ? PRESETS[preset].label : 'Particles', x: Math.round(p.w / 2), y: Math.round(p.h * 0.62), start: 0, dur: p.duration }, PRESETS[preset] ? PRESETS[preset].v : {}));
+    const p = S.project, o = tree.make('particles', Object.assign({ name: PRESETS[preset] ? PRESETS[preset].label : 'Particles', ptLook: PRESETS[preset] ? preset : '', x: Math.round(p.w / 2), y: Math.round(p.h * 0.62), start: 0, dur: p.duration }, PRESETS[preset] ? PRESETS[preset].v : {}));
     tree.add(o); SB.tool.set('select'); tree.select([o.id]); SB.commit(); return o;
   };
-  SB.add.particlesMenu = btn => SB.popover(btn, h('div.pop-list', null, Object.entries(PRESETS).map(([k, p]) => h('button', { type: 'button', html: SB.icon('particles') + p.label, onclick: () => { SB.popover.close(); SB.add.particles(k); } })),
+  SB.add.particlesMenu = btn => SB.popover(btn, h('div.pop-list', null, Object.entries(PRESETS).map(([k, p]) => h('button', { type: 'button', html: SB.icon('pt_' + k) + p.label, onclick: () => { SB.popover.close(); SB.add.particles(k); } })),
     h('p.hint', { style: { gridColumn: '1 / -1', textAlign: 'center' } }, 'Then change anything in the panel, and drag the arrow to aim them.')), { side: SB.layout && SB.layout.current === 'phone' ? 'top' : 'right' });
 })(window.SB);

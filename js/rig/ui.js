@@ -812,6 +812,7 @@
   }
   function layerMenus(o, items) {
     if (o.type === 'rig') return [{ label: 'Reset rig', icon: 'rig', run: () => resetRig(o) }];
+    if (o.type === 'warp') return null;
     if (o.type === 'null' || !SB.types.get(o.type).visual) return null;
     items = items.filter(x => x.type !== 'null' && x.type !== 'rig' && SB.types.get(x.type).visual); const many = items.length > 1;
     const toggles = tree.all().filter(c => c.type === 'null' && c.toggle);
@@ -830,7 +831,12 @@
       { label: 'Surface (others land on it)', run: () => { ph.forEach(x => PH.add(x, Object.assign({}, x.phys || {}, { mode: 'static' }))); SB.commit(); } },
       { label: 'Hang from a bone…', disabled: !R.rigs().length, run: () => pickHang(ph[0]) },
       on ? { label: 'Remove physics', run: () => { ph.forEach(x => { if (x.phys) PH.remove(x); }); SB.commit(); } } : null].filter(Boolean) } : null;
-    return [ctrl, rig, phys].filter(Boolean);
+    const W0 = SB.warp, grids = W0 ? W0.grids() : [], bendable = items.filter(x => W0 && W0.canBend(x)), warped = items.filter(x => x.warp);
+    const warp = W0 && bendable.length ? { label: 'Warp grid', icon: 'warp', sub: [
+      { label: bendable.length > 1 ? `New warp grid around them (${bendable.length} layers)` : 'New warp grid around it', run: () => SB.add.warp(bendable.length > 1 ? bendable : o) },
+      ...grids.map(g => ({ label: `Bend with “${g.name}”`, run: () => { bendable.forEach(x => W0.attach(x, g)); SB.commit(); SB.toast(`${bendable.length > 1 ? bendable.length + ' layers bend' : o.name + ' bends'} with ${g.name}.`); } })),
+      warped.length ? { label: 'Stop bending with its grid', run: () => { warped.forEach(x => W0.detach(x)); SB.commit(); } } : null].filter(Boolean) } : null;
+    return [ctrl, rig, phys, warp].filter(Boolean);
   }
   /** Toggle controller: one point per layer along a line; at each point its layer shows and the others hide (Snap: no
       in-between), so dragging or keying the knob switches mouth shapes, hands, eyes… c.toggle = layer ids in point order. */

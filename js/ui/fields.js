@@ -195,9 +195,9 @@
     if (f.type === 'note') return h('p.hint', null, f.text);
     if (f.type === 'buttons') return h('div.row.btns', null, f.items.filter(Boolean).map(it => W.btn(it.label, () => it.run(o), { cls: it.primary ? 'primary' : 'sm', icon: it.icon })));
     if (f.type === 'textarea') return h('div.f.full', null, control(o, f));
-    if (!f.label && !f.anim && !f.with) return h('div.f.full', null, h('div.ctl', null, control(o, f))); // no label: the control starts at the left
+    if (!f.label && !f.anim && !f.with) return h('div.f.full', null, h('div.ctl', null, control(o, f), f.help ? Object.assign(W.info(f.help, f.text || 'Help'), { className: 'info-btn mini' }) : null)); // no label: the control starts at the left
     const label = h('span', null, f.anim ? keyButton(o, f.k) : null, f.label || '');
-    const ctl = h('div.ctl', null, control(o, f), f.with ? [f.with.anim ? keyButton(o, f.with.k) : null, control(o, f.with)] : null);
+    const ctl = h('div.ctl', null, control(o, f), f.with ? [f.with.anim ? keyButton(o, f.with.k) : null, control(o, f.with)] : null, f.help ? Object.assign(W.info(f.help, f.label || 'Help'), { className: 'info-btn mini' }) : null);
     return h('div.f', null, label, ctl);
   }
   SB.fields = {

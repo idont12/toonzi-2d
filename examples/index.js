@@ -5,3 +5,4 @@
 SB.examples.add({ name: 'Bouncing ball', kind: 'project', file: 'examples/bouncing-ball.js', about: 'Keyframes with eases, a squash, and a shadow' });
 SB.examples.add({ name: 'Star', kind: 'object', file: 'examples/star.js', about: 'A shape you can place and edit' });
 SB.examples.add({ name: 'Stick figure', kind: 'project', file: 'examples/stick-figure.js', about: 'A character on the ready human rig, with Look, Arms, Crouch and Mood controllers to animate it' });
+SB.examples.add({ name: 'Cartoon mouth', kind: 'object', file: 'examples/cartoon-mouth.js', about: 'Nine mouth shapes (rest, M B P, A I, E, O, U, F V, L, teeth) ready for Lip sync' });

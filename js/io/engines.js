@@ -42,14 +42,14 @@
   // ---------- frame by frame: a layer with effects, or a whole pixel art screen, as one picture per frame
   const BAKE_BASE = 2e9, PIXEL_KEY = 'toonzi-pixel-art';
   /** Effects on o that the game engines can't do (they are drawn into the pictures when baked). */
-  const fxBad = (o, t = 'game') => (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); }).map(e => SB.effects.get(e.type).label);
+  const fxBad = (o, t = 'game') => (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); }).map(e => SB.effects.get(e.type).label).concat(o.warp && SB.warp && SB.warp.moves(o) ? ['Warp grid'] : []); // bending with a warp grid: frame by frame
   /** Still looks: effects that never change (Looks, not keyed), drawn into the layer's own picture (opt.stillFx). */
   const STILL_NO = ['duplicate']; // a grid of copies sits in the parent's space: not one sprite
   const varies = (o, e) => Object.keys(o.tracks || {}).some(k => k.startsWith('fx:' + e.id + ':') && k !== 'fx:' + e.id + ':on' && new Set(o.tracks[k].map(q => JSON.stringify(q.v))).size > 1)
     || ((o.tracks || {})['fx:' + e.id + ':on'] || []).some(q => q.v === false);
   /** Can o's effects the engine can't do all go onto its sprite? (a layer, not a group or mask; every one a still look) */
   const fxStill = (o, t = 'game') => {
-    if (o.type === 'group' || o.type === 'particles' || o.isMask || o.type === 'video' || o.type === 'audio') return false;
+    if (o.type === 'group' || o.type === 'particles' || o.isMask || o.type === 'video' || o.type === 'audio' || (o.warp && SB.warp && SB.warp.moves(o))) return false;
     const bad = (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); });
     return bad.length > 0 && bad.every(e => { const d = SB.effects.get(e.type); return d.cat === 'static' && !STILL_NO.includes(d.id) && !varies(o, e); });
   };
@@ -108,6 +108,7 @@
 
   async function collect(screens, opt) {
     const fps = opt.fps, nodes = [], byKey = new Map(), clips = [], warnings = new Set(), names = new Map(), baked = new Set(), stilled = new Set();
+    const PH = SB.physics, physics = opt.physics === 'engine' && PH ? { gravity: 1800, edges: 'none', w: screens[0].proj.w, h: screens[0].proj.h, keys: new Set(), notes: new Set() } : null; // the engine's own physics (opt.physics 'engine')
     /** A drawing with animated lines (opt.lineFrames): its frame fi at lt is one of a loop of pictures. */
     const lineFi = (o, fi, lt) => (o.expLine ?? opt.lineFrames) > 0 && o.type === 'draw' && fi < B.MORPH_BASE && SB.lineMotion && SB.lineMotion(o) ? LINE_BASE + fi * 100 + Math.floor(lt * LRATE + 1e-4) % (o.expLine ?? opt.lineFrames) : fi;
     const unique = (nm, kind) => { const base = (nm || kind).replace(/[\/\\:."]/g, ' ').trim() || kind; let n = base, i = 2; const used = names.get(kind) || new Set(); names.set(kind, used); while (used.has(n)) n = `${base} ${i++}`; used.add(n); return n; };
@@ -137,6 +138,10 @@
         const K = o => kmap.get(o.id), rigs = SB.rig ? SB.rig.rigs() : [], ctrls = tree.all().filter(o => o.type === 'null');
         const track = key => { let t = clip.tracks.get(key); if (!t) clip.tracks.set(key, t = { W: [], a: [], fi: [], on: [] }); return t; };
         let prev = null; // the leaf drawn just before, to slot layers new in this screen into the order
+        // the engine's own physics: bodies it can simulate are sampled without the simulation here (their keyframes only)
+        const bodies = new Map(); PH && (PH.bypass = null);
+        if (physics) { physics.gravity = s.proj.gravity ?? S.project.gravity ?? 1800; for (const o of tree.all()) { const k = PH.engineKind(o); if (!k) continue; if (k.why) { physics.notes.add(`${o.name} (${k.why})`); continue; } bodies.set(o.id, k); if (k.mode === 'body') { const e = (o.phys && o.phys.edges) || 'floor'; physics.edges = e === 'box' || physics.edges === 'box' ? 'box' : e === 'floor' || physics.edges === 'floor' ? 'floor' : physics.edges; } }
+          PH.bypass = new Set([...bodies].filter(([, k]) => k.mode === 'body').map(([id]) => id)); }
         // the rope of a layer hanging from a bone: a thin picture stretched from the bone to the layer, drawn under it
         const rope = (o, info, key, T, nd, i) => {
           const P = SB.physics; if (!P || !o.phys || o.phys.mode !== 'hang' || o.phys.drawRope === false || !P.active(o)) return;
@@ -177,6 +182,8 @@
               nd = add(key, { kind: bake ? 'layer' : o.type === 'group' ? 'group' : o.type === 'particles' ? 'particles' : 'layer', name: o.name, parent, o, pics: [], first: null, baked: bake || undefined });
               if (nd.kind === 'particles') { nd.ps = SB.particles.settings(o, info.lt); nd.prevLeaf = prev; if (SB.particles.keyed(o)) warnings.add('Keyframed particle settings (they export with their value at the start)'); }
               if (still && !nd.baked) { nd.still = fxBad(o); stilled.add(`${o.name} (${nd.still.join(', ')})`); }
+              const bk = bodies.get(o.id); if (bk && !nd.baked && (nd.kind === 'layer' || nd.kind === 'group') && !nd.mask) { // a body or surface the engine simulates: its collision shape and settings
+                const p = Object.assign(PH.DEFAULT(), o.phys); nd.body = { mode: bk.mode, moving: !!bk.moving, poly: (PH.hull(o, info.lt) || []).slice(), weight: p.weight, bounce: p.bounce, friction: p.friction, drag: p.drag, vx: p.vx || 0, vy: p.vy || 0, spin: p.spin || 0 }; physics.keys.add(key); }
               if (nd.baked) { nd.prevLeaf = prev; baked.add(`${o.name} (${fxBad(o).join(', ')})`); }
               else if (nd.kind === 'layer') {
                 if (o.isMask) nd.mask = { mode: o.isMask, visible: !!o.maskVisible };
@@ -222,7 +229,7 @@
           }
           for (const c of ctrls) { const ck = K(c); add(ck, { kind: 'ctrl', name: c.name, parent: tree.parentOf(c) ? K(tree.parentOf(c)) : null, o: c }); const ct = track(ck); ct.W[i] = X.worldAt(c, T); ct.a[i] = 1; ct.on[i] = true; }
         }
-        } finally { if (pc) { if (keepC.live) pc._live = keepC.live; else delete pc._live; SB.bump(); } }
+        } finally { if (pc) { if (keepC.live) pc._live = keepC.live; else delete pc._live; SB.bump(); } if (PH) PH.bypass = null; }
         // morphs: every in-between picture shows, each at its own moment, however few frames a second the export has
         // (track.fev: [time, frame] at each change; the writers key the picture from it)
         if (!pc) for (const o of tree.all()) { const msteps = o.expMorph ?? opt.morphSteps; if (!(msteps > 0)) continue; /* a layer can set its own count */
@@ -255,7 +262,8 @@
     const order = [];
     for (const nd of nodes) if (nd.kind === 'layer' || nd.kind === 'particles') { const at = nd.prevLeaf ? order.indexOf(nd.prevLeaf) : -1; order.splice(at + 1, 0, nd.key); }
     // a layer that rides on a bone, or bends: only once it has a picture
-    return { fps, nodes, byKey, clips, order, warnings, baked: [...baked], still: [...stilled], w: screens[0].proj.w, h: screens[0].proj.h, png };
+    if (physics) physics.notes = [...physics.notes];
+    return { fps, nodes, byKey, clips, order, warnings, baked: [...baked], still: [...stilled], w: screens[0].proj.w, h: screens[0].proj.h, png, physics };
   }
 
   /** A grid over the picture, weighted like the stage weights it, for one bending layer. */

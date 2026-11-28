@@ -16,7 +16,7 @@
     const def = SB.types.get(o.type), many = tree.selected().length > 1, par = tree.parentOf(o);
     const name = h('input.name-in', { value: o.name, 'aria-label': 'Layer name' }); name.onchange = () => { o.name = name.value.trim() || o.name; SB.commit(); };
     return h('div', null,
-      h('div.insp-head', null, h('span.badge', { style: { '--c': `var(${def.color})` }, html: SB.icon(o.seq ? 'shot' : def.icon) + U.esc(o.seq ? 'Shot' : def.label + (o.type === 'shape' ? ': ' + (SB.SHAPE_NAMES[o.shape] || o.shape) : '')) }), ...I.badges.map(f => f(o)).filter(Boolean), h('span.spacer'),
+      h('div.insp-head', null, h('span.badge', { style: { '--c': `var(${def.color})` }, html: SB.icon(o.seq ? 'shot' : def.iconOf ? def.iconOf(o) : def.icon) + U.esc(o.seq ? 'Shot' : def.label + (o.type === 'shape' ? ': ' + (SB.SHAPE_NAMES[o.shape] || o.shape) : '')) }), ...I.badges.map(f => f(o)).filter(Boolean), h('span.spacer'),
         W.iconBtn('copy', 'Duplicate (Ctrl+D)', () => SB.ops.duplicate(), 'sm'), W.iconBtn('trash', 'Delete (Del)', () => SB.ops.remove(), 'sm'), W.iconBtn('more', 'More actions', e => SB.menus.layer(o, e.currentTarget), 'sm'), W.iconBtn('x', 'Close (Esc)', () => tree.select([]), 'sm')),
       name,
       many ? h('div', { style: { padding: '0 14px 8px' } }, h('p.hint', null, `${tree.selected().length} layers selected. Changes apply to all of them.`), h('div.row', null, W.btn('Group', () => SB.ops.group(), { cls: 'sm' }), tree.selected().every(x => x.type === 'draw') ? W.btn('Join drawings', () => SB.ops.join(), { cls: 'sm' }) : null, W.btn('Use top as mask', () => SB.ops.makeMask(), { cls: 'sm' }))) : null,

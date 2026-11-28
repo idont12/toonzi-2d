@@ -98,6 +98,7 @@
       if (!a) return b.v; if (!b) return a.v;
       const ty = T.type(id); if (ty === 'bool' || ty === 'int' || a.e === 'hold') return a.v;
       const u = (lt - a.t) / Math.max(1e-6, b.t - a.t);
+      if (Array.isArray(a.v) || Array.isArray(b.v)) { const e = easeOf(a)(u), A = Array.isArray(a.v) ? a.v : [], B = Array.isArray(b.v) ? b.v : [], n = Math.max(A.length, B.length), out = new Array(n); for (let i = 0; i < n; i++) out[i] = U.lerp(+A[i] || 0, +B[i] || 0, e); return out; } // a list of numbers (a warp grid's points)
       if (ty === 'color') return (SB.paint ? SB.paint.mix : U.lerpColor)(a.v, b.v, easeOf(a)(u)); // colors with alpha blend; gradients and patterns switch half way
       if (a.e === 'spline') return U.catmull((p0 || a).v, a.v, b.v, (p3 || b).v, u);
       return U.lerp(a.v, b.v, easeOf(a)(u));

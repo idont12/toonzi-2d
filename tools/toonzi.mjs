@@ -31,7 +31,7 @@ const plain = args.slice(1).filter((a, i, l) => !a.startsWith('--') && !(i > 0 &
 const die = msg => { console.error(msg); process.exit(1); };
 
 // ---------- what the editor knows (kept in step with js/: types, effects, eases)
-const TYPES = ['draw', 'shape', 'group', 'text', 'image', 'video', 'audio', 'rig', 'null', 'pixels', 'particles'];
+const TYPES = ['draw', 'shape', 'group', 'text', 'image', 'video', 'audio', 'rig', 'null', 'pixels', 'particles', 'warp'];
 const SHAPES = ['rect', 'round', 'ellipse', 'triangle', 'star', 'arrow', 'bubble', 'line'];
 const EASES = ['smooth', 'linear', 'easeIn', 'easeOut', 'back', 'bounce', 'elastic', 'spline', 'hold', 'bez', 'pw'];
 const EFFECTS = ['shake', 'boil', 'wave', 'wobble', 'float', 'pulse', 'jelly', 'spin', 'swing', 'blink', 'rainbow', 'dashFlow', 'drawLoop',
@@ -108,6 +108,7 @@ function editorPage(txt) {
   const inl = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
   const dataUri = f => `data:${f.endsWith('.svg') ? 'image/svg+xml' : f.endsWith('.png') ? 'image/png' : 'application/octet-stream'};base64,${fs.readFileSync(path.join(ROOT, f)).toString('base64')}`;
   html = html.replace(/<link rel="stylesheet" href="([^"?]+)(\?[^"]*)?">/g, (m, f) => /^https?:/.test(f) ? m : `<style>\n${inl(f)}\n</style>`); // (?v=N: the version, so browsers load each update fresh)
+  html = html.replace(/<link rel="(manifest|apple-touch-icon)"[^>]*>\n?/g, ''); // (installing is for the web address, not a one-file copy)
   html = html.replace(/(src|href)="(assets\/[^"]+)"/g, (m, a, f) => fs.existsSync(path.join(ROOT, f)) ? `${a}="${dataUri(f)}"` : m);
   const open = `<script>window.TOONZI_OPEN = ${JSON.stringify(JSON.parse(txt)).replace(/</g, '\\u003c')};</script>\n`;
   let first = true;

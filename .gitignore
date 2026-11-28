@@ -18,6 +18,10 @@ npm-debug.log*
 *.tmp
 .cache/
 
+# The desktop app's copy of the editor and its installers (desktop/: npm run dist)
+/desktop/app/
+/desktop/dist/
+
 # Local test output (screenshots, exports)
 /shots/
 /out/

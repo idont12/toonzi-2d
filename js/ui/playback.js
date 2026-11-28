@@ -19,7 +19,7 @@
     /** What plays: the whole timeline, or the open shot. */
     range() { const q = tree.ctx(); if (!q) return [0, S.project.duration]; const [a, b] = tree.span(q); return [tree.mainOf(q, a), Math.min(S.project.duration, tree.mainOf(q, b))]; },
     play() { if (S.playing) return; const [A, D] = Tm.range(); if (S.time >= D - 1e-3 || S.time < A) S.time = A; raw = S.time; S.frameOverride = null; S.playing = true; last = performance.now(); SB.media.sync(true, true); SB.emit('play'); },
-    pause() { if (!S.playing) return; if (S.recording) return SB.record.stop(); S.playing = false; S.time = Tm.q(S.time); SB.media.sync(false); SB.emit('play'); SB.emit('time'); SB.invalidate('inspector'); },
+    pause() { if (SB.voice && SB.voice.rec) return SB.voice.stop(); if (!S.playing) return; if (S.recording) return SB.record.stop(); S.playing = false; S.time = Tm.q(S.time); SB.media.sync(false); SB.emit('play'); SB.emit('time'); SB.invalidate('inspector'); },
     toggle() { S.playing ? Tm.pause() : Tm.play(); },
     step(dir) { Tm.pause(); Tm.set(Math.round(S.time * S.project.fps + dir) / S.project.fps); },
   };
@@ -64,27 +64,41 @@
   };
 
   // ---------- voice recording from the playhead
+  // The microphone is opened only when recording starts and closed as soon as it stops (pause, the end of the timeline,
+  // the Stop button, leaving the page), so the browser's "using your microphone" mark goes away at once.
   const Voice = SB.voice = {
-    rec: null,
+    rec: null, opening: false, streams: new Set(),
+    release() { Voice.streams.forEach(st => st.getTracks().forEach(t => { try { t.stop(); } catch (e) {} })); Voice.streams.clear(); },
     async start() {
       if (!Voice.rec && SB.targets && !SB.targets.allows('audio')) return SB.targets.blocked('Sound');
       if (Voice.rec) return Voice.stop();
+      if (Voice.opening) return; // still asking for the microphone
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return SB.toast("This browser can't record audio here.");
-      let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+      let stream; Voice.opening = true;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
       catch (e) { return SB.toast(e && e.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it for this page, then try again.' : 'Could not start the microphone.'); }
+      finally { Voice.opening = false; }
+      Voice.streams.add(stream);
       const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(m => MediaRecorder.isTypeSupported(m)) || '';
-      const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : {}), chunks = [], t0 = S.time, started = performance.now();
+      let rec; try { rec = new MediaRecorder(stream, mime ? { mimeType: mime } : {}); } catch (e) { Voice.release(); return SB.toast('Could not start recording.'); }
+      const chunks = [], t0 = S.time, started = performance.now();
       rec.ondataavailable = ev => { if (ev.data && ev.data.size) chunks.push(ev.data); };
+      rec.onerror = () => { Voice.release(); if (Voice.rec && Voice.rec.rec === rec) { Voice.rec = null; SB.emit('voice'); } };
       rec.onstop = async () => {
-        stream.getTracks().forEach(t => t.stop()); const dur = (performance.now() - started) / 1000; if (dur < 0.2 || !chunks.length) return SB.toast('Recording was too short.');
+        Voice.release(); const dur = (performance.now() - started) / 1000; if (dur < 0.2 || !chunks.length) return SB.toast('Recording was too short.');
         const type = (rec.mimeType || mime || 'audio/webm').split(';')[0], ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
         try { const n = tree.all().filter(o => o.type === 'audio' && /^Voice/.test(o.name)).length + 1; const m = await SB.media.add(new Blob(chunks, { type }), `voice-${n}.${ext}`, 'audio'); tree.add(tree.make('audio', { name: `Voice ${n}`, mediaId: m.id, start: U.r3(t0), dur: U.r2(dur) })); SB.toast(`Voice ${n} added at ${U.r2(t0)}s.`); }
         catch (e) { SB.toast("Couldn't save the recording."); }
       };
-      Voice.rec = { rec, started }; rec.start(250); if (!S.playing) Tm.play(); SB.emit('voice'); SB.toast('Recording your voice. Press the mic again to stop.');
+      Voice.rec = { rec, started }; rec.start(250); if (!S.playing) Tm.play(); SB.emit('voice'); SB.toast('Recording your voice. Press the mic again (or Space) to stop.');
     },
-    stop() { if (!Voice.rec) return; const v = Voice.rec; Voice.rec = null; try { v.rec.stop(); } catch (e) {} if (S.playing) Tm.pause(); SB.emit('voice'); },
+    stop() {
+      if (!Voice.rec) return Voice.release(); const v = Voice.rec; Voice.rec = null;
+      try { if (v.rec.state !== 'inactive') v.rec.stop(); else Voice.release(); } catch (e) { Voice.release(); }
+      if (S.playing) Tm.pause(); SB.emit('voice');
+    },
   };
+  addEventListener('pagehide', () => Voice.stop());
 
   // ---------- main loop
   let last = 0, tick = 0, raw = 0; // raw: the running clock; with whole frames only, the playhead steps from frame to frame
@@ -95,7 +109,7 @@
       const [A, D] = Tm.range();
       if (S.time >= D) {
         if (S.recording) { S.time = D; R.stop(); }
-        else if (S.loop && !Voice.rec) { S.time = raw = A; SB.media.sync(true, true); } else { S.time = raw = D; S.playing = false; SB.media.sync(false); SB.emit('play'); }
+        else if (S.loop && !Voice.rec) { S.time = raw = A; SB.media.sync(true, true); } else { S.time = raw = D; S.playing = false; SB.media.sync(false); SB.emit('play'); if (Voice.rec) Voice.stop(); }
       }
       const d = SB.tool.drag; if (S.recording && d && d.rec && d.cur) d.rec.push(Object.assign({ t: tree.rawLocal(d.o) }, d.cur));
       if (S.playing) SB.media.sync(true);

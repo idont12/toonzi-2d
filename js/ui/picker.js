@@ -32,7 +32,8 @@
       S.picking = Object.assign({ hover: null }, opt);
       U.$('#app').classList.add('picking');
       if (!bar) { bar = h('div.pickbar', { role: 'status' }); U.$('#stageWrap').appendChild(bar); }
-      bar.replaceChildren(h('span.pk-ic', { html: SB.icon('target') }), h('span', null, opt.title), h('button.btn.sm.ghost', { type: 'button', onclick: () => P.cancel() }, 'Cancel'));
+      bar.replaceChildren(h('span.pk-ic', { html: SB.icon('target') }), h('span', null, opt.title), h('button.btn.sm' + (opt.doneLabel ? '.primary' : '.ghost'), { type: 'button', onpointerdown: e => e.stopPropagation(), onclick: e => { e.stopPropagation(); P.cancel(); } }, opt.doneLabel || 'Cancel'));
+      bar.onpointerdown = e => e.stopPropagation(); // a click on the bar never picks what's under it
       bar.hidden = false; SB.dirty();
     },
     cancel() { const pk = S.picking; if (!pk) return; S.picking = null; end(); if (pk.cancelled) pk.cancelled(); },
@@ -61,9 +62,11 @@
     else { const b = SB.scene.box(o); if (b) { b.pts.forEach((p, i) => { const [x, y] = O.P(p.x, p.y); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.closePath(); } }
     c.fill(); c.stroke();
     // its name next to it
-    const b = o.type === 'null' || bone ? null : SB.scene.box(o), label = bone ? `${bone.name} (${o.name})` : o.name;
+    const nt = pk.note ? pk.note(o, pk.hover) : null, b = o.type === 'null' || bone ? null : SB.scene.box(o), label = nt && nt.text ? nt.text : bone ? `${bone.name} (${o.name})` : o.name;
     let lx, ly; if (b) [lx, ly] = O.P(Math.min(...b.pts.map(p => p.x)), Math.min(...b.pts.map(p => p.y))); else if (S.hover) [lx, ly] = O.P(S.hover.x, S.hover.y);
-    if (lx != null) { c.font = `600 ${12 * d}px Lexend, system-ui, sans-serif`; const tw = c.measureText(label).width; c.fillStyle = col; c.fillRect(lx, ly - 22 * d, tw + 12 * d, 18 * d); c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.fillText(label, lx + 6 * d, ly - 13 * d); }
+    if (lx != null) { c.font = `600 ${12 * d}px Lexend, system-ui, sans-serif`; const ic = nt && nt.icon ? 18 * d : 0, tw = c.measureText(label).width; c.fillStyle = col; c.fillRect(lx, ly - 22 * d, tw + 12 * d + ic, 18 * d); c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.fillText(label, lx + 6 * d + ic, ly - 13 * d);
+      if (ic) { c.save(); c.translate(lx + 4 * d, ly - 21 * d); c.scale(16 * d / 24, 16 * d / 24); c.strokeStyle = '#fff'; c.lineWidth = 2.2; c.lineCap = 'round'; c.lineJoin = 'round'; for (const m of (SB.icons[nt.icon] || '').matchAll(/ d="([^"]+)"/g)) c.stroke(new Path2D(m[1])); c.restore();
+        const bb = SB.scene.box(o); if (bb) { const cx = bb.pts.reduce((a, p) => a + p.x, 0) / bb.pts.length, cy = bb.pts.reduce((a, p) => a + p.y, 0) / bb.pts.length, [x, y] = O.P(cx, cy); c.fillStyle = col; c.beginPath(); c.arc(x, y, 15 * d, 0, Math.PI * 2); c.fill(); c.save(); c.translate(x - 10 * d, y - 10 * d); c.scale(20 * d / 24, 20 * d / 24); c.strokeStyle = '#fff'; c.lineWidth = 2.2; c.lineCap = 'round'; for (const m of (SB.icons[nt.icon] || '').matchAll(/ d="([^"]+)"/g)) c.stroke(new Path2D(m[1])); c.restore(); } } }
     c.restore();
   });
 })(window.SB);

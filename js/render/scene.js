@@ -218,7 +218,8 @@
     if (chg) { const sh = o.type === 'shape', withShape = (i, list) => sh ? [def.asPath(SB.frames.shapeAt(o, i, v))].concat(list) : list; // a shape morphs (or fades) its own outline too
       const pa = withShape(chg.a, (o.frames[chg.a] || { strokes: [] }).strokes), pb = withShape(chg.b, (o.frames[chg.b] || fr).strokes), pairs = chg.mode === 'morph' ? SB.frames.morphPairs(pa, pb) : null; if (pairs) fr = { strokes: SB.frames.morphAt(pairs, chg.u), noBase: sh }; else { fr = sh ? { strokes: pb, noBase: true } : o.frames[chg.b] || fr; fade = { prev: pa, u: chg.u }; } }
     const vec = o.type === 'draw' || o.type === 'shape';
-    const Mo = placed(o, M, st, opt), map = scene.deformer && o.bind ? scene.deformer(o, opt.T, Mo, opt.root) : null;
+    const Mo = placed(o, M, st, opt), bm = scene.deformer && o.bind ? scene.deformer(o, opt.T, Mo, opt.root) : null, wm = scene.warper && o.warp ? scene.warper(o, opt.T, Mo, opt.root) : null; // bones, then a warp grid (js/rig/warp.js)
+    const map = bm && wm ? (x, y) => { const q = bm(x, y); return wm(q[0], q[1]); } : bm || wm;
     const iso = !!(st.shatter && st.shatter.u > 0) || !!st.wave || (st.boil && !vec) || fr.strokes.some(s => s.er) || st.styles.length > 0 || !!st.trx || !!st.tints || !!(st.blend && st.blend !== 'normal') || !!st.copies || !!st.dblur;
     if (st.trx) { st._M = Mo; st._B = scene.bounds(v, lt, fi); }
     const W = ctx.canvas.width, H = ctx.canvas.height, t = iso ? U.poolCtx(W, H, ':s') : ctx;
@@ -299,6 +300,7 @@
     viewOf, lineMotion, composite, renderList, drawBackground, placed, tinted,
     // hooks filled in by js/rig/:
     deformer: null,   // (o, T, layerMatrix, stageMatrix) => (x, y) => [x, y]: bends a layer with its bones
+    warper: null,     // the same for a warp grid (js/rig/warp.js)
     viewExtra: null,  // (o, lt) => { prop: value } set by controllers
     before: [],       // (ctx, o, opt, sc) called before each layer is drawn (ropes)
     /** Render everything at time t into ctx, scaled by sc (canvas px per project px). */

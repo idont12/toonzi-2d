@@ -25,7 +25,7 @@
     bar() { const W = SB.w, h = SB.util.h; return [h('span.lbl', null, h('b', null, 'Hand')), W.btn('Fit', () => SB.view.reset(), { cls: 'sm', icon: 'fit', title: 'Fit the stage to the window' }), W.btn('100%', () => SB.view.zoomCenter && SB.view.zoomCenter(1 / (SB.view.k() || 1)), { cls: 'sm ghost', title: 'Actual size' }), W.btn('Done', () => SB.tool.set('select'), { cls: 'sm ghost' })]; },
   });
   SB.tools.add({
-    id: 'cut', label: 'Cut', icon: 'split', tip: 'Cut clips: click a clip in the timeline where it should be cut, or a layer on the stage to cut it at the playhead', cursor: SB.CUT_CURSOR,
+    id: 'cut', label: 'Cut', icon: 'split', hidden: true, /* lives in the timeline bar (the scissors there turn it on and off) */ tip: 'Cut clips: click a clip in the timeline where it should be cut, or a layer on the stage to cut it at the playhead', cursor: SB.CUT_CURSOR,
     enter() { SB.invalidate('timeline', 'transport'); },
     leave() { SB.invalidate('timeline', 'transport'); },
     down(P) {

@@ -77,6 +77,7 @@
       '-',
       o.type === 'text' && { label: 'Edit text', kbd: 'Enter', run: () => SB.textEdit.start(o) },
       o.type === 'shape' && { label: 'Convert to editable path', run: () => ops.shapeToPath(o) },
+      o.type === 'text' && SB.vectorize && { label: 'Convert to drawing (vector)', run: () => SB.vectorize.text(o) },
       o.type === 'pixels' && SB.pixel && SB.pixel.toVector && { label: 'Convert to vector drawing', run: () => SB.pixel.toVector(o) },
       o.type === 'video' && !many && !(o.soundSplit && tree.find(o.soundSplit)) && { label: 'Split sound into its own layer', icon: 'audio', run: () => ops.splitSound(o) },
       (o.type === 'video' || o.type === 'audio') && !many && tree.inRange(o) && { label: SB.mediaOps.heldAt(o) ? 'Play on from here' : o.type === 'video' ? 'Hold this frame' : 'Pause here', icon: SB.mediaOps.heldAt(o) ? 'play' : 'pause', run: () => SB.mediaOps.holdHere(o, !SB.mediaOps.heldAt(o)) },
@@ -180,7 +181,7 @@
       if (hit) { if (!S.multi.has(hit.id)) tree.select([hit.id]); return SB.menu.open(e.clientX, e.clientY, layerItems(hit)); }
       SB.menu.open(e.clientX, e.clientY, [{ head: 'Stage' }, { label: 'New drawing layer', run: () => SB.add.drawing() }, { label: 'Add text', run: () => SB.add.text() }, { label: 'Add a shape', sub: Object.entries(SB.SHAPES).map(([k, v]) => ({ label: v, run: () => SB.add.shape(k) })) }, SB.particles ? { label: 'Add particles', icon: 'particles', sub: Object.entries(SB.particles.PRESETS).map(([k, p]) => ({ label: p.label, run: () => SB.add.particles(k) })) } : null,
         S.clip && { label: 'Paste', kbd: K('paste'), run: ops.paste }, { label: 'Select all', kbd: K('all'), run: () => tree.select(tree.rootList().map(o => o.id)) }, '-',
-        { label: 'Draw bones for a rig', kbd: K('tBone'), run: () => SB.tool.set('bone') }, { label: 'Human skeleton (rig)', icon: 'rig', title: 'A ready, mirrored skeleton: drag the hips and the legs bend with the feet planted', run: () => SB.rigUI.addHuman(null) }, { label: 'Add a controller', run: () => { const c = SB.controls.make(null); tree.select([c.id]); SB.commit(); } },
+        { label: 'Draw bones for a rig', kbd: K('tBone'), run: () => SB.tool.set('bone') }, { label: 'Human skeleton (rig)', icon: 'rig', title: 'A ready, mirrored skeleton: drag the hips and the legs bend with the feet planted', run: () => SB.rigUI.addHuman(null) }, { label: 'Add a controller', run: () => { const c = SB.controls.make(null); tree.select([c.id]); SB.commit(); } }, SB.add.warp ? { label: 'Add a warp grid', icon: 'warp', title: 'A grid you bend point by point; layers attached to it bend with it', run: () => SB.add.warp(null) } : null,
         { label: 'New empty shot', run: () => ops.newShot() }, S.ctx && { label: 'Back to the main timeline', run: () => { S.ctx = null; tree.select([]); } },
         { label: 'Add a screen', sub: [...SB.screens.SIZES.map(([k, v]) => ({ label: v, run: () => { const s = SB.screens.add(k); SB.board.focus(s, true); SB.board.fitAll(); SB.commit(); } })), ...(SB.tmplItems ? SB.tmplItems() : [])] },
         SB.templates && !SB.screens.active().from && { label: SB.screens.active().tmpl ? 'Stop being a template' : 'Save this screen as a template', icon: 'library', run: () => { const a = SB.screens.active(); if (a.tmpl) SB.templates.unmake(a); else SB.templates.make(a); } }, SB.screens.many() && { label: 'Show every screen', run: () => SB.board.fitAll() },
@@ -208,7 +209,7 @@
         { label: 'Save project', kbd: K('save'), run: () => SB.project.save() },
         { label: 'Copy a link to this animation', run: async () => { try { const l = await SB.project.link(); await navigator.clipboard.writeText(l); SB.toast(l.length > 60000 ? `Link copied (${Math.round(l.length / 1000)} kB: long, so some chat apps may cut it; Save project makes a file instead).` : 'Link copied: it opens the editor with this animation (give it to an AI to change it, see AGENTS.md).'); } catch (e) { SB.toast('Couldn’t copy the link: ' + (e.message || e)); } } }, '-',
         { label: 'Import files…', run: () => SB.io.pick('image/*,.svg,video/*,audio/*,.psd,.ai,.pdf', true, f => SB.io.importFiles(f)) }, { label: 'Saved objects…', icon: 'library', run: () => SB.rigLib.open() }, '-',
-        { label: 'Export…', run: () => SB.exporter.open() }, { label: 'Settings…', run: () => SB.settings.open() }], 0, null, { cls: 'small' }); // the logo menu: a bit smaller (record voice: the tool bar; screen settings: the panel, or right-click the stage)
+        { label: 'Export…', run: () => SB.exporter.open() }, SB.desktop ? { label: SB.desktop.installed() ? 'Desktop app…' : 'Desktop app (its own window)…', icon: 'screen', run: () => SB.desktop.install() } : null, { label: 'Settings…', run: () => SB.settings.open() }], 0, null, { cls: 'small' }); // the logo menu: a bit smaller (record voice: the tool bar; screen settings: the panel, or right-click the stage)
     },
   };
 })(window.SB);

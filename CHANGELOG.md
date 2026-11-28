@@ -1110,6 +1110,84 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 90 changes
+
+- **One warp grid for several layers.** Select several layers, right-click › Warp grid › *New warp grid around them (N layers)*. After you pick a size, one grid is made that covers all of them, sits behind them, and has every layer attached. Layers that can't bend are skipped.
+- **Desktop app in the logo menu, always.** Logo menu › *Desktop app (its own window)…* now shows in every browser. When the app is already installed (or you're in the desktop program), it is called *Desktop app…*: it says how updates arrive and can open another window.
+- **Alt on side handles.** Dragging the top, bottom, left or right handle with Alt held scales around the pivot (the pivot stays put), the same as Alt on corners. Alt + Shift scales evenly.
+- **Shift-click selects a range of keyframes.** Click a key, then Shift-click another: every key between them is selected. On the same row that means the keys between the two times; on another layer it also takes the keys in the rows between. Ctrl (Cmd)-click still adds or removes one key.
+- **New particles tutorial** ("Particles: a campfire", about 7 minutes). It covers the bar above the stage, dragging the arrow to set direction and speed, Spread, a moving emitter that leaves a trail (Motion › Layer moves › Leave a trail), particles made from your own drawing (Look › Shape › Your pictures…), snow and sparkles.
+
+## Round 89 changes
+
+- **Warp grids blend smoothly with controllers.** A grid driven by a controller jumped between its points' shapes: a new grid's straight shape was stored as an empty list, and points kept only the offsets that had changed. Grid shapes are now always complete (every point), copied when a controller point is saved, and lists blend number by number (a missing number counts as 0), in keyframes and controllers alike.
+- **New warp grid: pick its size.** A small window with 2 × 2, 3 × 3, 4 × 4, 6 × 6, 4 × 2 and 2 × 4, or your own across and down.
+- **Attach layers works as expected.** Its bar button is **Done** and works (clicks on the bar no longer pick the layer under it); while picking, a layer that is already attached shows a link icon and says so ("click to let it go"). Any picker can now show a note for what's under the pointer (`note`), and use another button name (`doneLabel`).
+- **Logo › Open as an app (its own window)…** The window now has **Open in its own window** (right away: a window with no tabs or address bar) and, where the browser offers it, **Install the app**.
+- **Typing while zooming.** The typing box over a text stayed where it was when you zoomed or panned (the selected letters showed in the wrong place and size). It now follows the stage on every frame while you type.
+- **Text boxes (like Figma).** Drag with the Text tool to make a **text box**: lines break to fit its width. Resizing it from a corner or side changes the box, not the letters; the panel's **Sizing** switches between Auto width and Fixed box (with Box width and height). A click still makes auto-width text.
+- **Corner handles scale like Figma.** Dragging a corner keeps the opposite corner where it is; **Alt** scales around the pivot (the anchor point) instead; **Shift** keeps the ratio either way. Side handles are as before.
+- **The Cut tool is in the timeline bar.** The scissors there are now a switch for the Cut tool (click clips to cut them; click again or press C to stop); it's no longer in the tool bar on the left. Cut at the playhead stays on S. The Video basics tutorial points to the new place.
+- **A smaller logo menu button** (15% smaller).
+
+## Round 88 changes
+
+**The microphone turns off when recording stops.** The browser's "using your microphone" mark stayed on after a voice recording. Now the microphone opens only when you press Record voice and closes as soon as recording stops: the mic button, Stop, Space (pausing stops it too), the end of the timeline, or leaving the page. Pressing the mic twice while the browser asks for permission no longer opens a second microphone.
+
+**Draw shapes and text by dragging.** Shape (pick one) and Text in the tool bar now stay on until you place them: drag on the stage to draw the shape (Shift: even, Alt: from the middle; a line follows the drag; a click gives the usual size), or click where a text goes (drag a box: its height sets the size) and type. Then it's back to Select; Esc or Cancel stops. (`js/tools/place.js`)
+
+**Erasing a text or shape asks to make it a drawing.** The eraser used to look as if it cut a live text or shape, then nothing happened. Now it asks "Turn this text (shape) into a drawing?"; yes converts it and cuts what you erased.
+
+**Text to drawing.** Right-click a text › Convert to drawing (vector): the letters become filled paths (holes stay holes), with the outline and the highlight box as their own paths, in their colors. The layer keeps its id, place, timing and effects (a typewriter becomes Draw in). (`js/model/vectorize.js`)
+
+**New icons.** A new eyedropper (Pick a color from the screen); a new Particles icon, and one per look (fire, smoke, snow, rain, confetti, sparkles, bubbles, magic trail), shown in the Add menu, the layer list and the panel badge.
+
+**Particles: where they're born, a clearer panel, a quick bar, a tutorial.**
+- Born on: a point, a line, inside a circle, the edge of a circle (a ring) or inside a box (Width and Height), with a dashed outline on the stage. Rain, snow, fire and bubbles start on a line now. Godot (emission shapes) and Unity (ToonziParticles places each new particle) carry it.
+- The panel has shorter names (Look, Send, Per second, Life, Born on, Layer moves, End size ×, Color 2…) and a small ? next to settings that need a word of explanation. Help points work for any panel setting (`help:` on a field).
+- With a particles layer selected, the bar above the stage has Look (with icons), Born on, Length/Width/Size, Amount, Speed, Spread, Gravity, Size, both colors and On.
+- New tutorial: Particles: a campfire (Effects and video).
+- Fixed: the dashed spread lines around the particle arrow didn't draw.
+
+**Warp grids (like Moho's Smart Warp).** A new layer: a grid you bend point by point (Soft moves the points around too); layers attached to it bend with it (drawings, shapes, text, pictures, pixel art, also together with bones). Its shape is one keyframeable value (`warp`, a list of offsets blended between keys), and a controller's points can each hold a grid shape, so one knob morphs a whole character. Right-click a layer › Warp grid › New warp grid around it / Bend with…, or right-click the stage › Add a warp grid; Attach layers… clicks layers in. The grid never shows in videos or exports. Unity and Godot: attached layers whose grid moves go frame by frame (marked yellow). Tracks and controllers now blend lists of numbers. (`js/rig/warp.js`)
+
+**Physics in Unity and Godot: keyframes or the engine's physics.** Export › Physics: Keyframes (as before) or Unity physics / Godot physics. Bodies get a Rigidbody2D (Godot: RigidBody2D) and a collision shape from the layer's outline, with the same weight, bounce, friction, drag, start speed and spin; surfaces become colliders (kinematic when animated); the screen's floor or walls become edges. Unity: `ToonziPhysics.cs` sets it up when the game starts; Godot: `toonzi_physics.gd`. Layers hanging on a rope, attached to a rig or with keyframed physics stay keyframes (the export says which). Tested in Godot 4.3: the ball falls, lands on the slope and rolls.
+
+**Desktop app updates.**
+- The installed web app shows a note when a new version arrives (Reload / Later), and checks every hour.
+- The desktop program (Electron) updates its editor by itself: on start (and Help › Check for updates) it asks the website for the newest version, downloads it once, keeps it in its own folder and offers to restart; projects and settings stay. (`desktop/update.js`)
+- `.github/workflows/desktop.yml` builds the Windows, Mac and Linux installers and puts them on a GitHub Release when you push a tag like `v88`. Install as a desktop app… links to the Releases page.
+
+**Documentation.**
+- A search bar (press /), with results by section and topic, and the words lit up where you land.
+- A favicon.
+- The contents are groups that fold, each with its own color; every section opens its topics.
+- Interactive pictures: eases, an IK arm, a controller blending a face, a warp grid and particle spawn shapes.
+- New: Warp grids, Born on and the quick bar for particles, engine physics, drawing shapes and text by dragging, text to drawing, updates.
+
+## Round 87 changes
+
+**The Lip sync example project is gone** (Logo › Examples no longer lists it, and `examples/lip-sync.js` is removed). The **Cartoon mouth** saved object (Saved objects › Examples) and `ai/examples/cartoon-mouth.json` stay; the Lip sync panel's help and the docs now point only to them.
+
+## Round 86 changes
+
+**Lip sync that follows the voice.** The old listener measured where a vowel's first resonance sat, but in a real voice that band is dominated by the voice's own pitch, so most vowels came out as O or U and the mouth hardly changed (checked on the video sent with this request: one shape held for 1.4 s while the voice kept talking). The new one reads a voice the way animators do:
+- how open the mouth is follows the loudness, against the syllable around it (±0.25 s) and overall;
+- the lips close (M B P) in the dips between syllables;
+- the vowel's brightness (energy above 1 kHz against 250 Hz–1 kHz, measured against this voice's own middle) picks round O and U, open A I or wide E;
+- hiss (s, sh, f, t) shows the teeth (F V when it's soft);
+- keys land on the screen's frames, with the shape that fills most of each step, and the mouth moves one frame ahead of the sound. Detail: on threes and fewer kinds of shape at low detail, on twos in the middle, on ones at high detail.
+Tested on the voice from the video and on a synthetic voice ("Hello there! I'm Toonzi…"): the mouth changes with each syllable and closes for the M of "I'm" and "make".
+
+**Lip sync example and a cartoon mouth.** Logo › Examples › **Lip sync**: a face that says a line, with the voice packed in, a mouth with nine shapes keyed by Lip sync, blinking eyes, and two controllers made by Move with sound (Bob: volume, one way; Tilt: pitch, both ways). Saved objects › Examples › **Cartoon mouth**: the nine shapes (Rest, M B P, A I, E, O, U, F V, L, C D G K S T) as drawing frames with fills, named and already mapped for Lip sync. The same mouth is in `ai/examples/cartoon-mouth.json` for AI assistants.
+
+**Move with sound both ways.** Moves: **One way** (From → To, quiet → loud, as before) or **Both ways**: it sits at **Rest** (Center by default) and goes toward **Low** (Left) or **High** (Right), any spot of the controller for each. New measures that go both ways: **Pitch** (the note of a voice or tune, found with YIN; low notes to Low, high notes to High, around the clip's own middle note), **Brightness** (dull ↔ bright) and **Stereo** (left ↔ right). A loudness band (bass, melody, highs, volume) used both ways swings around its own average; a two-way measure used one way goes from its low end to its high end. The panel switches Moves to Both ways when you pick a two-way measure.
+
+**Toonzi 2D as a desktop app.**
+- Installable web app: `manifest.webmanifest` (name, icons, opens `.json` projects) and `sw.js`, which keeps a copy of the editor's files (it asks the network first, so updates arrive at once, and uses the copy offline). Logo › **Install as a desktop app…** installs it right away in Chrome and Edge, or says how (Safari: File › Add to Dock). The one-file editor and pages inside other pages don't register the offline copy.
+- `desktop/`: an Electron program. It serves the editor's files to its own window from the computer (127.0.0.1, a fixed port so Recent projects and settings stay), opens links to other sites in the normal browser, and opens a `.json` project given to it (Open with, or dropped on its icon). `npm start` runs it from the editor next to the folder; `npm run dist` copies the editor into `desktop/app/` and makes an installer (Windows .exe, Mac .dmg, Linux AppImage). Tested: it starts and opens a project.
+- New icons: `assets/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `icon-1024.png`.
+
 ## Round 85 changes
 - **Sound analysis** (new js/io/audioscan.js): the chosen sound (an audio or video layer, or all sound; `SB.media.mix` can now mix one layer at full volume) is measured 60 times a second with an FFT, here in the browser: bass (20–250 Hz), melody (250–4000 Hz), highs (4–11 kHz) and volume, plus where a voice's energy sits. Results become keyframes, so they play everywhere (videos, Unity, Godot) and stay editable.
 - **Move with sound** (a controller's panel, new js/ui/audiodrive.js): Sound, Follows (Bass, Melody, Highs, Volume), From (quiet) and To (loud) spots, Strength, Smooth, Ignore below → **Make keyframes** keys the controller's x/y between the two spots (simplified, linear keys); again after a change replaces its own keys where the sound plays. Settings kept in `c.audio`.

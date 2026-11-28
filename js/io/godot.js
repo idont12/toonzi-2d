@@ -23,6 +23,83 @@
   const T2 = m => `Transform2D(${f(m.a)}, ${f(m.b)}, ${f(m.c)}, ${f(m.d)}, ${f(m.e)}, ${f(m.f)})`;
 
   /** A controller that drives the rig, in the editor and in the game (a grid of poses blended by where it is). */
+  const PHYS_GD = `# Toonzi 2D: physics for Godot, set up like the layer's Physics in Toonzi 2D (Export › Physics › Godot physics).
+# When the scene starts, a body (RigidBody2D) or surface (AnimatableBody2D) with this shape is made next to the layer;
+# the layer then follows the body (or the surface follows the layer's animation). Mode 2: the screen's edges.
+extends Node2D
+
+@export_enum("Body", "Surface", "Screen edges") var mode := 0
+@export var weight := 1.0
+@export_range(0.0, 1.0) var bounce := 0.45
+@export_range(0.0, 1.0) var friction := 0.3
+@export var drag := 0.05
+@export var velocity := Vector2.ZERO ## pixels a second
+@export var spin := 0.0 ## degrees a second
+@export var gravity := 1800.0 ## Toonzi 2D's gravity, pixels a second squared
+@export var points := PackedVector2Array() ## the collision shape, in this layer's space
+@export var screen := Vector2(1920, 1080)
+@export var walls := false ## screen edges: walls and a ceiling too (off: only the floor)
+
+var body: PhysicsBody2D
+
+func _ready() -> void:
+	if Engine.is_editor_hint():
+		return
+	var mat := PhysicsMaterial.new()
+	mat.bounce = bounce
+	mat.friction = friction
+	if mode == 2:
+		var st := StaticBody2D.new()
+		st.physics_material_override = mat
+		var w := screen.x
+		var h := screen.y
+		var segs := [[Vector2(-w * 3.0, h), Vector2(w * 4.0, h)]]
+		if walls:
+			segs = [[Vector2(0, 0), Vector2(w, 0)], [Vector2(w, 0), Vector2(w, h)], [Vector2(w, h), Vector2(0, h)], [Vector2(0, h), Vector2(0, 0)]]
+		for sg in segs:
+			var cs := CollisionShape2D.new()
+			var seg := SegmentShape2D.new()
+			seg.a = sg[0]
+			seg.b = sg[1]
+			cs.shape = seg
+			st.add_child(cs)
+		add_child(st)
+		return
+	var t := global_transform
+	var rot := t.get_rotation()
+	var shape := CollisionPolygon2D.new()
+	var pts := PackedVector2Array()
+	for p in points:
+		pts.append(t.basis_xform(p).rotated(-rot)) # this layer's scale goes into the shape (bodies aren't scaled)
+	shape.polygon = pts
+	if mode == 0:
+		var rb := RigidBody2D.new()
+		rb.mass = max(0.01, weight)
+		rb.gravity_scale = gravity * weight / float(ProjectSettings.get_setting("physics/2d/default_gravity", 980.0))
+		rb.linear_damp = drag * 3.0
+		rb.angular_damp = 0.3
+		rb.linear_velocity = velocity
+		rb.angular_velocity = deg_to_rad(spin)
+		rb.physics_material_override = mat
+		body = rb
+	else:
+		var ab := AnimatableBody2D.new()
+		ab.physics_material_override = mat
+		body = ab
+	body.add_child(shape)
+	body.transform = get_parent().global_transform.affine_inverse() * Transform2D(rot, t.origin) # beside this layer, where it is
+	get_parent().add_child.call_deferred(body)
+
+func _physics_process(_dt: float) -> void:
+	if body == null or not body.is_inside_tree():
+		return
+	if mode == 0: # the layer follows its body
+		global_position = body.global_position
+		global_rotation = body.global_rotation
+	else: # the surface follows the layer's animation
+		body.global_position = global_position
+		body.global_rotation = global_rotation
+`;
   const CTRL_GD = `@tool
 extends Node2D
 ## Toonzi 2D: a controller that drives the rig, in the editor and in the game.
@@ -328,7 +405,10 @@ func _draw() -> void:
       return [...(v.ptGlow || sp0 ? [`material = SubResource("ptc_${n}_add")`] : []), ...(sp0 ? (v.ptPick === 'life' ? ['anim_speed_min = 1.0', 'anim_speed_max = 1.0'] : ['anim_offset_min = 0.0', 'anim_offset_max = 1.0']) : []), // random picture, or all of them in order over each one's life
         `amount = ${Math.max(1, Math.min(3000, Math.round(burst ? v.count : v.rate * life)))}`, `lifetime = ${fl(life)}`, ...(burst ? ['explosiveness = 1.0', ...(v.repeat === false ? ['one_shot = true'] : [])] : v.prewarm !== false ? [`preprocess = ${fl(life)}`] : []),
         `lifetime_randomness = ${fl(U.clamp(v.lifeVar ?? 0, 0, 0.95))}`, (v.ptSpace === 'world' ? 'local_coords = false' : 'local_coords = true'), `texture = ExtResource(${q(tex)})`,
-        ...(v.area > 0 ? ['emission_shape = 1', `emission_sphere_radius = ${fl(v.area / 2)}`] : []),
+        ...(() => { const A = v.area || 0, k = v.ptArea || 'circle'; if (k === 'point' || A <= 0) return []; // where they are born
+          if (k === 'line') return ['emission_shape = 3', `emission_rect_extents = Vector2(${fl(A / 2)}, 0.5)`];
+          if (k === 'box') return ['emission_shape = 3', `emission_rect_extents = Vector2(${fl(A / 2)}, ${fl(Math.max(0.5, (v.areaH ?? A) / 2))})`];
+          return [`emission_shape = ${k === 'ring' ? 2 : 1}`, `emission_sphere_radius = ${fl(A / 2)}`]; })(),
         ...(shape === 'spark' ? ['particle_flag_align_y = true'] : []),
         `direction = Vector2(${f(Math.cos(d))}, ${f(Math.sin(d))})`, `spread = ${fl(U.clamp(v.ptSpread || 0, 0, 180))}`, `gravity = Vector2(0, ${fl(v.ptGravity || 0)})`,
         `initial_velocity_min = ${fl(sp * (1 - sv))}`, `initial_velocity_max = ${fl(sp * (1 + sv))}`,
@@ -339,6 +419,15 @@ func _draw() -> void:
     }
     const chunk = (a, n) => { const out = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out; };
     for (const nd of sortBack(kids.get(null) || [])) place(nd, root);
+    // the engine's own physics (Export › Physics): a script on each body or surface, and the screen's edges
+    if (G.physics && G.physics.keys.size) {
+      ext.push('[ext_resource type="Script" path="toonzi_physics.gd" id="phys_script"]'); files.push({ name: `${dir}/toonzi_physics.gd`, data: new TextEncoder().encode(PHYS_GD) });
+      const ph = G.physics, common = [`gravity = ${fl(ph.gravity)}`, `screen = Vector2(${f(ph.w)}, ${f(ph.h)})`];
+      for (const [key, g] of gnode) { const b = g.nd && g.nd.key === key && g.nd.body; if (!b || g.type !== 'Node2D') continue;
+        g.props.push('script = ExtResource("phys_script")', `mode = ${b.mode === 'body' ? 0 : 1}`, `weight = ${fl(b.weight)}`, `bounce = ${fl(b.bounce)}`, `friction = ${fl(b.friction)}`, `drag = ${fl(b.drag)}`,
+          `velocity = Vector2(${f(b.vx)}, ${f(b.vy)})`, `spin = ${fl(b.spin)}`, `points = PackedVector2Array(${b.poly.map(v => f(v)).join(', ')})`, ...common); }
+      if (ph.edges !== 'none') { const e = mk(root, 'Screen edges', 'Node2D'); e.props.push('script = ExtResource("phys_script")', 'mode = 2', ...common, `walls = ${ph.edges === 'box'}`); }
+    }
     const all = []; (function w(g) { for (const c of g.kids) { all.push(c); w(c); } })(root);
     const relPath = (from, to) => { const a = from.path === '.' ? [] : from.path.split('/'), b = to.path === '.' ? [] : to.path.split('/'); let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return [...a.slice(i).map(() => '..'), ...b.slice(i)].join('/') || '.'; };
 
@@ -388,6 +477,7 @@ func _draw() -> void:
     const tracks = [], key = (path, prop) => `${path}:${prop}`;
     // which properties move in any screen: those get keys in every animation, so switching animations never leaves a value behind
     const props = new Map(); // g → Set('position'|'rotation'|'scale'|'visible'|'modulate'|'frames')
+    const bodyOf = g => g.nd && g.nd.body && g.nd.body.mode === 'body'; // the engine moves its bodies: no position or rotation keys
     const series = new Map(); // `${clipIndex}` → Map(g → { L: [], vis: [], a: [], fi: [] })
     G.clips.forEach((c, ci) => {
       const m = new Map(); series.set(ci, m);
@@ -398,7 +488,7 @@ func _draw() -> void:
         const P = props.get(g) || new Set(); props.set(g, P);
         if (c.pose) continue; // pose grids live in their controller; the controllers stay free to move while an animation plays
         const L0g = L0.get(g), Lf = E.filled(L);
-        if (L0g && Lf[0]) { if (Lf.some(l => Math.abs(l.x - L0g.x) > 0.01 || Math.abs(l.y - L0g.y) > 0.01)) P.add('position'); if (Lf.some(l => Math.abs(l.rot - L0g.rot) > 0.01)) P.add('rotation'); if (Lf.some(l => Math.abs(l.sx - L0g.sx) > 1e-4 || Math.abs(l.sy - L0g.sy) > 1e-4)) P.add('scale'); }
+        if (L0g && Lf[0]) { if (!bodyOf(g) && Lf.some(l => Math.abs(l.x - L0g.x) > 0.01 || Math.abs(l.y - L0g.y) > 0.01)) P.add('position'); if (!bodyOf(g) && Lf.some(l => Math.abs(l.rot - L0g.rot) > 0.01)) P.add('rotation'); if (Lf.some(l => Math.abs(l.sx - L0g.sx) > 1e-4 || Math.abs(l.sy - L0g.sy) > 1e-4)) P.add('scale'); }
         if (g.alpha || g.nd.kind === 'layer') { if (vis.some(v => !v)) P.add('visible'); if (a.some((x, i) => vis[i] && Math.abs(x - 1) > 0.004)) P.add('modulate'); }
         if (g.sheet && g.sheet.index.size > 1 && (new Set(fi).size > 1 || (tr && tr.fev))) P.add('frames');
         if (g.nd.kind === 'particles' && em.some(x => x !== em[0] || !x)) P.add('emitting'); // Emitting, keyed: the node starts and stops
@@ -502,7 +592,8 @@ func _draw() -> void:
     files.unshift({ name: `${dir}/${dir}.tscn`, data: new TextEncoder().encode(out.join('\n')) });
     files.push({ name: `${dir}/README.txt`, data: new TextEncoder().encode(readme(base, anims.map(a => a.nm), G)) });
     const sub = String(opt.folder || '').split('/').filter(Boolean).map(x => x.replace(/[^\w .-]+/g, '-')).join('/'), at = sub ? sub + '/' : ''; // opt.folder: a sub folder of the project (scenes use paths next to them, so it can sit anywhere)
-    return { files, warnings: [...warnings], baked: G.baked, still: G.still, project: { own: [at + dir], files: files.map(f => ({ path: at + f.name, data: f.data })) } }; // project: for writing straight into a Godot project (js/io/gamelink.js)
+    const tips = G.physics && (G.physics.keys.size || G.physics.notes.length) ? [`Physics: ${G.physics.keys.size} layer${G.physics.keys.size === 1 ? '' : 's'} get Godot physics (toonzi_physics.gd)${G.physics.notes.length ? '; as keyframes: ' + G.physics.notes.join(', ') : ''}.`] : [];
+    return { files, warnings: [...warnings], tips, baked: G.baked, still: G.still, project: { own: [at + dir], files: files.map(f => ({ path: at + f.name, data: f.data })) } }; // project: for writing straight into a Godot project (js/io/gamelink.js)
   }
   const readme = (base, names, G) => `${base}: exported from Toonzi 2D for Godot 4.
 

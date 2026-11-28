@@ -103,6 +103,24 @@
         W.check(o.fillOn, 'Fill', v => { setAll(o, 'fillOn', v); SB.commit(); }), colorCtl(o, 'fill', 'Fill color', () => sameType(o).forEach(x => x.fillOn = true)), h('span.vsep'),
         colorCtl(o, 'stroke', 'Outline color'), W.popSlider('Outline', TR.now(o, 'strokeW'), { min: 0, max: 40, title: 'Outline width', input: v => setAll(o, 'strokeW', v, true), change: () => SB.commit() })];
     },
+    warp: o => SB.warpBar ? SB.warpBar(o) : [],
+    /** Particles: the look, where they're born, how many, how fast and which way, size and colors. The rest is in the side panel. */
+    particles(o) {
+      const P = SB.particles, v = k => P.val(o, k), burst = v('emit') === 'burst', n = sameType(o).length, pop = (lbl, k, opt) => W.popSlider(lbl, Math.round(TR.now(o, k) ?? v(k)), Object.assign({ input: x => setAll(o, k, x, true), change: () => SB.commit() }, opt));
+      const look = h('button.btn.sm.val', { type: 'button', title: 'Pick a look (fire, smoke, snow…)', html: SB.icon(SB.types.get('particles').iconOf(o)) + `<span>${U.esc(o.ptLook && P.PRESETS[o.ptLook] ? P.PRESETS[o.ptLook].label : 'Look')} ▾</span>` });
+      look.onclick = () => { const r = look.getBoundingClientRect(); SB.menu.open(r.left, r.bottom + 4, [{ head: 'Start from a look' }, ...Object.entries(P.PRESETS).map(([k, p]) => ({ label: p.label, icon: 'pt_' + k, run: () => { sameType(o).forEach(x => Object.assign(x, p.v, { ptLook: k })); SB.commit(); SB.invalidate('inspector'); } }))]); };
+      return [label(n > 1 ? `${n} particle layers` : 'Particles'), look, h('span.vsep'),
+        W.seg(v('ptArea'), [['point', 'spPoint', 'Born on a point'], ['line', 'spLine', 'Born on a line'], ['circle', 'spCircle', 'Born inside a circle'], ['ring', 'spRing', 'Born on a ring'], ['box', 'spBox', 'Born inside a box']], k => { setAll(o, 'ptArea', k); if (k !== 'point' && !(v('area') > 0)) setAll(o, 'area', 120); SB.commit(); SB.invalidate('inspector'); }),
+        v('ptArea') === 'point' ? null : pop(v('ptArea') === 'line' ? 'Length' : v('ptArea') === 'box' ? 'Width' : 'Size', 'area', { min: 0, max: 2000, title: 'How big the area they are born in is (dashed on the stage)' }),
+        h('span.vsep'),
+        burst ? pop('Amount', 'count', { min: 1, max: 600, title: 'How many in each burst' }) : pop('Amount', 'rate', { min: 1, max: 400, title: 'How many a second' }),
+        pop('Speed', 'ptSpeed', { min: 0, max: 2000, title: 'How fast they fly (or drag the arrow on the stage)' }),
+        pop('Spread', 'ptSpread', { min: 0, max: 180, unit: '°', title: 'How far apart their directions are (180: every way)' }),
+        pop('Gravity', 'ptGravity', { min: -1500, max: 1500, title: 'Pulls them down; below 0 pulls up' }),
+        pop('Size', 'sizeMax', { min: 1, max: 300, title: 'The biggest size (the smallest scales with it)', input: x => { sameType(o).forEach(q => { const k = (P.val(q, 'sizeMin') / Math.max(1, P.val(q, 'sizeMax'))) || 0.4; TR.set(q, 'sizeMax', x); TR.set(q, 'sizeMin', Math.round(x * k)); }); SB.bump(); } }),
+        h('span.vsep'), colorCtl(o, 'color', 'Color'), colorCtl(o, 'color2', 'Color 2'),
+        W.check(o.emitOn !== false, 'On', x => { setAll(o, 'emitOn', x); SB.commit(); })];
+    },
     text(o) {
       const n = sameType(o).length;
       return [label(n > 1 ? `${n} texts` : 'Text'),

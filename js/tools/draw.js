@@ -65,6 +65,9 @@
     const o = steady(st); if (o.smooth > 0 && d.raw && !o.stab) { st.pts.push(U.r1(d.raw.x), U.r1(d.raw.y)); if (d.prs) { d.prs.push(d.pq); st.wp = SB.brush.pressureProfile(st.pts, d.prs, d.pr); } }
     if (st.wp && st.wp.every(v => Math.abs(v - st.wp[0]) < 0.02)) { const k = st.wp[0]; delete st.wp; st.s = U.r1(st.s * k); } // even pressure: just a thinner or thicker line
     syncTwin(d); const both = d.twin ? [st, d.twin] : [st]; // with the mirror on, its twin is finished the same way
+    if (st.er && (d.o.type === 'text' || d.o.type === 'shape')) { // a live text or shape can't be cut: offer to make it a drawing first
+      const cut = both.map(x => U.deep(x)); both.forEach(x => { const i = fr.strokes.indexOf(x); if (i >= 0) fr.strokes.splice(i, 1); }); SB.bump(); askConvert(d.o, cut, d.sp.ws); return;
+    }
     if (st.er) { // the eraser cuts: the erased bits are gone and each piece becomes its own part
       let n = 0; for (const x of both) n += SB.bool.cut(fr, x, d.sp.ws); SB.commit(); if (!n) SB.toast('Nothing to cut there.'); return;
     }
@@ -79,6 +82,15 @@
       fr.strokes[fr.strokes.indexOf(x)] = path;
     }
     SB.tool.centerFresh(d.o); SB.commit();
+  }
+  /** Erasing on a text or shape: ask to turn it into a drawing; yes → convert, then cut what was erased. */
+  async function askConvert(o, cut, ws) {
+    const txt = o.type === 'text', what = txt ? 'text' : 'shape';
+    const ok = await SB.dialog.ask(`Turn this ${what} into a drawing?`, `“${o.name}” is a ${txt ? 'text layer' : 'shape'}, not a drawing, so the eraser can’t cut it. As a drawing it can be erased (but no longer ${txt ? 'retyped' : 'resized as a shape'}).`, [{ v: 1, label: 'Convert and erase' }]);
+    if (!ok || !tree.find(o.id)) return;
+    const dd = txt ? SB.vectorize.text(o, true) : SB.ops.shapeToPath(o); if (!dd) return;
+    const sp = SB.tool.space(dd); let n = 0; for (const x of cut) n += SB.bool.cut(sp.fr, x, ws || sp.ws);
+    SB.commit(); SB.toast(n ? `${o.name} is now a drawing, with your eraser cut applied.` : `${o.name} is now a drawing. Erase on it now.`);
   }
   // Ctrl-drag with the Brush or Eraser trims loose line ends back to where they cross other lines (js/tools/trim.js)
   const trimming = () => SB.tool.drag && SB.tool.drag.kind === 'trim';

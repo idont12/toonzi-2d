@@ -43,6 +43,7 @@ window.SB_TUTORIALS = {
     'lessons/wobbly-antenna.js',
     'lessons/wrecking-ball.js',
     'lessons/effects.js',
+    'lessons/particles.js',
     'lessons/video-basics.js',
     'lessons/logo-reveal.js',
     'lessons/masking.js',
@@ -52,7 +53,7 @@ window.SB_TUTORIALS = {
   ],
   /* A learning path, simplest first: a tutorial only uses what the ones before it taught (or teaches it itself). */
   order: ['drawing', 'keyframes',
-    'effects', 'logo-reveal', 'masking', 'video-basics',
+    'effects', 'particles', 'logo-reveal', 'masking', 'video-basics',
     'drawing-fills', 'vectors', 'pixel-art',
     'quick-hop', 'frame-by-frame', 'storyboard',
     'basic-rig', 'basic-controls', 'actions', 'action-strips', 'advanced-rig',

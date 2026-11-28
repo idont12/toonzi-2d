@@ -83,7 +83,7 @@
     const busy = o._dvBusy; o._dvBusy = true;
     try {
       const p = {}, k = TR.keyed(o, lt);
-      for (const P of stateProps(o)) { const v = TR.TRANSFORM_SET.has(P) ? k[P] : TR.value(o, P, lt); p[P] = typeof v === 'number' ? U.r3(v) : v; }
+      for (const P of stateProps(o)) { const v = P === 'warp' && SB.warp ? SB.warp.offsets(o, lt) : TR.TRANSFORM_SET.has(P) ? k[P] : TR.value(o, P, lt); p[P] = typeof v === 'number' ? U.r3(v) : Array.isArray(v) ? v.map(x => U.r1(+x || 0)) : v; } // a list is copied (a warp grid's points: always all of them)
       return p;
     } finally { o._dvBusy = busy; }
   }
@@ -112,7 +112,8 @@
     return Object.assign(Object.create(L), { states: L.states.map(s => { if (keys.every(P => s.p[P] !== undefined)) return s; const p = Object.assign({}, s.p);
       keys.forEach(P => { if (p[P] === undefined) p[P] = R && s !== R && R.p[P] !== undefined ? R.p[P] : base[P]; }); return Object.assign({}, s, { p }); }) });
   }
-  const blend = (a, b, P, u) => isColor(P) ? U.lerpColor(a, b, u) : discrete(P) ? (u < 0.5 ? a : b) : U.lerp(a, b, u);
+  const lerpList = (a, b, u) => { a = Array.isArray(a) ? a : []; b = Array.isArray(b) ? b : []; const n = Math.max(a.length, b.length), out = new Array(n); for (let i = 0; i < n; i++) out[i] = U.lerp(+a[i] || 0, +b[i] || 0, u); return out; }; // lists (a warp grid's points): number by number, a missing one is 0
+  const blend = (a, b, P, u) => Array.isArray(a) || Array.isArray(b) ? lerpList(a, b, u) : isColor(P) ? U.lerpColor(a, b, u) : discrete(P) ? (u < 0.5 ? a : b) : U.lerp(a, b, u);
   /** A link seen with only the states whose points the controller still has (a point removed in the designer stops counting at once). */
   function live(L, c) { if (c.ctype !== 'custom' || !c.points) return L; const sl = slotsFor(c), st = L.states.filter(s => !s.slot || sl.some(q => q.k === s.slot)); return st.length === L.states.length ? L : Object.assign(Object.create(L), { states: st }); }
   /** All values the controllers set on o at main time T (or null). */
@@ -143,6 +144,7 @@
             if (snap) { vals[P] = L.states[near].p[P]; return; }
             if (exact) { vals[P] = exact.p[P]; return; }
             if (isColor(P) || discrete(P)) { vals[P] = L.states[near].p[P]; return; } // frames and switches take the nearest spot
+            if (L.states.some(s => Array.isArray(s.p[P]))) { const n = Math.max(...L.states.map(s => (s.p[P] || []).length)), acc = new Array(n).fill(0); L.states.forEach((s, i) => { const a = s.p[P] || []; for (let k = 0; k < n; k++) acc[k] += (a[k] ?? 0) * Wt[i]; }); vals[P] = acc.map(x => x / ws); return; } // a list (a warp grid's points): weighted per number
             const f = rbf(L, P); vals[P] = f ? f(u, v) : L.states.reduce((acc, s, i) => acc + s.p[P] * Wt[i], 0) / ws;
           });
         }

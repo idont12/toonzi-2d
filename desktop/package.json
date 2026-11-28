@@ -1,0 +1,32 @@
+{
+  "name": "toonzi-2d",
+  "productName": "Toonzi 2D",
+  "version": "1.86.0",
+  "description": "Toonzi 2D, the 2D animation editor, as a desktop program",
+  "author": "idont12",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "copy": "node copy.mjs",
+    "dist": "node copy.mjs && electron-builder",
+    "dist:win": "node copy.mjs && electron-builder --win",
+    "dist:mac": "node copy.mjs && electron-builder --mac",
+    "dist:linux": "node copy.mjs && electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "io.github.idont12.toonzi2d",
+    "productName": "Toonzi 2D",
+    "files": ["main.js", "serve.js", "update.js", "app/**/*"],
+    "directories": { "output": "dist" },
+    "icon": "../assets/icon-1024.png",
+    "fileAssociations": [{ "ext": "json", "name": "Toonzi project", "role": "Editor" }],
+    "win": { "target": "nsis" },
+    "mac": { "target": "dmg", "category": "public.app-category.graphics-design" },
+    "linux": { "target": "AppImage", "category": "Graphics" }
+  }
+}

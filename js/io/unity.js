@@ -243,6 +243,67 @@ namespace StoryboardStudio.EditorTools
   /** A controller that drives the rig, in the Scene view and in the game: moving it poses what it drives, like in
       Toonzi 2D. It blends a grid of poses recorded with the controller at each spot of its box (or line). */
   // particles: a Particle System set up from the layer's settings (they are in Toonzi 2D's units: pixels, seconds, degrees)
+  const PHYS_CS = `// Toonzi 2D: physics for the engine, set up like the layer's Physics in Toonzi 2D. When the game starts it adds
+// a Rigidbody2D and a collider with these values (Export › Physics › Unity physics). Change them here or on the parts it adds.
+using UnityEngine;
+
+[DisallowMultipleComponent]
+public class ToonziPhysics : MonoBehaviour
+{
+    [Tooltip("0 a body (falls, bounces, tumbles), 1 a surface (bodies land on it), 2 the screen's edges")] public int mode = 0;
+    [Tooltip("Heavier falls faster (x the gravity) and pushes harder")] public float weight = 1f;
+    [Range(0f, 1f)] public float bounce = 0.45f;
+    [Range(0f, 1f)] public float friction = 0.3f;
+    [Tooltip("Air drag: slows it down as it flies")] public float drag = 0.05f;
+    [Tooltip("Speed at the start, units a second")] public Vector2 velocity;
+    [Tooltip("Spin at the start, degrees a second (counterclockwise)")] public float spin;
+    [Tooltip("Toonzi 2D's gravity, pixels a second squared (100 px = 1 unit)")] public float gravity = 1800f;
+    [Tooltip("A surface that is animated: it pushes bodies as it moves")] public bool moving;
+    [Tooltip("The collision shape, in this object's space")] public Vector2[] points = new Vector2[0];
+    [Tooltip("Screen edges: the screen's size in units")] public Vector2 screen = new Vector2(19.2f, 10.8f);
+    [Tooltip("Screen edges: walls and a ceiling too (off: only the floor)")] public bool walls;
+
+    const float UNIT = 100f;
+
+    void Awake()
+    {
+        var mat = new PhysicsMaterial2D(name) { bounciness = bounce, friction = friction };
+        if (mode == 2)
+        {
+            var e = gameObject.AddComponent<EdgeCollider2D>();
+            float w = screen.x / 2f, h = screen.y / 2f;
+            e.points = walls ? new[] { new Vector2(-w, h), new Vector2(-w, -h), new Vector2(w, -h), new Vector2(w, h), new Vector2(-w, h) } : new[] { new Vector2(-w * 4f, -h), new Vector2(w * 4f, -h) };
+            e.sharedMaterial = mat;
+            return;
+        }
+        Collider2D col;
+        if (points != null && points.Length >= 3) { var pc = gameObject.AddComponent<PolygonCollider2D>(); pc.points = points; col = pc; }
+        else col = gameObject.AddComponent<BoxCollider2D>();
+        col.sharedMaterial = mat;
+        if (mode == 0)
+        {
+            var rb = GetComponent<Rigidbody2D>(); if (rb == null) rb = gameObject.AddComponent<Rigidbody2D>();
+            rb.bodyType = RigidbodyType2D.Dynamic;
+            rb.mass = Mathf.Max(0.01f, weight);
+            rb.gravityScale = gravity * weight / UNIT / Mathf.Max(0.001f, -Physics2D.gravity.y);
+            rb.sharedMaterial = mat;
+            rb.interpolation = RigidbodyInterpolation2D.Interpolate;
+#if UNITY_6000_0_OR_NEWER
+            rb.linearDamping = drag * 3f; rb.angularDamping = 0.3f; rb.linearVelocity = velocity;
+#else
+            rb.drag = drag * 3f; rb.angularDrag = 0.3f; rb.velocity = velocity;
+#endif
+            rb.angularVelocity = spin;
+        }
+        else if (moving)
+        {
+            var rb = GetComponent<Rigidbody2D>(); if (rb == null) rb = gameObject.AddComponent<Rigidbody2D>();
+            rb.bodyType = RigidbodyType2D.Kinematic;
+            rb.useFullKinematicContacts = true;
+        }
+    }
+}
+`;
   const PTC_CS = `// Toonzi 2D: particles, set up like the Particles layer they came from.
 // The settings are Toonzi 2D's (pixels, seconds, degrees; direction 0 = right, -90 = up) and drive this
 // object's Particle System: change them here and it updates, in the editor and in the game.
@@ -278,6 +339,8 @@ public class ToonziParticles : MonoBehaviour
     [Tooltip("0 dots, 1 soft dots, 2 squares, 3 stars, 4 sparks, 5 rings, 6 pictures")] public int shape = 0;
     public float spin = 0f;
     public float area = 0f;
+    [Tooltip("Where they are born: 0 inside a circle (area wide), 1 a point, 2 a line (area long), 3 a ring (the circle's edge), 4 a box (area × areaHeight)")] public int bornOn = 0;
+    public float areaHeight = 120f;
     public int seed = 1;
     public int sortingOrder = 0;
     [Tooltip("Pictures side by side (shape 6): each particle shows one of them")] public Texture2D pictures;
@@ -296,6 +359,28 @@ public class ToonziParticles : MonoBehaviour
         if (dirty) { dirty = false; Apply(); }
         var ps = GetComponent<ParticleSystem>(); if (ps == null) return;
         var em = ps.emission; if (em.enabled != emitting) em.enabled = emitting; // the Animator keys "emitting"
+    }
+
+    // Born on a line, a ring or in a box: Unity's circle sends them the right way; each new one is then moved to its spot
+    ParticleSystem.Particle[] buf;
+    void LateUpdate()
+    {
+        if (bornOn < 2 || area <= 0f) return;
+        var ps = GetComponent<ParticleSystem>(); if (ps == null || ps.particleCount == 0) return;
+        if (buf == null || buf.Length < ps.main.maxParticles) buf = new ParticleSystem.Particle[ps.main.maxParticles];
+        int n = ps.GetParticles(buf); bool moved = false; float dt = Mathf.Max(Time.deltaTime, 0.0001f);
+        for (int i = 0; i < n; i++)
+        {
+            var p = buf[i]; if (p.startLifetime - p.remainingLifetime > dt) continue; // only the ones born this frame
+            Vector2 at;
+            if (bornOn == 2) at = new Vector2((Random.value - 0.5f) * area, 0f);
+            else if (bornOn == 3) { float a = Random.value * Mathf.PI * 2f; at = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * area / 2f; }
+            else at = new Vector2((Random.value - 0.5f) * area, (Random.value - 0.5f) * areaHeight);
+            Vector3 d = new Vector3(at.x / UNIT, -at.y / UNIT, 0f); // Toonzi 2D's y points down
+            if (ps.main.simulationSpace == ParticleSystemSimulationSpace.World) d = transform.TransformVector(d);
+            p.position += d; buf[i] = p; moved = true;
+        }
+        if (moved) ps.SetParticles(buf, n);
     }
 
     public void Apply()
@@ -340,7 +425,7 @@ public class ToonziParticles : MonoBehaviour
         var sh = ps.shape;
         sh.enabled = true;
         sh.shapeType = ParticleSystemShapeType.Circle;
-        sh.radius = Mathf.Max(0.0001f, area / 2f / UNIT);
+        sh.radius = bornOn == 0 ? Mathf.Max(0.0001f, area / 2f / UNIT) : 0.0001f; // other shapes: placed as they are born (LateUpdate)
         sh.radiusThickness = 1f;
         float a = Mathf.Clamp(spread, 0.01f, 180f);
         sh.arc = a * 2f;
@@ -483,6 +568,28 @@ public class StoryboardController : MonoBehaviour
 #endif
 
     /// <summary>Pose what it drives for where the controller is now.</summary>
+    // Born on a line, a ring or in a box: Unity's circle sends them the right way; each new one is then moved to its spot
+    ParticleSystem.Particle[] buf;
+    void LateUpdate()
+    {
+        if (bornOn < 2 || area <= 0f) return;
+        var ps = GetComponent<ParticleSystem>(); if (ps == null || ps.particleCount == 0) return;
+        if (buf == null || buf.Length < ps.main.maxParticles) buf = new ParticleSystem.Particle[ps.main.maxParticles];
+        int n = ps.GetParticles(buf); bool moved = false; float dt = Mathf.Max(Time.deltaTime, 0.0001f);
+        for (int i = 0; i < n; i++)
+        {
+            var p = buf[i]; if (p.startLifetime - p.remainingLifetime > dt) continue; // only the ones born this frame
+            Vector2 at;
+            if (bornOn == 2) at = new Vector2((Random.value - 0.5f) * area, 0f);
+            else if (bornOn == 3) { float a = Random.value * Mathf.PI * 2f; at = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * area / 2f; }
+            else at = new Vector2((Random.value - 0.5f) * area, (Random.value - 0.5f) * areaHeight);
+            Vector3 d = new Vector3(at.x / UNIT, -at.y / UNIT, 0f); // Toonzi 2D's y points down
+            if (ps.main.simulationSpace == ParticleSystemSimulationSpace.World) d = transform.TransformVector(d);
+            p.position += d; buf[i] = p; moved = true;
+        }
+        if (moved) ps.SetParticles(buf, n);
+    }
+
     public void Apply()
     {
         if (weight <= 0f) return;
@@ -709,6 +816,7 @@ public class StoryboardController : MonoBehaviour
     }
 
     // ---------- file ids
+    if (G.physics && G.physics.keys.size && G.physics.edges !== 'none') mk(rootObj, 'Screen edges', { world: () => ROOTW, edges: G.physics.edges });
     for (const o of [rootObj, ...objs]) { const id = o === rootObj ? 'root' : (o.nd ? o.nd.key : o.path); o.go = await fileIdOf(base + '|go|' + id + '|' + o.path); o.tr = await fileIdOf(base + '|tr|' + id + '|' + o.path); }
 
     // ---------- clips: which values move in any screen (those get keys in every clip)
@@ -735,6 +843,7 @@ public class StoryboardController : MonoBehaviour
         if (o.layer) { if (v.vis.some(x => !x)) P.add('active'); if (v.a.some((x, i) => v.vis[i] && Math.abs(x - 1) > 0.004)) P.add('alpha'); if (!o.nd.skin && o.nd.pics.length > 1 && (new Set(v.fi.filter((f, i) => v.vis[i])).size > 1 || (G.clips[series.indexOf(s)].tracks.get(o.nd.key) || {}).fev)) P.add('sprite'); }
       }
     }
+    for (const o of objs) if (o.nd && o.nd.body && o.nd.body.mode === 'body') { const P = props.get(o); P.delete('pos'); P.delete('rot'); } // the engine moves its bodies
     // ---------- controllers that drive something: their grid of poses becomes a table on a StoryboardController
     const poseClips = G.clips.map((c, ci) => c.pose ? ci : -1).filter(ci => ci >= 0);
     const ctrlScript = objs.some(o => o.nd && o.nd.kind === 'ctrl') ? await guidOf('sb-shared|' + SHARED + '/StoryboardController.cs') : null; // every controller gets it (so it shows in the Scene view)
@@ -802,6 +911,14 @@ public class StoryboardController : MonoBehaviour
       o.ctrlComp = true;
     }
     // particles: a ToonziParticles script with the layer's settings; it makes and sets up the Particle System
+    const physScript = objs.some(o => (o.nd && o.nd.body) || o.edges) ? await guidOf('sb-shared|' + SHARED + '/ToonziPhysics.cs') : null;
+    for (const o of objs) {
+      const b = o.nd && o.nd.body; if (!b && !o.edges) continue; const id = await fileIdOf(base + '|phys|' + (o.nd ? o.nd.key : 'edges')); comp(o, 114, id);
+      const head = `MonoBehaviour:\n  m_ObjectHideFlags: 0\n  m_CorrespondingSourceObject: {fileID: 0}\n  m_PrefabInstance: {fileID: 0}\n  m_PrefabAsset: {fileID: 0}\n  m_GameObject: ${ref(o.go)}\n  m_Enabled: 1\n  m_EditorHideFlags: 0\n  m_Script: ${ext(11500000, physScript, 3)}\n  m_Name: \n  m_EditorClassIdentifier: \n`;
+      if (o.edges) { D(114, id, head + `  mode: 2\n  weight: 1\n  bounce: 0.45\n  friction: 0.3\n  drag: 0\n  velocity: {x: 0, y: 0}\n  spin: 0\n  gravity: ${n(G.physics.gravity)}\n  moving: 0\n  points: []\n  screen: {x: ${n(G.physics.w / UNIT)}, y: ${n(G.physics.h / UNIT)}}\n  walls: ${o.edges === 'box' ? 1 : 0}\n`); continue; }
+      const pts = []; for (let i = 0; i + 1 < b.poly.length; i += 2) pts.push(`  - {x: ${n(b.poly[i] / UNIT)}, y: ${n(-b.poly[i + 1] / UNIT)}}`);
+      D(114, id, head + `  mode: ${b.mode === 'body' ? 0 : 1}\n  weight: ${n(b.weight)}\n  bounce: ${n(b.bounce)}\n  friction: ${n(b.friction)}\n  drag: ${n(b.drag)}\n  velocity: {x: ${n(b.vx / UNIT)}, y: ${n(-b.vy / UNIT)}}\n  spin: ${n(-b.spin)}\n  gravity: ${n(G.physics.gravity)}\n  moving: ${b.moving ? 1 : 0}\n  points:${pts.length ? '\n' + pts.join('\n') : ' []'}\n  screen: {x: ${n(G.physics.w / UNIT)}, y: ${n(G.physics.h / UNIT)}}\n  walls: 0\n`);
+    }
     const ptcScript = objs.some(o => o.ptc) ? await guidOf('sb-shared|' + SHARED + '/ToonziParticles.cs') : null;
     for (const o of objs) {
       if (!o.ptc) continue; const v = o.nd.ps, id = await fileIdOf(base + '|ptc|' + o.nd.key); comp(o, 114, id);
@@ -811,7 +928,7 @@ public class StoryboardController : MonoBehaviour
       D(114, id, `MonoBehaviour:\n  m_ObjectHideFlags: 0\n  m_CorrespondingSourceObject: {fileID: 0}\n  m_PrefabInstance: {fileID: 0}\n  m_PrefabAsset: {fileID: 0}\n  m_GameObject: ${ref(o.go)}\n  m_Enabled: 1\n  m_EditorHideFlags: 0\n  m_Script: ${ext(11500000, ptcScript, 3)}\n  m_Name: \n  m_EditorClassIdentifier: \n`
         + `  emitting: ${bit(series[0].get(o).em[0] !== false)}\n  burst: ${bit(v.emit === 'burst')}\n  rate: ${n(v.rate)}\n  count: ${Math.round(v.count)}\n  every: ${n(v.every)}\n  repeat: ${bit(v.repeat !== false)}\n  prewarm: ${bit(v.prewarm !== false)}\n  worldSpace: ${bit(v.ptSpace === 'world')}\n  life: ${n(v.life)}\n  lifeVariation: ${n(v.lifeVar)}\n`
         + `  speed: ${n(v.ptSpeed)}\n  speedVariation: ${n(v.speedVar)}\n  direction: ${n(v.ptDir)}\n  spread: ${n(v.ptSpread)}\n  gravity: ${n(v.ptGravity)}\n  drag: ${n(v.drag)}\n  sizeMin: ${n(v.sizeMin)}\n  sizeMax: ${n(v.sizeMax)}\n  sizeEnd: ${n(v.sizeEnd)}\n`
-        + `  color: ${C(v.color)}\n  color2: ${C(v.color2)}\n  randomColor: ${bit(v.colorMode === 'random')}\n  fade: ${bit(v.fade !== false)}\n  glow: ${bit(v.ptGlow)}\n  shape: ${st ? 6 : Math.max(0, shapes.indexOf(v.ptShape === 'pictures' ? 'circle' : v.ptShape))}\n  spin: ${n(v.spin)}\n  area: ${n(v.area)}\n  seed: ${Math.round(v.seed || 1)}\n  sortingOrder: ${(sortOrder.get(o.nd.key) || 0) + 1}\n  pictures: ${st ? ext(2800000, picGuid, 3) : '{fileID: 0}'}\n  pictureCount: ${st ? st.n : 1}\n  picturesInOrder: ${bit(v.ptPick === 'life')}\n`);
+        + `  color: ${C(v.color)}\n  color2: ${C(v.color2)}\n  randomColor: ${bit(v.colorMode === 'random')}\n  fade: ${bit(v.fade !== false)}\n  glow: ${bit(v.ptGlow)}\n  shape: ${st ? 6 : Math.max(0, shapes.indexOf(v.ptShape === 'pictures' ? 'circle' : v.ptShape))}\n  spin: ${n(v.spin)}\n  area: ${n(v.area)}\n  bornOn: ${['circle', 'point', 'line', 'ring', 'box'].indexOf(v.ptArea || 'circle')}\n  areaHeight: ${n(v.areaH ?? v.area)}\n  seed: ${Math.round(v.seed || 1)}\n  sortingOrder: ${(sortOrder.get(o.nd.key) || 0) + 1}\n  pictures: ${st ? ext(2800000, picGuid, 3) : '{fileID: 0}'}\n  pictureCount: ${st ? st.n : 1}\n  picturesInOrder: ${bit(v.ptPick === 'life')}\n`);
     }
     // Animator on the root
     const anId = await fileIdOf(base + '|animator'); comp(rootObj, 95, anId);
@@ -879,7 +996,7 @@ public class StoryboardController : MonoBehaviour
     // the rig helper, only when something bends
     const skinned = objs.some(o => o.nd && o.nd.skin);
     const ctrls = objs.some(o => o.ctrlComp);
-    if (skinned || ctrls || objs.some(o => o.ptc)) await shared(SHARED, null, META.folder); // one folder for the shared scripts, whatever the export
+    if (skinned || ctrls || objs.some(o => o.ptc) || physScript) await shared(SHARED, null, META.folder); // one folder for the shared scripts, whatever the export
     if (skinned) {
       await shared(SHARED + '/Editor', null, META.folder);
       await shared(SHARED + '/Editor/StoryboardRigSetup.cs', RIG_CS, META.script);
@@ -887,10 +1004,13 @@ public class StoryboardController : MonoBehaviour
     }
     if (ctrls) await shared(SHARED + '/StoryboardController.cs', CTRL_CS, META.script);
     if (objs.some(o => o.ptc)) await shared(SHARED + '/ToonziParticles.cs', PTC_CS, META.script);
+    if (physScript) await shared(SHARED + '/ToonziPhysics.cs', PHYS_CS, META.script);
     await asset(`${root}/README.txt`, readme(title, clipGuids.map(c => c.name), objs), gg => META.plain(gg, 'TextScriptImporter'));
 
     // ---------- the package
     const tips = G.nodes.some(nd => nd.skin) ? ['Bending layers use Sprite Skin: the Unity project needs the 2D Animation package (Window › Package Manager).'] : [];
+    if (G.physics && G.physics.keys.size) tips.push(`Physics: ${G.physics.keys.size} layer${G.physics.keys.size === 1 ? '' : 's'} get Unity 2D physics (ToonziPhysics adds a Rigidbody2D and a collider when the game starts)${G.physics.notes.length ? '; as keyframes: ' + G.physics.notes.join(', ') : ''}.`);
+    else if (G.physics && G.physics.notes.length) tips.push(`Physics as keyframes: ${G.physics.notes.join(', ')}.`);
     if (opt.raw) return { assets, root, warnings: [...warnings], baked: G.baked, still: G.still, tips }; // buildGroups packs several of these together
     if (opt.prog) opt.prog(0.92, 'Packing…');
     const blob = await packOf(assets);

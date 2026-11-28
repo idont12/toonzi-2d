@@ -49,6 +49,8 @@ addEventListener('message', e => {
 
 ## Run or copy the app yourself
 
+The person can also have it as a desktop app: Logo menu › Desktop app (its own window)… (Chrome, Edge), or the Electron app in `desktop/` (`npm install && npm start`, `npm run dist` for an installer).
+
 The app is static files. Anything that serves a folder works:
 
 ```sh
@@ -90,7 +92,7 @@ More than one screen (for example screens of different characters, or animations
 
 | field | meaning |
 |---|---|
-| `type` | `shape`, `text`, `draw`, `pixels`, `particles`, `group`, `rig`, `null` (a controller), `image` |
+| `type` | `shape`, `text`, `draw`, `pixels`, `particles`, `group`, `rig`, `null` (a controller), `warp` (a warp grid), `image` |
 | `id` | needed only when something refers to it (bones, controllers, constraints). Short and unique: `"head"`. |
 | `name` | what the person sees in the layer list. Always give a clear one. |
 | `x`, `y` | where it sits, in its parent's space (the stage for top layers, the group for children). Shapes and text are centered there. |
@@ -118,7 +120,7 @@ More than one screen (for example screens of different characters, or animations
 
 **shape**: `shape` = `rect`, `round` (rounded box, `radius`), `ellipse`, `triangle`, `star`, `arrow`, `bubble` (speech bubble), `line`; `w`, `h`; `fill`, `fillOn` (false = no fill); `stroke`, `strokeW` (outline width, 0 = none).
 
-**text**: `text` (use `\n` for new lines), `font` = `lexend` (clean, default), `hand`, `comic`, `serif`, `mono`, `rubik`, `heebo`, `assistant`, `secular`, `varela`; `fontSize`, `color`, `bold`, `talign` (`left`/`center`/`right`), `outline` + `outlineColor`, `bgOn` + `bg` (a box behind it).
+**text**: `text` (use `\n` for new lines), `font` = `lexend` (clean, default), `hand`, `comic`, `serif`, `mono`, `rubik`, `heebo`, `assistant`, `secular`, `varela`; `fontSize`, `color`, `bold`, `talign` (`left`/`center`/`right`), `outline` + `outlineColor`, `bgOn` + `bg` (a box behind it). A text box (lines break to fit, like Figma): `boxW` (and `boxH`, its height; text starts at the top), usually with `talign: "left"`.
 
 **draw**: a drawing layer; its `frames` hold strokes. Points are in the layer's own space, (0, 0) is the layer's `x`, `y`.
 - brush line: `{ "c": "#24213F", "s": 6, "pts": [x0, y0, x1, y1, …] }` (`s` = width)
@@ -127,7 +129,7 @@ More than one screen (for example screens of different characters, or animations
 
 **pixels**: pixel art (right-click › Convert to vector drawing turns it into editable shapes, one per color). `cs` = size of one pixel in px; `frames[i].px` = `{ "col,row": "#color" }` (cells from the layer's position, right and down). `play`/`fps` as for drawings. Best on a pixel art screen (`project.pixel`). A pixel gradient (Normal, Dithering or Halftone) is easiest made in the editor with the Gradient tool; it stays editable there.
 
-**particles**: emitters (fire, smoke, snow, rain, confetti, sparkles, bubbles, magic). Main settings: `emit` (`stream` or `burst`), `rate` (a second) or `count` (a burst), `life` (seconds), `ptSpeed`, `ptDir` (degrees, -90 = up), `ptSpread` (degrees), `ptGravity`, `sizeMin`, `sizeMax`, `sizeEnd` (size at the end, × start), `color`, `color2`, `colorMode` (`life` = fades from color to color2, `random`), `fade`, `ptGlow`, `ptShape` (`circle`, `soft`, `square`, `star`, `spark`, `ring`), `area` (width of the line they start from), `spin`, `seed`, `ptSpace` (`local`: they move with the layer, the default; `world`: each one flies on from where the layer was when it was born, so a moving emitter leaves a trail). `emitOn` (true by default) starts and stops them: key it (`"tracks": { "emitOn": [{ "t": 0, "v": true }, { "t": 2, "v": false }] }`) and no new particles come out while it is false; Unity and Godot exports key it too.
+**particles**: emitters (fire, smoke, snow, rain, confetti, sparkles, bubbles, magic). Main settings: `emit` (`stream` or `burst`), `rate` (a second) or `count` (a burst), `life` (seconds), `ptSpeed`, `ptDir` (degrees, -90 = up), `ptSpread` (degrees), `ptGravity`, `sizeMin`, `sizeMax`, `sizeEnd` (size at the end, × start), `color`, `color2`, `colorMode` (`life` = fades from color to color2, `random`), `fade`, `ptGlow`, `ptShape` (`circle`, `soft`, `square`, `star`, `spark`, `ring`), `ptArea` (where they are born: `point`, `line`, `circle` (inside), `ring` (its edge), `box`), `area` (its length or width), `areaH` (a box's height), `spin`, `seed`, `ptSpace` (`local`: they move with the layer, the default; `world`: each one flies on from where the layer was when it was born, so a moving emitter leaves a trail). `emitOn` (true by default) starts and stops them: key it (`"tracks": { "emitOn": [{ "t": 0, "v": true }, { "t": 2, "v": false }] }`) and no new particles come out while it is false; Unity and Godot exports key it too.
 
 **group**: `children` (front first, in the group's space). Move, scale, turn and fade the whole thing. `"seq": true` makes it a shot with its own clock (its children's times start at the group's start).
 
@@ -145,6 +147,8 @@ More than one screen (for example screens of different characters, or animations
 — the layer's values at each spot (`left`, `center`, `right`, `top`, `bottom`); in between they blend. `space: "local"` adds the change on top of the layer's own animation. Leave a value out of every state to stop driving it (`"ignore": ["x"]` pauses it, `"cut": ["x"]` keeps it out of points saved later). Key the controller's `x`/`y` to animate everything it drives at once.
 
 **image**: pictures need their file packed in the project (`media`); prefer drawing with shapes, paths or pixels. If the person gives you pictures, tell them to drop the files on the stage in the editor.
+
+**warp** (a warp grid, like Moho's Smart Warp): a grid that bends the layers attached to it. `cols`, `rows` (cells), `w`, `h` (its size, centered on `x`, `y`); key `warp`: the points' offsets `[dx0, dy0, dx1, dy1, …]` row by row ((cols+1) × (rows+1) points, in the grid's space), e.g. `"tracks": { "warp": [{ "t": 0, "v": [0, 0, …] }, { "t": 1, "v": [0, -30, …] }] }`. Attach a layer with `"warp": "<grid id>"` (drawings, shapes, text, pictures, pixel art). A controller can drive it: give its states `"p": { "warp": [ … ] }`. Good for squash, a head turn or a smile across many layers at once; in Unity and Godot attached layers go frame by frame.
 
 Constraints (`"cons": [{ "type": "follow" | "lookat" | "track" | "copyPos" | "copyRot" | "copyScale", "target": "<layer id>" }]`), masks (a child of a group with `"isMask": "in"` shows the rest of the group only inside its shape, `"out"` only outside), physics and interactions (click, hover, follow the mouse) are easier to set up in the editor; see the docs, or `js/playground.js` for interactions built in code.
 
@@ -177,11 +181,12 @@ Think like an animator, then pick the simplest tool that does the job. Things th
 | a character or creature with joints (arms, legs, head, tail) | a **rig**: bones, parts attached with `follow` (rigid) or `deform` (bends), keys on the bones |
 | one handle that sets many things at once (a face that looks around, a mouth that opens, a "happy ↔ sad" slider) | a **controller** (`null`) with `drv` states |
 | shapes that change in ways a transform can't (a splash, smoke puffs, a flame, mouth shapes, blinks) | **frames** on a drawing layer (frame by frame) |
+| a soft bend or morph of several layers together (squash, a head turning a little, cheeks puffing) without redrawing | a **warp grid** (`warp`) with the layers attached, keyed or driven by a controller |
 | lots of small moving bits (sparks, snow, rain, confetti, fire, bubbles) | **particles** |
 | a retro, blocky look | a **pixel art** screen (`project.pixel`) with `pixels` layers; 12 fps; moves in whole pixels feel right |
 | a title that pops in, a label that types out | text with an in effect (`popIn`, `typewriter`) |
 | a scene cut, a second camera | a shot (group with `seq`) or another screen |
-| a mouth or anything that should move with a voice or music | draw the mouth shapes as frames (Hold); then the person uses **Lip sync** in the editor (or a controller's **Move with sound**) on the audio layer: both make keyframes from the sound |
+| a mouth or anything that should move with a voice or music | draw the mouth shapes as frames (Hold), in the order Rest, M B P, A I, E, O, U, F V, L, C D G K S T, and give the layer `"mouth": { "0": "rest", "1": "MBP", "2": "AI", "3": "E", "4": "O", "5": "U", "6": "FV", "7": "L", "8": "etc" }` (or copy the mouth from `ai/examples/cartoon-mouth.json`); then the person uses **Lip sync** in the editor on the voice. For a controller that moves with sound, **Move with sound** (one way: quiet → loud; both ways: low ← rest → high, for pitch or stereo). Both make keyframes from the sound |
 | the same character or scene doing different things (idle, walk, jump; happy, sad) | **actions** on the screen (`project.actions`): one set of layers, one set of keyframes per action |
 
 **When to split into separate frames (frame by frame)**
@@ -197,7 +202,7 @@ Think like an animator, then pick the simplest tool that does the job. Things th
 - Hold poses for a beat (at least 0.2 s) so they read. Stagger groups of things by 0.05–0.15 s.
 - Leave some space around the action; keep text big and readable (at least 1/20 of the screen height).
 
-**For game engines** (Unity, Godot): prefer rigs and keyframes; avoid blend modes. Looks effects (outline, glow, shadow, blur) work but are marked "not recommended": a look that never changes is drawn onto the layer's sprite (it keeps its bones and controllers); one that changes makes the layer frame by frame (bigger files, no rig in the engine). Put each animation (idle, walk, jump) in its own action of the screen (or on its own screen with the same layer names). Several characters in one project: give their screens a `"group"` (in `"screens": [{ "name": "Idle", "group": "Hero", … }]`); each group exports as its own prefab or scene with its own animations.
+**For game engines** (Unity, Godot): prefer rigs and keyframes; avoid blend modes. Physics can go as keyframes or as the engine's own physics (the person picks in Export › Physics). Warp grids go frame by frame. Looks effects (outline, glow, shadow, blur) work but are marked "not recommended": a look that never changes is drawn onto the layer's sprite (it keeps its bones and controllers); one that changes makes the layer frame by frame (bigger files, no rig in the engine). Put each animation (idle, walk, jump) in its own action of the screen (or on its own screen with the same layer names). Several characters in one project: give their screens a `"group"` (in `"screens": [{ "name": "Idle", "group": "Hero", … }]`); each group exports as its own prefab or scene with its own animations.
 
 **Hand it over**
 - Run `check` and `preview`, look at the pictures, fix overlaps, things off screen, text cut off.
@@ -210,6 +215,7 @@ Complete projects that open as they are (check them with `node tools/toonzi.mjs 
 - `ai/examples/bouncing-ball.json`: keyframes with eases, squash and stretch, a shadow
 - `ai/examples/robot-wave.json`: a group, a rig with bones, parts following bones, a controller that turns the face, drawing frames for blinks, particles, a text effect
 - `ai/examples/pixel-walk.json`: a pixel art screen with a two-frame walk cycle
+- `ai/examples/cartoon-mouth.json`: a cartoon mouth with the nine Lip sync shapes as drawing frames (paths with fills), named and mapped (`mouth`)
 - `ai/examples/stick-figure.json`: a stick figure on the ready human skeleton (layers following bones, planted feet) with four controllers (Look, Arms, Crouch, Mood) keyed into a little loop: the quickest start for any character
 
 ## The command line (`tools/toonzi.mjs`)

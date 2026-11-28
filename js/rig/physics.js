@@ -148,7 +148,7 @@
 
   // after keyframes, constraints and controllers: physics has the last word (order 40)
   TR.hook(40, (o, lt, r) => {
-    if (!active(o)) return; const c = data(o), i = U.clamp(Math.round(lt / c.dt), 0, c.n - 1); if (!(c.out[i * 4 + 3] > 0)) return;
+    if (!active(o) || (SB.physics.bypass && SB.physics.bypass.has(o.id))) return; const c = data(o), i = U.clamp(Math.round(lt / c.dt), 0, c.n - 1); if (!(c.out[i * 4 + 3] > 0)) return;
     const PW = X.worldAt(tree.parentOf(o), mainT(o, lt)), lp = PW.inverse().transformPoint(pt(c.out[i * 4], c.out[i * 4 + 1]));
     r.x = lp.x; r.y = lp.y; r.rot = c.out[i * 4 + 2] - U.matAngle(PW);
   });
@@ -169,5 +169,18 @@
   }
   function remove(o) { delete o.phys; TR.drop(o, 'phys:'); SB.bump(); }
 
-  SB.physics = { DEFAULT, mode, active, data, hull, worldPoly, statics, collider, hangAnchor, add, remove, VEL_K: 0.25 };
+  /** For a game engine's own physics (export option): can this layer go as a body or surface the engine simulates?
+      → { mode: 'body' | 'surface', moving } or { why } (it then goes as keyframes, as simulated here). */
+  function engineKind(o) {
+    if (!o.phys || o.type === 'rig') return null; const m = mode(o);
+    if (m === 'hang') return { why: 'hangs on a rope' };
+    if (o.bind && o.bind.rig) return { why: 'is attached to a rig' };
+    const moves = ['x', 'y', 'rot'].some(k => TR.animated(o, k));
+    if (m === 'static') return { mode: 'surface', moving: moves || tree.ancestors(o).some(a => ['x', 'y', 'rot', 'scale'].some(k => TR.animated(a, k))) };
+    if (!active(o)) return null;
+    if (TR.animated(o, 'phys:on') || ['vx', 'vy', 'weight', 'bounce', 'spin'].some(k => TR.animated(o, 'phys:' + k))) return { why: 'its physics is keyframed (starts part-way)' };
+    if (moves) return { why: 'it is also keyframed' };
+    return { mode: 'body' };
+  }
+  SB.physics = { DEFAULT, mode, active, data, hull, worldPoly, statics, collider, hangAnchor, add, remove, engineKind, bypass: null, VEL_K: 0.25 };
 })(window.SB);

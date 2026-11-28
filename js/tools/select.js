@@ -45,9 +45,16 @@
       d.snapB = bx ? bx.aabb : null; d.cands = { x: cx, y: cy };
       d.others = tree.selected().filter(x => x !== o && (editable(x) || (x.type === 'null' && tree.inRange(x) && !tree.locked(x) && !tree.hidden(x))) && !x.rigLock && !tree.isDesc(x, o) && !tree.isDesc(o, x)).map(x => { const PI = X.parentWorld(x).inverse(); return { o: x, tr0: TR.keyed(x, tree.localTime(x)), PInv: PI, pl0: PI.transformPoint(U.pt(P.x, P.y)) }; });
     }
+    if (mode === 'scale') { // which corner: the opposite one stays put (Alt: the pivot does)
+      const b = scene.bounds(o, lt), l = W.inverse().transformPoint(U.pt(P.x, P.y)), cs = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];
+      let gi = 0, gd = Infinity; cs.forEach(([x, y], i) => { const dd = Math.hypot(x - l.x, y - l.y); if (dd < gd) { gd = dd; gi = i; } });
+      const G = cs[gi], Op = cs[(gi + 2) % 4]; d.corner = { gi, G: { x: G[0], y: G[1] }, O: { x: Op[0], y: Op[1] }, O0: W.transformPoint(U.pt(Op[0], Op[1])) };
+      if (o.type === 'text' && o.boxW > 0 && !['scale', 'scx', 'scy'].some(k => TR.animated(o, k))) { const ti = SB.text.info(o, SB.frames.current(o)); d.box0 = { w: o.boxW, h: o.boxH > 0 ? o.boxH : ti.h }; } // a text box: resizing changes the box, not the letters
+    }
     if (mode.startsWith('side')) {
       const b = scene.bounds(o, lt), side = mode.slice(5), my = (b.y0 + b.y1) / 2, mx = (b.x0 + b.x1) / 2;
-      d.side = { side, b, useWH: ['shape', 'image', 'video'].includes(o.type), w0: TR.value(o, 'w', lt), h0: TR.value(o, 'h', lt), sx0: tr.scx ?? 1, sy0: tr.scy ?? 1,
+      const bx = o.type === 'text' && o.boxW > 0 && !['scale', 'scx', 'scy'].some(k => TR.animated(o, k)) ? { w: o.boxW, h: o.boxH > 0 ? o.boxH : SB.text.info(o, SB.frames.current(o)).h } : null;
+      d.side = { side, b, box: bx, useWH: ['shape', 'image', 'video'].includes(o.type), w0: TR.value(o, 'w', lt), h0: TR.value(o, 'h', lt), sx0: tr.scx ?? 1, sy0: tr.scy ?? 1,
         F0: W.transformPoint(U.pt(side === 'r' ? b.x0 : side === 'l' ? b.x1 : mx, side === 'b' ? b.y0 : side === 't' ? b.y1 : my)), C0: W.transformPoint(U.pt(mx, my)) };
     }
     if (S.recording && mode !== 'origin') SB.record.begin(d);
@@ -72,7 +79,19 @@
     const { o, tr0 } = d; d.moved = true; let vals;
     if (d.mode === 'move') { const ctl = o.type === 'null'; P = ctl ? SB.tool.straight(d.P0, P, e) : snapMove(d, SB.tool.straight(d.P0, P, e), e); const pl = d.PInv.transformPoint(U.pt(P.x, P.y)); vals = { x: U.r1(tr0.x + pl.x - d.pl0.x), y: U.r1(tr0.y + pl.y - d.pl0.y) };
       if (ctl) { S.guides = null; const q = !e.altKey && S.snap && ctrlSnap(o, vals); d.ctrlSnap = q || null; if (q) vals = q; } } // a controller's knob snaps only to its own points
-    else if (d.mode === 'scale') { // a corner: width and height change freely; Shift keeps the ratio
+    else if (d.mode === 'scale' && !e.altKey && d.corner && !S.recording) { // a corner: the opposite corner stays put (like Figma); Shift keeps the ratio
+      const C = d.corner, l = d.Winv.transformPoint(U.pt(P.x, P.y)), gx = C.G.x - C.O.x, gy = C.G.y - C.O.y;
+      let fx = Math.abs(gx) < 1e-6 ? 1 : (l.x - C.O.x) / gx, fy = Math.abs(gy) < 1e-6 ? 1 : (l.y - C.O.y) / gy;
+      if (e.shiftKey) { const f = ((l.x - C.O.x) * gx + (l.y - C.O.y) * gy) / Math.max(1e-6, gx * gx + gy * gy); fx = fy = f; }
+      fx = Math.sign(fx || 1) * Math.max(0.02, Math.abs(fx)); fy = Math.sign(fy || 1) * Math.max(0.02, Math.abs(fy));
+      const v = e.shiftKey ? { scale: U.r3(U.clamp(tr0.scale * Math.abs(fx), 0.02, 50)), scx: U.r3((tr0.scx ?? 1) * Math.sign(fx)), scy: U.r3((tr0.scy ?? 1) * Math.sign(fy)) } : { scale: tr0.scale, scx: U.r3(U.clamp((tr0.scx ?? 1) * fx, -50, 50)), scy: U.r3(U.clamp((tr0.scy ?? 1) * fy, -50, 50)) };
+      if (d.box0) { o.boxW = Math.max(8, Math.round(d.box0.w * Math.abs(fx))); o.boxH = Math.max(8, Math.round(d.box0.h * Math.abs(fy))); TR.setMany(o, { x: tr0.x, y: tr0.y }); }
+      else TR.setMany(o, Object.assign({ x: tr0.x, y: tr0.y }, v));
+      const b1 = scene.bounds(o, tree.localTime(o)), oc = [[b1.x0, b1.y0], [b1.x1, b1.y0], [b1.x1, b1.y1], [b1.x0, b1.y1]][(C.gi + 2) % 4], Oq = d.box0 ? { x: oc[0], y: oc[1] } : C.O;
+      const F1 = X.world(o).transformPoint(U.pt(Oq.x, Oq.y)), a = d.PInv.transformPoint(U.pt(F1.x, F1.y)), c = d.PInv.transformPoint(U.pt(C.O0.x, C.O0.y));
+      TR.setMany(o, { x: U.r1(tr0.x + c.x - a.x), y: U.r1(tr0.y + c.y - a.y) }); SB.bump(); return;
+    }
+    else if (d.mode === 'scale') { // Alt: around the pivot (the anchor point); Shift keeps the ratio
       // Shift: the ratio the layer had when the drag began (width and height go back to it, then grow together)
       if (e.shiftKey) vals = { scale: U.r3(U.clamp(tr0.scale * Math.hypot(P.x - d.aw.x, P.y - d.aw.y) / d.d0, 0.02, 50)), scx: tr0.scx ?? 1, scy: tr0.scy ?? 1 };
       else { const l = d.Winv.transformPoint(U.pt(P.x, P.y)), l0 = d.l0 || (d.l0 = d.Winv.transformPoint(U.pt(d.P0.x, d.P0.y))), dx0 = l0.x - d.al.x, dy0 = l0.y - d.al.y;
@@ -85,10 +104,18 @@
       X.setOrigin(o, l.x, l.y); return;
     } else if (d.mode.startsWith('side')) {
       const sd = d.side, b = sd.b, l = d.Winv.transformPoint(U.pt(P.x, P.y)), horiz = sd.side === 'l' || sd.side === 'r';
+      if (e.altKey && !sd.box) { // Alt: around the pivot (the anchor point stays where it is)
+        const pc = horiz ? d.al.x : d.al.y, e0 = sd.side === 'r' ? b.x1 : sd.side === 'l' ? b.x0 : sd.side === 'b' ? b.y1 : b.y0, span = e0 - pc;
+        let f = Math.abs(span) < 1e-6 ? 1 : ((horiz ? l.x : l.y) - pc) / span; f = Math.sign(f || 1) * Math.max(0.02, Math.abs(f));
+        const v = { x: tr0.x, y: tr0.y, scale: tr0.scale, scx: sd.sx0, scy: sd.sy0 }; if (sd.useWH) TR.setMany(o, { w: sd.w0, h: sd.h0 });
+        if (e.shiftKey) v.scale = U.r3(U.clamp(tr0.scale * Math.abs(f), 0.02, 50)); else v[horiz ? 'scx' : 'scy'] = U.r3((horiz ? sd.sx0 : sd.sy0) * f);
+        TR.setMany(o, v); SB.bump(); return;
+      }
       const alt = e.altKey, full = horiz ? b.x1 - b.x0 : b.y1 - b.y0; // Alt: both sides move, the center stays
       const nw = alt ? 2 * Math.abs(horiz ? l.x - (b.x0 + b.x1) / 2 : l.y - (b.y0 + b.y1) / 2) : sd.side === 'r' ? l.x - b.x0 : sd.side === 'l' ? b.x1 - l.x : sd.side === 'b' ? l.y - b.y0 : b.y1 - l.y;
       const f = Math.max(0.02, nw / Math.max(1e-6, full));
-      if (e.shiftKey) { TR.setMany(o, { scale: U.r3(U.clamp(tr0.scale * f, 0.02, 50)), scx: sd.sx0, scy: sd.sy0 }); if (sd.useWH) TR.setMany(o, { w: sd.w0, h: sd.h0 }); } // Shift: the ratio stays, the whole layer grows from this side
+      if (sd.box) { if (horiz) o.boxW = Math.max(8, Math.round(sd.box.w * f)); else o.boxH = Math.max(8, Math.round(sd.box.h * f)); } // a text box: the box resizes, the letters stay
+      else if (e.shiftKey) { TR.setMany(o, { scale: U.r3(U.clamp(tr0.scale * f, 0.02, 50)), scx: sd.sx0, scy: sd.sy0 }); if (sd.useWH) TR.setMany(o, { w: sd.w0, h: sd.h0 }); } // Shift: the ratio stays, the whole layer grows from this side
       else if ((Math.abs(TR.keyed(o, tree.localTime(o)).scale - tr0.scale) > 1e-6 && TR.set(o, 'scale', tr0.scale), sd.useWH)) TR.set(o, horiz ? 'w' : 'h', U.r1(Math.max(2, (horiz ? sd.w0 : sd.h0) * f))); else TR.set(o, horiz ? 'scx' : 'scy', U.r3((horiz ? sd.sx0 : sd.sy0) * f));
       const b1 = scene.bounds(o), my = (b1.y0 + b1.y1) / 2, mx = (b1.x0 + b1.x1) / 2;
       const F1 = X.world(o).transformPoint(alt ? U.pt(mx, my) : U.pt(sd.side === 'r' ? b1.x0 : sd.side === 'l' ? b1.x1 : mx, sd.side === 'b' ? b1.y0 : sd.side === 't' ? b1.y1 : my)), F0 = alt ? sd.C0 : sd.F0;
@@ -154,7 +181,7 @@
       if (d.up) return d.up(P, e);
       if (d.kind === 'marquee') return finishMarquee(d);
       if (d.kind === 'path') { if (d.moved) SB.commit(); return; }
-      if (d.kind === 'xf') { if (d.rec) return SB.record.end(d); if (!d.moved && d.unpick) return tree.toggle(d.unpick); if (d.moved) { SB.commit(); if (d.mode === 'move' && SB.board) SB.board.dropOnScreen([d.o, ...(d.others || []).map(x => x.o)]); } }
+      if (d.kind === 'xf') { if (d.rec) return SB.record.end(d); if (!d.moved && d.unpick) return tree.toggle(d.unpick); if (d.moved) { if (SB.text && SB.text.foldBox) SB.text.foldBox(d.o); SB.commit(); if (d.mode === 'move' && SB.board) SB.board.dropOnScreen([d.o, ...(d.others || []).map(x => x.o)]); } }
     },
     cancel() { const d = SB.tool.drag; if (d && d.cancel) d.cancel(); else if (d && d.moved) SB.revert(); S.guides = null; },
     hover(P, e) { const o = tree.sel(); const w = U.$('#stage'); if (SB.framebox.target()) { w.style.cursor = SB.framebox.cursor(P, e) || 'default'; return; } if (SB.groupBox.items()) { w.style.cursor = SB.groupBox.cursorOf(SB.groupBox.hit(e)) || 'default'; return; } if (editable(o)) { const hnd = handleAt(o, e); w.style.cursor = hnd === 'rotate' ? 'grab' : hnd === 'origin' ? 'move' : hnd ? 'nwse-resize' : 'default'; } },

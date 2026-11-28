@@ -299,13 +299,13 @@
   const engineNote = (who, w) => w.length ? `Left out (${who} can’t show them): ${w.join(', ')}.` : '';
   async function unity(job, o, prog) {
     const groups = Sc.groupsOf(job.screens, S.project.name || 'Animation'); // screen groups: one prefab each
-    const r = await SB.unity[groups ? 'buildGroups' : 'build'](groups || job.screens, { fps: o.fps, base: o.base, title: S.project.name, morphSteps: o.morphSteps, lineFrames: o.lineFrames ?? 8, bakeFx: o.bakeFx !== false, stillFx: o.stillFx !== false, pixelFrames: o.pixelFrames !== false, folder: SB.gameLink ? SB.gameLink.folder('unity') : '', prog });
+    const r = await SB.unity[groups ? 'buildGroups' : 'build'](groups || job.screens, { fps: o.fps, base: o.base, title: S.project.name, morphSteps: o.morphSteps, lineFrames: o.lineFrames ?? 8, bakeFx: o.bakeFx !== false, stillFx: o.stillFx !== false, pixelFrames: o.pixelFrames !== false, physics: o.physics || 'keys', folder: SB.gameLink ? SB.gameLink.folder('unity') : '', prog });
     return { files: r.files, project: r.project, baked: r.baked, still: r.still, note: [engineNote('Unity', r.warnings), ...(r.tips || [])].filter(Boolean).join(' ') };
   }
   async function godot(job, o, prog) {
     const groups = Sc.groupsOf(job.screens, S.project.name || 'Animation'); // screen groups: one scene (and AnimationPlayer) each
-    const r = await SB.godot[groups ? 'buildGroups' : 'build'](groups || job.screens, { fps: o.fps, base: o.base, morphSteps: o.morphSteps, lineFrames: o.lineFrames ?? 8, bakeFx: o.bakeFx !== false, stillFx: o.stillFx !== false, pixelFrames: o.pixelFrames !== false, folder: SB.gameLink ? SB.gameLink.folder('godot') : '', prog });
-    return { files: r.files.map(f => ({ name: f.name, blob: new Blob([f.data]) })), project: r.project, baked: r.baked, still: r.still, zip: true, note: engineNote('Godot', r.warnings) };
+    const r = await SB.godot[groups ? 'buildGroups' : 'build'](groups || job.screens, { fps: o.fps, base: o.base, morphSteps: o.morphSteps, lineFrames: o.lineFrames ?? 8, bakeFx: o.bakeFx !== false, stillFx: o.stillFx !== false, pixelFrames: o.pixelFrames !== false, physics: o.physics || 'keys', folder: SB.gameLink ? SB.gameLink.folder('godot') : '', prog });
+    return { files: r.files.map(f => ({ name: f.name, blob: new Blob([f.data]) })), project: r.project, baked: r.baked, still: r.still, zip: true, note: [engineNote('Godot', r.warnings), ...(r.tips || [])].filter(Boolean).join(' ') };
   }
   async function rive(job, o, prog) {
     const cfg = SB.interact ? SB.interact.config() : null, r = await SB.rive.build(job.screens, { fps: o.fps, base: o.base, title: job.name, interact: cfg, morphSteps: o.morphSteps, prog }); if (cfg && cfg.skipped && cfg.skipped.length) r.warnings.push(`Interactions Rive can’t do (${cfg.skipped.join(', ')}): use the web page export for those`);
@@ -358,7 +358,10 @@
         const pre = sc => scr.length > 1 ? sc + ' › ' : '', items = [];
         for (const x of places) for (const f of x.fxs) items.push({ label: `${pre(x.screen)}${x.name}: ${f.label}`, how: x.how, act: fxAct(scr, x.id + ':' + f.id) });
         for (const k of o.fxOff || []) { const f = fxIn(scr, k); if (f) items.push({ label: `${pre(f.sc.name)}${f.o.name}: ${(SB.effects.get(f.e.type) || { label: f.e.type }).label}`, how: 'hidden', act: fxAct(scr, k) }); }
+        const physOn = (o.kind === 'unity' || o.kind === 'godot') && scr.some(sc => SB.tree.all(sc.objects || []).some(x => x.phys && x.type !== 'rig')), eng = o.kind === 'unity' ? 'Unity' : 'Godot';
         return [
+          physOn ? W.row('Physics', W.select(o.physics || 'keys', [['keys', 'Keyframes (plays as it does here)'], ['engine', `${eng} physics (bodies, colliders)`]], v => { o.physics = v; form(true); }, 'Physics'),
+            W.info([`Keyframes: the motion simulated here becomes keyframes, so it plays exactly the same every time.`, `${eng} physics: each body gets ${o.kind === 'unity' ? 'a Rigidbody2D and a collider' : 'a RigidBody2D and a collision shape'} with the same weight, bounce, friction, drag and start speed, surfaces become colliders, and the screen’s floor (or walls) too, so ${eng} simulates them live and they react to your game. A layer hanging on a rope, attached to a rig, or with keyframed physics still goes as keyframes.`])) : null,
           pix ? W.row('Pixel art', W.check(o.pixelFrames !== false, 'Pixel art screens frame by frame', v => { o.pixelFrames = v; form(true); }), W.info(`A pixel art screen goes as one sharp picture a frame (no smoothing), so it keeps its pixel look in ${who}. Off: its layers go one by one, smooth, like any screen.`)) : null,
           fx && stillOk ? W.row('Effects', W.check(opt.stillFx, 'Still effects onto the sprite (keeps rigs and controllers)', v => { o.stillFx = v; form(true); }), W.info(`An outline, shadow, glow or other look that doesn’t change is drawn into the layer’s picture once. The layer stays one sprite in ${who}, so its bones, controllers and keyframes keep working. Off: those layers go frame by frame instead, without their rig or controllers.`)) : null,
           fx ? W.row(stillOk ? '' : 'Effects', W.check(o.bakeFx !== false, stillOk ? 'Other effects frame by frame' : `Effects ${who} can’t do: frame by frame`, v => { o.bakeFx = v; form(true); }), W.info(`Effects that change over time${stillOk ? ' (or all of them, when the box above is off)' : ''} become a picture a frame for those layers, so they look the same. Off: they are left out.`)) : null,

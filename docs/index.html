@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Toonzi 2D documentation</title>
+<link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+<link rel="apple-touch-icon" href="../assets/icon-192.png">
 <meta name="description" content="How to use Toonzi 2D: every tool, the timeline, rigs, physics, effects, interactive mode and every export, explained in short steps.">
 <style>
   /* Tokens. Light by default, dark when the device is dark. */
@@ -59,7 +61,49 @@
   .toc a { display: block; padding: 3px 10px; border-radius: 8px; color: var(--ink-2); text-decoration: none; border-left: 3px solid transparent; }
   .toc a:hover { background: var(--panel-2); color: var(--ink); }
   .toc a.on { background: var(--brand-soft); color: var(--ink); border-left-color: var(--brand); font-weight: 600; }
-  .toc .grp { margin: 9px 10px 2px; font-size: .74rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+  /* Contents: groups you can fold, each with its own color (like the Blender and Godot manuals); a section opens its sub-topics */
+  .toc details.grp { margin: 2px 0 6px; --g: var(--brand); }
+  .toc details.grp > summary { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; cursor: pointer; list-style: none; font-size: .78rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--g); background: color-mix(in srgb, var(--g) 10%, transparent); border-left: 3px solid var(--g); }
+  .toc details.grp > summary::-webkit-details-marker { display: none; }
+  .toc details.grp > summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; flex: none; }
+  .toc details.grp[open] > summary::before { transform: rotate(45deg); }
+  .toc details.grp > a, .toc details.grp > .sec { margin-left: 8px; }
+  .toc details.grp a.on { border-left-color: var(--g); background: color-mix(in srgb, var(--g) 13%, transparent); }
+  .toc details.g1 { --g: #2F7FF0; } .toc details.g2 { --g: #1FA371; } .toc details.g3 { --g: #E8730C; } .toc details.g4 { --g: #8B5CF6; } .toc details.g5 { --g: #0E9FB0; } .toc details.g6 { --g: #7A7698; }
+  @media (prefers-color-scheme: dark) { .toc details.g1 { --g: #6FA8FF; } .toc details.g2 { --g: #4FD69C; } .toc details.g3 { --g: #FFA25A; } .toc details.g4 { --g: #B49BFF; } .toc details.g5 { --g: #4FD1E0; } .toc details.g6 { --g: #B8B4D6; } }
+  .toc .sec { display: flex; align-items: center; } .toc .sec > a { flex: 1; min-width: 0; }
+  .toc .sub-tg { flex: none; width: 22px; height: 22px; border: 0; background: none; color: var(--ink-2); cursor: pointer; border-radius: 6px; display: grid; place-items: center; }
+  .toc .sub-tg:hover { background: var(--panel-2); }
+  .toc .sub-tg::before { content: ""; width: 6px; height: 6px; border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+  .toc .sec.open .sub-tg::before { transform: rotate(45deg); }
+  .toc .subs { display: none; margin: 1px 0 4px 20px; border-left: 1px solid var(--line); }
+  .toc .sec.open + .subs { display: block; }
+  .toc .subs a { font-size: .85rem; padding: 2px 10px; }
+  /* Search */
+  .search { position: relative; display: flex; align-items: center; flex: 0 1 340px; min-width: 0; }
+  .search svg { position: absolute; left: 11px; width: 17px; height: 17px; fill: none; stroke: var(--ink-2); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+  .search input { width: 100%; font: inherit; font-size: .95rem; padding: 8px 34px 8px 36px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); outline: none; }
+  .search input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+  .search .q-key { position: absolute; right: 10px; font-size: .75rem; opacity: .7; }
+  .search input:focus ~ .q-key, .search input:not(:placeholder-shown) ~ .q-key { display: none; }
+  .results { position: absolute; top: calc(100% + 6px); right: 0; width: min(520px, 92vw); max-height: 70vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 40px rgba(20,18,40,.18); padding: 6px; z-index: 40; }
+  .results a { display: block; padding: 8px 10px; border-radius: 9px; text-decoration: none; color: var(--ink); }
+  .results a.on, .results a:hover { background: var(--brand-soft); }
+  .results .where { font-size: .74rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--brand); }
+  .results .what { font-weight: 600; }
+  .results .snip { font-size: .86rem; color: var(--ink-2); display: block; }
+  .results mark { background: color-mix(in srgb, var(--amber) 30%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+  .results .none { padding: 12px; color: var(--ink-2); }
+  main mark.hit { background: color-mix(in srgb, var(--amber) 35%, transparent); color: inherit; border-radius: 3px; }
+  @media (max-width: 700px) { .top .doc-word { display: none; } .top .btn { display: none; } .search { flex: 1 1 auto; } }
+  /* Interactive pictures (docs.js) */
+  .demo { margin: 1.1em 0 1.4em; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
+  .demo canvas { display: block; width: 100%; height: 280px; background: var(--panel-2); touch-action: none; cursor: grab; }
+  .demo .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: .9rem; }
+  .demo .ctl button { font: inherit; font-size: .85rem; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+  .demo .ctl button.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+  .demo .ctl input[type=range] { accent-color: var(--brand); }
+  .demo figcaption { padding: 0 14px 12px; font-size: .88rem; color: var(--ink-2); }
   main { min-width: 0; }
   main > section { margin-bottom: 56px; }
   main h2 { font-size: 1.7rem; margin: 0 0 .5em; letter-spacing: -.015em; padding-top: 8px; }
@@ -153,6 +197,12 @@
     <span class="doc-word">documentation</span>
   </a>
   <span class="sp"></span>
+  <div class="search" role="search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+    <input id="q" type="search" placeholder="Search the docs" aria-label="Search the documentation" autocomplete="off" spellcheck="false">
+    <kbd class="q-key" aria-hidden="true">/</kbd>
+    <div class="results" id="qres" role="listbox" hidden></div>
+  </div>
   <a class="btn" href="../index.html">Open the app</a>
 </header>
 
@@ -160,34 +210,41 @@
   <details class="toc" id="toc" open>
     <summary>Contents</summary>
     <nav aria-label="Contents">
-      <span class="grp">Start</span>
-      <a href="#start">Getting started</a>
-      <a href="#screen">The screen</a>
-      <span class="grp">Make</span>
-      <a href="#tools">Tools</a>
-      <a href="#timeline">Timeline and keyframes</a>
-      <a href="#frames">Frame by frame</a>
-      <a href="#layers">Layers, groups, shots</a>
-      <a href="#masks">Masks</a>
-      <a href="#fx">Effects and transitions</a>
-      <span class="grp">Move</span>
-      <a href="#rigs">Rigs and bones</a>
-      <a href="#controls">Controllers and constraints</a>
-      <a href="#physics">Physics</a>
-      <a href="#particles">Particles</a>
-      <a href="#pixelart">Pixel art</a>
-      <a href="#interactive">Interactive mode</a>
-      <span class="grp">Organize and share</span>
-      <a href="#screens">Screens and the board</a>
-      <a href="#export">Exporting</a>
-      <span class="grp">Customize</span>
-      <a href="#settings">Settings</a>
-      <a href="#keys">Shortcuts and your actions</a>
-      <a href="#tutorials">Tutorials and the maker</a>
-      <span class="grp">More</span>
-      <a href="#ai">Make it with AI</a>
-      <a href="#demos">Made in Toonzi 2D</a>
-      <a href="#help">Help</a>
+      <details class="grp g1" open><summary>Start</summary>
+        <a href="#start">Getting started</a>
+        <a href="#screen">The screen</a>
+      </details>
+      <details class="grp g2" open><summary>Make</summary>
+        <a href="#tools">Tools</a>
+        <a href="#timeline">Timeline and keyframes</a>
+        <a href="#frames">Frame by frame</a>
+        <a href="#layers">Layers, groups, shots</a>
+        <a href="#masks">Masks</a>
+        <a href="#fx">Effects and transitions</a>
+      </details>
+      <details class="grp g3" open><summary>Move</summary>
+        <a href="#rigs">Rigs and bones</a>
+        <a href="#controls">Controllers and constraints</a>
+        <a href="#warp">Warp grids</a>
+        <a href="#physics">Physics</a>
+        <a href="#particles">Particles</a>
+        <a href="#pixelart">Pixel art</a>
+        <a href="#interactive">Interactive mode</a>
+      </details>
+      <details class="grp g4" open><summary>Organize and share</summary>
+        <a href="#screens">Screens and the board</a>
+        <a href="#export">Exporting</a>
+      </details>
+      <details class="grp g5" open><summary>Customize</summary>
+        <a href="#settings">Settings</a>
+        <a href="#keys">Shortcuts and your actions</a>
+        <a href="#tutorials">Tutorials and the maker</a>
+      </details>
+      <details class="grp g6" open><summary>More</summary>
+        <a href="#ai">Make it with AI</a>
+        <a href="#demos">Made in Toonzi 2D</a>
+        <a href="#help">Help</a>
+      </details>
     </nav>
   </details>
 
@@ -217,6 +274,10 @@
         <li><strong>Or serve the folder</strong> with <code>python3 -m http.server</code> or <code>npx serve</code>. You need this for <em>Export as › Interactive › HTML</em>, which packs the app's files into one page.</li>
         <li>Use Chrome or Edge for the best results (video export uses WebCodecs).</li>
       </ul>
+
+      <h3>As a desktop app</h3>
+      <p>Logo menu › <strong>Desktop app (its own window)…</strong> (once installed it says <strong>Desktop app…</strong>). <em>Open in its own window</em> opens it right away in a window with no tabs or address bar. <em>Install the app</em> (Chrome, Edge) Toonzi 2D in its own window, with an icon in your Start menu, Launchpad or Dock; it opens without the internet after the first visit and opens <code>.json</code> projects. (Safari on a Mac: File › Add to Dock.) For a real desktop program (a Windows <code>.exe</code>, a Mac <code>.dmg</code>, a Linux AppImage), download the installer from the <a href="https://github.com/idont12/toonzi-2d/releases/latest">Releases page</a>, or build it from the <code>desktop</code> folder of the code (<code>npm install</code>, <code>npm start</code>, <code>npm run dist</code>).</p>
+      <p><strong>Updates come by themselves.</strong> The installed web app gets each new version from the website; when one arrives while it’s open, a note offers to reload. The desktop program checks when it starts (and Help › Check for updates), downloads the new version once and offers to restart. Your projects and settings stay.</p>
 
       <h3>Make something in two minutes</h3>
       <ol class="steps">
@@ -272,12 +333,12 @@
       <div class="grid">
         <div class="card wide"><h4>Select <kbd>V</kbd> <span class="id">select</span></h4>
           <p>Select, move, resize and rotate.</p>
-          <ul><li>Click a layer. Drag it to move; drag a handle to resize or turn it. Corners change the width and height freely; hold <kbd>Shift</kbd> on any handle to keep the ratio.</li><li>Drag on empty space to box-select. <kbd>Shift</kbd>+click adds to the selection.</li><li>Two or more layers get one box around all of them.</li><li><kbd>Alt</kbd>+drag makes a copy.</li><li>With <em>This frame</em> on in the drawing bar, the box changes the lines of one frame, not the layer.</li></ul></div>
+          <ul><li>Click a layer. Drag it to move; drag a handle to resize or turn it. Drag a corner and the opposite corner stays put (like Figma); hold <kbd>Alt</kbd> to scale around the pivot instead (on a corner or a side handle), and <kbd>Shift</kbd> on any handle to keep the ratio. A text box keeps its letters' size: its box gets bigger or smaller and the lines break again.</li><li>Drag on empty space to box-select. <kbd>Shift</kbd>+click adds to the selection.</li><li>Two or more layers get one box around all of them.</li><li><kbd>Alt</kbd>+drag makes a copy.</li><li>With <em>This frame</em> on in the drawing bar, the box changes the lines of one frame, not the layer.</li></ul></div>
         <div class="card"><h4>Hand <kbd>H</kbd> <span class="id">hand</span></h4>
           <p>Move around the stage. Drag to pan. The bar has <strong>Fit</strong> and <strong>100%</strong>.</p></div>
         <div class="card"><h4>Cut <kbd>C</kbd> <span class="id">cut</span></h4>
-          <p>Cut clips like scissors.</p>
-          <ul><li>Click a clip in the timeline where it should be cut.</li><li>Or click a layer on the stage to cut it at the playhead.</li><li>Press <kbd>C</kbd> again to put the scissors away.</li></ul></div>
+          <p>Cut clips like scissors. The scissors are in the bar above the timeline: click them to turn the Cut tool on, and again to turn it off.</p>
+          <ul><li>Click a clip in the timeline where it should be cut.</li><li>Or click a layer on the stage to cut it at the playhead.</li><li>Press <kbd>C</kbd> to turn it on and off; <kbd>S</kbd> cuts the selected layer at the playhead.</li></ul></div>
         <div class="card"><h4>Screens <kbd>M</kbd> <span class="id">screen</span></h4>
           <p>Add and arrange screens (separate canvases on one board). Drag on empty space to draw a screen, or pick a size in the bar. See <a href="#screens">Screens and the board</a>.</p></div>
       </div>
@@ -290,7 +351,7 @@
         <div class="card"><h4>Fill brush <kbd>Shift</kbd>+<kbd>G</kbd> <span class="id">fillbrush</span></h4>
           <p>Paint solid shapes with no outline. Draw around an area and it fills with the color. The result is an editable filled path.</p></div>
         <div class="card"><h4>Eraser <kbd>E</kbd> <span class="id">eraser</span></h4>
-          <p>Cuts lines and shapes on the current frame of the selected drawing. It has Size, Smoothing, Stabilize and Mirror. <kbd>Ctrl</kbd>+drag trims loose ends here too.</p></div>
+          <p>Cuts lines and shapes on the current frame of the selected drawing. It has Size, Smoothing, Stabilize and Mirror. <kbd>Ctrl</kbd>+drag trims loose ends here too. Erasing on a live text or shape asks to turn it into a drawing first; say yes and what you erased is cut.</p></div>
         <div class="card"><h4>Fill <kbd>G</kbd> <span class="id">fill</span></h4>
           <p>The paint bucket. Pick a color, then click inside a closed area. Click a fill again to recolor it. On a shape layer it sets the shape's fill.</p></div>
         <div class="card"><h4>Gradient <kbd>Shift</kbd>+<kbd>F</kbd> <span class="id">gradient</span></h4>
@@ -328,8 +389,9 @@
       <p>Under the tools are buttons that add a layer.</p>
       <dl class="kv">
         <dt>Drawing</dt><dd>A new drawing layer to draw on.</dd>
-        <dt>Text <kbd>T</kbd></dt><dd>A text layer. Press <kbd>Enter</kbd> to type in the selected text. Pick a font, size, color and more in the panel.</dd>
-        <dt>Shape</dt><dd>Rectangle, Rounded box, Circle, Polygon, Star or Arrow. Shapes keep their outline editable: right-click › <em>Convert to editable path</em> to edit points.</dd>
+        <dt>Text <kbd>T</kbd></dt><dd>Press it (it stays on), then click on the stage where the text goes (the text grows as you type), or drag a box for a <strong>text box</strong> like in Figma: lines break to fit its width, and resizing it changes the box, not the letters. Panel › Text › <em>Sizing</em> switches between Auto width and Fixed box. Type, then it’s back to Select. Press <kbd>Enter</kbd> to type in a selected text again. Right-click a text › <em>Convert to drawing (vector)</em> turns the letters into filled paths you can edit, erase or bend.</dd>
+        <dt>Shape</dt><dd>Pick Rectangle, Rounded box, Circle, Polygon, Star or Arrow; the button stays on until you <strong>drag on the stage</strong> to draw it (<kbd>Shift</kbd>: even, <kbd>Alt</kbd>: from the middle; a click gives the usual size). Right-click › <em>Convert to editable path</em> to edit points.</dd>
+        <dt>Particles</dt><dd>Fire, smoke, snow, rain, confetti, sparkles, bubbles or a magic trail, each with its own icon. See <a href="#particles">Particles</a>.</dd>
         <dt>Import</dt><dd>Image, SVG, Video, Audio, Photoshop (PSD), Illustrator or PDF, and <em>Record voice</em>. You can also drop files anywhere on the window.</dd>
       </dl>
       <div class="callout"><b>Make the tool bar yours.</b> Click <strong>⋯</strong> at the bottom of the tool bar to hide tools or change their order. Choose a ready-made arrangement in <em>Settings › Appearance › Tool bar</em> (Toonzi 2D, Adobe Animate, Photoshop, OpenToonz, Every tool, Simple).</div>
@@ -358,6 +420,7 @@
 
       <h3>Easing and curves</h3>
       <p>Right-click a keyframe and choose <strong>Ease</strong> to say how it moves toward the next key:</p>
+      <figure class="demo" data-demo="ease"><canvas aria-label="A ball moving between two keyframes with the chosen ease"></canvas><div class="ctl"></div><figcaption>Try it: pick an ease and watch the ball travel between two keyframes. The dots show where it is on each frame: close together = slow, far apart = fast.</figcaption></figure>
       <p><span class="chip">Smooth</span> <span class="chip">Linear</span> <span class="chip">Speed up</span> <span class="chip">Slow down</span> <span class="chip">Overshoot</span> <span class="chip">Bounce</span> <span class="chip">Elastic</span> <span class="chip">Hold</span> <span class="chip">Custom curve…</span></p>
       <p><strong>Custom curve…</strong> opens a speed graph. Drag the handles to shape how it speeds up and slows down (drag above or below the box to overshoot). Double-click the curve to add a point. While it is open the stage plays that stretch over and over so you see the change live. <strong>Hold</strong> keeps the value until the next key, with no tween.</p>
 
@@ -369,7 +432,7 @@
         <li>Drag a clip to move it in time. Drag its edges to trim.</li>
         <li><kbd>S</kbd> (<strong>Cut at the playhead</strong>) cuts the selected clip in two. The <strong>Cut</strong> tool (<kbd>C</kbd>) cuts the clip you click.</li>
         <li>A cut clip is two <em>parts</em>. Click one and press <kbd>Delete</kbd> to remove it; right-click › <em>Join the parts into one clip</em> to undo the cut.</li>
-        <li>Shift-click keys to pick several, then drag, copy (<em>Copy keyframes</em>) and paste at the playhead (<em>Paste keyframes at playhead</em>).</li>
+        <li>Click a key, then Shift-click another to pick every key between them (on other layers too); Ctrl-click adds or takes out one key. Then drag, copy (<em>Copy keyframes</em>) and paste at the playhead (<em>Paste keyframes at playhead</em>).</li>
       </ul>
 
       <h3>The timeline bar</h3>
@@ -478,6 +541,7 @@
         <li>Pick the <strong>Select</strong> tool and drag a bone's tip. The whole chain follows (this is IK). Press <kbd>K</kbd> to keep the pose.</li>
         <li>Move the playhead, pose again, press <kbd>K</kbd>. Play.</li>
       </ol>
+      <figure class="demo" data-demo="ik"><canvas aria-label="An arm of two bones: drag the hand"></canvas><div class="ctl"></div><figcaption>Try it: drag the hand. The two bones bend at the elbow to reach it (IK), the way bones do in the app. <em>Bend</em> picks which way the elbow folds.</figcaption></figure>
       <p>The rig bar above the stage has three steps: <strong>Bones</strong> (draw and adjust), <strong>Pose</strong> (rotate, move or scale bones) and <strong>Weights</strong>. A <strong>Controls</strong> button there adds controllers. <strong>Keyframe the pose</strong> keeps the whole pose.</p>
 
       <h3>Bone settings</h3>
@@ -530,6 +594,7 @@
         <li>Put the knob at a spot, click that point in the Controls section, change the layer (position, size, rotation, colors, drawing frame, effect amounts, bone angles…), then <strong>Save</strong>.</li>
         <li>Drag the knob. The layer blends between the points. Keyframe the knob to animate it.</li>
       </ol>
+      <figure class="demo" data-demo="ctrl"><canvas aria-label="A face driven by a controller in a box: drag the knob"></canvas><div class="ctl"></div><figcaption>Try it: drag the orange knob. Five points were saved (the middle and each side); anywhere in between, the face blends them.</figcaption></figure>
       <p><strong>Values at each point</strong> (under the points in the Controls section) is a table of what every point holds: one row per value, one column per point. Type a new number, color or frame straight into any cell. The eye <strong>pauses</strong> a value (it stays saved but isn't driven); the bin <strong>removes</strong> it from every point for good, also from points you save later (the × on a <em>Drives:</em> chip does the same). <em>Bring back a removed value…</em> puts it back. <strong>Show all values</strong> lists the ones that are the same everywhere too. The frame shown is a number field (frame 1, 2, 3…). A point that has no value for something you added later (an outline turned on, an effect) uses the layer's own value there, so new values blend in right away.</p>
       <p>In the timeline, a value a controller sets gets a yellow <strong>!</strong> and a striped row: keyframes there do nothing, because the controller decides it. That is every driven value on an <em>Exact</em> link, and colors, frames and switches on an <em>On top</em> link (On top adds to numbers, so their keys still count).</p>
       <p><strong>Eyes follow a controller…</strong> does the whole setup for pupils in two clicks. Dragging the knob moves the knob; dragging the box's dashed edge moves the whole controller. <em>Reset controller</em> puts it back at rest.</p>
@@ -537,9 +602,16 @@
       <h3>Frame switch</h3>
       <p>A drawing (or pixel art) layer with several frames, playing in <strong>Hold</strong>: right-click it › <em>Controller › Make a frame switch controller</em>, or press the controller button in its frames bar. You get a knob with one point per frame: drag it, key it or drive it from an interaction to pick the frame (mouths, hands, eyes, poses). Added more frames later? Its panel offers <strong>Update</strong>.</p>
       <h3>Move with sound</h3>
-      <p>Select a controller and open <strong>Move with sound</strong> in its panel. Pick the <strong>Sound</strong> (an audio or video layer, or all sound), what it <strong>Follows</strong> (<em>Bass</em>: the beat; <em>Melody</em>: voices and instruments; <em>Highs</em>: cymbals and hiss; <em>Volume</em>: everything), where it rests when it is quiet (<strong>From</strong>) and where it goes when it is loud (<strong>To</strong>), then <strong>Strength</strong>, <strong>Smooth</strong> and <strong>Ignore below</strong> (quiet parts stay put). <strong>Make keyframes</strong> listens to the sound (here, nothing is uploaded) and keys the controller, so everything it moves dances with it, in videos, Unity and Godot too. Change a setting and make them again: it replaces its own keys where the sound plays.</p>
+      <p>Select a controller and open <strong>Move with sound</strong> in its panel. Pick the <strong>Sound</strong> (an audio or video layer, or all sound) and what it <strong>Follows</strong>: <em>Bass</em> (the beat), <em>Melody</em> (voices and instruments), <em>Highs</em> (cymbals and hiss), <em>Volume</em> (everything), or a measure that goes two ways: <em>Pitch</em> (low ↔ high notes of a voice or tune), <em>Brightness</em> (dull ↔ bright: o, u against e, i, s) and <em>Stereo</em> (left ↔ right).</p>
+      <ul>
+        <li><strong>Moves: One way</strong>: it rests at <strong>From</strong> when it is quiet and goes to <strong>To</strong> when it is loud (a head that bobs, a speaker that pumps).</li>
+        <li><strong>Moves: Both ways</strong>: it sits at <strong>Rest</strong> (usually Center) and goes toward <strong>Low</strong> (for example Left) or <strong>High</strong> (Right). Pitch tilts a head left for low notes and right for high ones; Stereo follows where the sound is. A loudness band used both ways swings around its own average: louder than usual goes to High, quieter to Low.</li>
+      </ul>
+      <p>Then <strong>Strength</strong>, <strong>Smooth</strong> and <strong>Ignore below</strong> (small changes stay put). <strong>Make keyframes</strong> listens to the sound (here, nothing is uploaded) and keys the controller, so everything it moves dances with it, in videos, Unity and Godot too. Change a setting and make them again: it replaces its own keys where the sound plays.</p>
       <h3>Lip sync</h3>
-      <p>A mouth drawn as frames (or a toggle or frame switch controller with a point per mouth): its panel has <strong>Lip sync</strong>. Give each frame or point the mouth shape it shows (Rest, M B P, A I, E, O, U W Q, F V, L Th, C D G K N S T…), pick the <strong>Voice</strong> and press <strong>Make lip sync keyframes</strong>: the mouth gets a held keyframe at each change. It listens to how loud the voice is and where its sound sits (no words are recognized), so it gets the rhythm and the open, round and closed moments right; fix single keys by hand where you want. <strong>Detail</strong>: low uses a few shapes and holds them longer, high uses all of them and switches more often. Shapes you didn't draw use the nearest one you have.</p>
+      <p>A mouth drawn as frames (or a toggle or frame switch controller with a point per mouth): its panel has <strong>Lip sync</strong>. Give each frame or point the mouth shape it shows (Rest, M B P, A I, E, O, U W Q, F V, L Th, C D G K N S T…), pick the <strong>Voice</strong> and press <strong>Make lip sync keyframes</strong>: the mouth gets a held keyframe at each change.</p>
+      <p>No words are recognized; it works the way animators read a voice: the mouth opens as wide as the voice is loud (against the syllable around it), the lips close in the dips between syllables (M B P), the vowel's brightness (measured against this voice's own middle) picks round O and U, open A I or wide E, and hiss (s, sh, f, t) shows the teeth. Keys land on the screen's frames and the mouth moves one frame ahead of the sound, so it reads in sync. <strong>Detail</strong>: low holds each shape for three frames and uses fewer kinds; high changes on every frame. Shapes you didn't draw use the nearest one you have. Fix single keys by hand where you want.</p>
+      <div class="callout tip"><b>Need a mouth?</b> <strong>Saved objects › Examples › Cartoon mouth</strong> places a mouth with the nine shapes already named for Lip sync; draw over it in your style.</div>
       <h3>Constraints</h3>
       <p>A constraint makes a layer follow something else. Right-click the layer › <strong>Controller › Follow</strong>, then choose a type and <strong>Pick a target on the stage</strong> (a layer, a controller, or a bone of a rig):</p>
       <dl class="kv">
@@ -552,8 +624,26 @@
     </section>
 
     <!-- ===================================================== -->
+    <section id="warp">
+      <h2><span class="num">11</span>Warp grids</h2>
+      <p>A <strong>warp grid</strong> (like Moho's Smart Warp) is a grid you bend point by point. Every layer attached to it bends with it: drawings, shapes, text, pictures and pixel art. Key the grid's shapes over time, or give a controller points with different grid shapes, and a whole character morphs at once without redrawing anything: a squash, a turn of the head, a smile.</p>
+      <figure class="demo" data-demo="warp"><canvas aria-label="A grid bending a drawing: drag its points"></canvas><div class="ctl"></div><figcaption>Try it: drag the grid's points. Soft moves the points around too. The face is attached, so it bends along.</figcaption></figure>
+      <ol class="steps">
+        <li>Right-click a layer › <strong>Warp grid › New warp grid around it</strong> (select several layers first and it says <em>New warp grid around them</em>: one grid covers them all and bends every one; or right-click the stage › <em>Add a warp grid</em>) and pick its size (2 × 2, 3 × 3, 4 × 4… or your own). The grid covers the layer, which is already attached.</li>
+        <li>Attach more: select the grid › <strong>Attach layers…</strong> (in the bar above the stage or the panel) and click layers. A layer that's already attached shows a link icon when you point at it; click it to let it go. <strong>Done</strong> (or <kbd>Esc</kbd>) stops. Or right-click a layer › <em>Warp grid › Bend with “…”</em>.</li>
+        <li>Drag the grid's points. <strong>Soft</strong> (in the bar) moves the points around the one you drag too, for smooth bends. <em>Reset</em> straightens it.</li>
+        <li>Animate it: with Auto key on, every change is a keyframe (or press <kbd>K</kbd>); the shapes blend between keys. Or drive it with a controller: in the controller's points, each point keeps its own grid shape, and moving the knob blends smoothly between them.</li>
+      </ol>
+      <ul>
+        <li><strong>Columns</strong> and <strong>Rows</strong> (in the panel) set how many points it has; changing them straightens it. Size it to cover what bends: parts outside it bend less the further out they are.</li>
+        <li>The grid shows only while you work; it never shows in videos or exports. Bones and a grid work together: a layer can bend with a rig and a grid.</li>
+        <li><strong>Game engines:</strong> a layer whose grid moves goes to Unity and Godot <em>frame by frame</em> (a picture a frame, marked yellow in the export), since engines have no warp grids. It looks the same; the files are bigger. For a light engine version, use bones for the same motion.</li>
+      </ul>
+    </section>
+
+    <!-- ===================================================== -->
     <section id="physics">
-      <h2><span class="num">11</span>Physics</h2>
+      <h2><span class="num">12</span>Physics</h2>
       <p>Physics makes things fall, bounce and tumble by themselves, with no keyframes.</p>
       <ol class="steps">
         <li>Right-click the ball › <strong>Physics › Body (falls and bounces)</strong>.</li>
@@ -568,17 +658,20 @@
         <li>Switch physics on at a chosen moment by keyframing it (<em>Simulate</em>).</li>
         <li>Collisions follow the layer's outline, or a box, circle or custom polygon. The <strong>Collision shape</strong> tool edits the polygon.</li>
         <li><em>Remove physics</em> in the same menu.</li>
+        <li><strong>In Unity and Godot</strong>, Export › Physics picks: <em>Keyframes</em> (the motion simulated here, exactly the same every time) or <em>Unity physics</em> / <em>Godot physics</em>: each body gets a real physics body and collision shape with the same weight, bounce, friction, drag and start speed, surfaces become colliders, and the screen's floor (or walls) too, so the engine simulates them live and they react to the game. A layer hanging on a rope, attached to a rig, or with keyframed physics stays keyframes.</li>
       </ul>
     </section>
 
     <!-- ===================================================== -->
     <section id="particles">
-      <h2><span class="num">12</span>Particles</h2>
-      <p>A particles layer sends out many small dots, squares, stars, sparks or rings: fire, smoke, snow, rain, confetti, sparkles, bubbles, a magic trail.</p>
+      <h2><span class="num">13</span>Particles</h2>
+      <p>A particles layer sends out many small dots, squares, stars, sparks or rings: fire, smoke, snow, rain, confetti, sparkles, bubbles, a magic trail. The tutorial <strong>Particles: a campfire</strong> (logo menu › Tutorials…) walks you through it: the bar, dragging the arrow for direction and speed, a moving emitter that leaves a trail (<em>Layer moves</em>), and particles made from your own drawing.</p>
+      <figure class="demo" data-demo="ptc"><canvas aria-label="Particles born on a point, a line, a circle, a ring or a box"></canvas><div class="ctl"></div><figcaption>Try it: pick where they are born, and the spread. Drag on the picture to move the emitter.</figcaption></figure>
       <ol class="steps">
         <li>In the tool bar, press <strong>Particles</strong> (or right-click the stage › <strong>Add particles</strong>) and pick a look.</li>
         <li>On the stage, drag the tip of the orange <strong>arrow</strong>: its direction is where they fly, its length is how fast. Hold <kbd>Shift</kbd> for 15° steps. The two dashed lines show the spread.</li>
-        <li>Change anything in the panel: how many (a stream per second, or bursts), how long each lives, speed, spread, gravity (less than 0 floats up), air drag, spin, where they are born.</li>
+        <li>The bar above the stage has the main settings: the <strong>Look</strong>, where they are <strong>born</strong>, <strong>Amount</strong>, <strong>Speed</strong>, <strong>Spread</strong>, <strong>Gravity</strong>, <strong>Size</strong> and the two colors. Everything else is in the panel; the small <strong>?</strong> next to a setting says what it does.</li>
+        <li><strong>Born on</strong>: a <em>point</em>, a <em>line</em> (rain and snow across the top), <em>inside a circle</em>, <em>the edge of a circle</em> (a ring) or <em>inside a box</em>. A dashed outline shows it on the stage; turn the layer to turn it.</li>
         <li><strong>Size from / to</strong> gives each one a random size between the two; <strong>Size at the end</strong> grows or shrinks them as they age.</li>
         <li><strong>Color</strong> and <strong>Second color</strong>: each one fades from the first to the second as it ages, or (<em>Random mix</em>) gets its own color between the two. <strong>Glow</strong> adds light where they overlap.</li>
       </ol>
@@ -595,7 +688,7 @@
 
     <!-- ===================================================== -->
     <section id="pixelart">
-      <h2><span class="num">13</span>Pixel art</h2>
+      <h2><span class="num">14</span>Pixel art</h2>
       <p>New to it? Logo menu › <strong>Tutorials…</strong> › <strong>Pixel art</strong> walks you through a little pixel scene with a gradient sky (5 minutes).</p>
       <p>Any screen can be pixel art: it is drawn at a small size and shown big with no smoothing, so everything on it (shapes, text, drawings, particles) becomes pixels on one grid, on the stage and in every export.</p>
       <ol class="steps">
@@ -616,7 +709,7 @@
 
     <!-- ===================================================== -->
     <section id="interactive">
-      <h2><span class="num">14</span>Interactive mode</h2>
+      <h2><span class="num">15</span>Interactive mode</h2>
       <p>On a web page, people can touch your animation. Interactions are <strong>rules in plain words</strong>: <em>WHEN</em> something happens, <em>IF</em> conditions hold, <em>DO</em> some actions.</p>
       <ol class="steps">
         <li>Click the <strong>Made for</strong> chip at the top (it says <em>Video</em>) and choose <strong>Interactive</strong>. (Or <em>Settings › Made for</em>.)</li>
@@ -643,7 +736,7 @@
 
     <!-- ===================================================== -->
     <section id="screens">
-      <h2><span class="num">15</span>Screens and the board</h2>
+      <h2><span class="num">16</span>Screens and the board</h2>
       <p>A <strong>screen</strong> is a canvas with its own size, frame rate, length, background and layers. Several screens sit side by side on a <strong>board</strong>. Use them for scenes, for animations of one character (Idle, Walk, Jump) or for different sizes of the same art.</p>
       <ul>
         <li>Pick the <strong>Screens</strong> tool (<kbd>M</kbd>) and drag on empty space to draw a screen. Or use <em>Add a screen…</em> in the bar for a size or <em>From template</em>.</li>
@@ -657,7 +750,7 @@
 
     <!-- ===================================================== -->
     <section id="export">
-      <h2><span class="num">16</span>Exporting</h2>
+      <h2><span class="num">17</span>Exporting</h2>
       <p>Open the logo menu and choose <strong>Export…</strong>. Everything is made right on your device; nothing is uploaded. Choose the screens, then <strong>Export as</strong>:</p>
       <div class="tablewrap"><table class="wide">
         <thead><tr><th>Export as</th><th>You get</th><th>Options</th></tr></thead>
@@ -668,7 +761,7 @@
           <tr><td>Images (ZIP)</td><td>Every frame as a numbered picture, zipped.</td><td>Format (PNG, JPG, WebP, AVIF), Transparent background, Frame rate, Size, Quality</td></tr>
           <tr><td>SVG animation</td><td>An animated SVG. Each frame is kept as shapes (sharp at any size) and they show in turn, with no script. Plays in browsers, web pages and a GitHub README.</td><td>Loop, Transparent background, Frame rate, Size. A lower frame rate makes a smaller file.</td></tr>
           <tr><td>Interactive</td><td>Pick a Format:<br><strong>HTML</strong>: one web page that plays everything like Preview (rules, screens, rigs, controllers, effects, morphs).<br><strong>Rive</strong>: a <code>.riv</code> file with a state machine.<br><strong>SVG</strong>: waits on its first frame and plays when you click or point at it.</td><td>HTML: none (needs the app served over http).<br>Rive: <em>Also save a web page that plays it</em>, <em>Edit interactions</em>, Morphs.<br>SVG: <em>Starts</em> (When you click it / When you point at it), Loop, Frame rate, Size.</td></tr>
-          <tr><td>Game Engine</td><td><strong>Unity</strong>: a <code>.unitypackage</code> with sprites, a prefab of the rig (bones as GameObjects), masks, controllers, particle systems and an Animator, one animation per screen (and per action). Needs Unity 2022.3 or newer; bending layers need the 2D Animation package.<br><strong>Godot</strong>: a Godot 4 folder with a scene (Sprite2D, Skeleton2D, Polygon2D, CPUParticles2D for particles), masks and an AnimationPlayer.</td><td>Format (Unity or Godot), Frame rate, Morphs, Animated lines</td></tr>
+          <tr><td>Game Engine</td><td><em>Physics</em>: keyframes, or the engine’s own physics (see <a href="#physics">Physics</a>). <strong>Unity</strong>: a <code>.unitypackage</code> with sprites, a prefab of the rig (bones as GameObjects), masks, controllers, particle systems and an Animator, one animation per screen (and per action). Needs Unity 2022.3 or newer; bending layers need the 2D Animation package.<br><strong>Godot</strong>: a Godot 4 folder with a scene (Sprite2D, Skeleton2D, Polygon2D, CPUParticles2D for particles), masks and an AnimationPlayer.</td><td>Format (Unity or Godot), Frame rate, Morphs, Animated lines</td></tr>
           <tr><td>Blender (FBX)</td><td>An FBX file with planes for the layers, a skeleton for the bones, and the animation. One file per screen (and per action).</td><td>Also save the pictures as PNG files, Frame rate, Morphs</td></tr>
           <tr><td>Lottie (web)</td><td>A Lottie JSON file for lottie-web and Lottie players in apps.</td><td>Also make a web page that plays it, Transparent background, Frame rate</td></tr>
         </tbody>
@@ -714,7 +807,7 @@
 
     <!-- ===================================================== -->
     <section id="settings">
-      <h2><span class="num">17</span>Settings</h2>
+      <h2><span class="num">18</span>Settings</h2>
       <p>Open <strong>Settings…</strong> from the logo menu (or the gear in the top bar). Settings are kept on this device.</p>
       <div class="tablewrap"><table>
         <thead><tr><th>Tab</th><th>What is in it</th></tr></thead>
@@ -732,7 +825,7 @@
 
     <!-- ===================================================== -->
     <section id="keys">
-      <h2><span class="num">18</span>Shortcuts and your own actions</h2>
+      <h2><span class="num">19</span>Shortcuts and your own actions</h2>
       <p>These are the defaults. Change any of them in <em>Settings › Shortcuts</em>: click a shortcut, then press the new keys (<kbd>Esc</kbd> cancels, <kbd>Backspace</kbd> clears).</p>
       <div class="tablewrap"><table>
         <thead><tr><th>Group</th><th>Shortcuts</th></tr></thead>
@@ -761,8 +854,8 @@
 
     <!-- ===================================================== -->
     <section id="tutorials">
-      <h2><span class="num">19</span>Tutorials and the tutorial maker</h2>
-      <p>Open logo menu › <strong>Tutorials…</strong>. A guide character, <strong>Toonzi</strong> (or <strong>Pip</strong> or <strong>Mo</strong>), talks you through a task on a practice screen. The guide points at what to click, and notices when you did it, so you can't get lost. On your first visit the tutorials open by themselves after the welcome. There are 24 tutorials in groups:</p>
+      <h2><span class="num">20</span>Tutorials and the tutorial maker</h2>
+      <p>Open logo menu › <strong>Tutorials…</strong>. A guide character, <strong>Toonzi</strong> (or <strong>Pip</strong> or <strong>Mo</strong>), talks you through a task on a practice screen. The guide points at what to click, and notices when you did it, so you can't get lost. On your first visit the tutorials open by themselves after the welcome. There are 26 tutorials in groups:</p>
       <dl class="kv">
         <dt>1 Basics</dt><dd>Drawing: brush and eraser · Keyframes and tweens</dd>
         <dt>2 Effects and video</dt><dd>Effects and transitions · A logo reveal in one minute · Masks: a window for a layer · Video editing basics</dd>
@@ -787,7 +880,7 @@
 
     <!-- ===================================================== -->
     <section id="ai">
-      <h2><span class="num">20</span>Make animations with AI</h2>
+      <h2><span class="num">21</span>Make animations with AI</h2>
       <p>AI assistants (Claude, ChatGPT and others) can make an animation in Toonzi 2D for you and give you back <strong>the editor with your animation in it</strong>, so you can change it yourself and ask for more.</p>
       <ol class="steps">
         <li>Ask: <em>“Make an animation of a robot waving hello with Toonzi 2D (github.com/idont12/toonzi-2d).”</em> The repo has a guide for AIs, <a href="https://github.com/idont12/toonzi-2d/blob/main/AGENTS.md">AGENTS.md</a>: how to write a project, and when to use groups, rigs, controllers, pixel art or frame by frame.</li>
@@ -809,7 +902,7 @@
 
     <!-- ===================================================== -->
     <section id="demos">
-      <h2><span class="num">21</span>Made in Toonzi 2D</h2>
+      <h2><span class="num">22</span>Made in Toonzi 2D</h2>
       <p>These animations were made and exported by the app itself. This page can run JavaScript, so it can show <strong>interactive</strong> exports too.</p>
 
       <!-- TOONZI: interactive demos
@@ -843,7 +936,7 @@
 
     <!-- ===================================================== -->
     <section id="help">
-      <h2><span class="num">22</span>Help</h2>
+      <h2><span class="num">23</span>Help</h2>
       <details class="more"><summary>Interactive › HTML says it can't read a file</summary>
         <p>Serve the folder over http instead of opening <code>index.html</code> from disk. In the project folder run <code>python3 -m http.server 8000</code> and open <code>http://localhost:8000</code>. Browsers don't let a page opened from a file read other files, and this export packs the app's own files into one page.</p></details>
       <details class="more"><summary>Video export says the browser has no video encoder</summary>
@@ -894,5 +987,6 @@
     Array.prototype.forEach.call(document.querySelectorAll('main section[id]'), function (s) { io.observe(s); });
   })();
 </script>
+<script src="docs.js"></script>
 </body>
 </html>

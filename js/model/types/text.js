@@ -40,9 +40,27 @@
   /** Lines and sizes for layout. */
   function info(o, fr) {
     const txt = (fr && fr.text != null ? fr.text : o.text) || ' ';
-    const lines = txt.split('\n'); U.measureCtx.font = fontStr(o);
-    const ws = lines.map(l => U.measureCtx.measureText(l).width), lh = o.fontSize * 1.22;
-    return { lines, ws, lh, w: Math.max(1, ...ws), h: lines.length * lh };
+    U.measureCtx.font = fontStr(o); const M = s => U.measureCtx.measureText(s).width, lh = o.fontSize * 1.22, BW = o.boxW > 0 ? o.boxW : 0;
+    let lines = txt.split('\n');
+    if (BW) lines = lines.flatMap(p => wrap(p, BW, M)); // a text box: lines break to fit its width
+    const ws = lines.map(M);
+    return BW ? { lines, ws, lh, w: BW, h: Math.max(o.boxH > 0 ? o.boxH : 0, lines.length * lh), box: true } : { lines, ws, lh, w: Math.max(1, ...ws), h: lines.length * lh };
+  }
+  /** One paragraph in lines no wider than W (at spaces; a word longer than a line breaks where it must). */
+  function wrap(p, W, M) {
+    if (M(p) <= W) return [p]; const out = []; let cur = '';
+    for (const word of p.split(/(\s+)/)) {
+      const t = cur + word; if (M(t.trimEnd()) <= W || !cur.trim()) { cur = t; if (M(cur.trimEnd()) <= W) continue; }
+      else { out.push(cur.trimEnd()); cur = word.trimStart(); }
+      while (M(cur) > W && cur.length > 1) { let k = cur.length - 1; while (k > 1 && M(cur.slice(0, k)) > W) k--; out.push(cur.slice(0, k)); cur = cur.slice(k); }
+    }
+    out.push(cur.trimEnd()); return out;
+  }
+  /** A text box resized with its handles: the box gets the new size and the letters keep theirs (like Figma). */
+  function foldBox(o) {
+    if (!o || o.type !== 'text' || !(o.boxW > 0)) return; const T = SB.tracks; if (['scale', 'scx', 'scy'].some(k => T.animated(o, k))) return;
+    const sx = (o.scx ?? 1) * (o.scale ?? 1), sy = (o.scy ?? 1) * (o.scale ?? 1); if (Math.abs(sx - 1) < 1e-4 && Math.abs(sy - 1) < 1e-4) return;
+    const fx = Math.abs(sx), fy = Math.abs(sy); o.boxW = Math.max(8, Math.round(o.boxW * fx)); if (o.boxH > 0) o.boxH = Math.max(8, Math.round(o.boxH * fy)); o.ax = (o.ax || 0) * fx; o.ay = (o.ay || 0) * fy; o.scale = 1; o.scx = Math.sign(sx) || 1; o.scy = Math.sign(sy) || 1;
   }
   const hl = o => ({ padX: o.fontSize * (o.hlPadX ?? 45) / 100, padY: o.fontSize * (o.hlPadY ?? 27) / 100, rad: o.fontSize * (o.hlRadius ?? 40) / 100 });
   const lineLeft = (o, ti, i) => { const a = o.talign || 'center', w = ti.ws[i]; return a === 'left' ? -ti.w / 2 : a === 'right' ? ti.w / 2 - w : -w / 2; };
@@ -76,7 +94,7 @@
     c.direction = d0 || 'ltr'; c.textAlign = 'left';
   }
 
-  SB.text = { FONTS, fontDef, ensureFont, fontStr, info, hl, isRTL };
+  SB.text = { FONTS, fontDef, ensureFont, fontStr, info, hl, isRTL, foldBox };
   SB.types.add({
     id: 'text', label: 'Text', icon: 'text', color: '--c-text', visual: true, frames: true, fx: true,
     defaults: p => ({ text: 'Your idea here', font: 'lexend', fontSize: Math.round(p.h * 0.085), color: '#24213F', bold: true, outline: false, outlineColor: '#FFFFFF', bgOn: false, bg: '#FFE680', talign: 'center', tdir: 'auto' }),
@@ -88,6 +106,8 @@
       return [{ title: 'Text', fields: [
         { k: 'text', type: 'textarea', get: o => (own ? fr.text : o.text), set: (o, v) => { const f = SB.frames.current(o); if (f.text != null) f.text = v; else o.text = v; } },
         o.frames.length > 1 && { label: 'This frame only', type: 'check', get: () => own, set: (o, v) => { const f = SB.frames.current(o); if (v) f.text = o.text; else delete f.text; }, rerender: true },
+        { k: '_sizing', label: 'Sizing', type: 'seg', options: [['auto', 'Auto width', 'The text is as wide as its longest line'], ['box', 'Fixed box', 'Lines break to fit a box (drag its handles to resize it)']], get: o => o.boxW > 0 ? 'box' : 'auto', set: (o, v) => { if (v === 'box' && !(o.boxW > 0)) { const ti = info(o, SB.frames.current(o)); o.boxW = Math.round(ti.w + 4); o.boxH = Math.round(ti.h); } if (v === 'auto') { delete o.boxW; delete o.boxH; } }, rerender: true },
+        o.boxW > 0 && { k: 'boxW', label: 'Box width', type: 'num', min: 8, max: 8000, step: 1, with: { k: 'boxH', type: 'num', min: 0, max: 8000, step: 1 } },
         { k: 'font', label: 'Font', type: 'font' },
         { k: 'weight', label: 'Weight', type: 'select', options: SB.WEIGHTS, get: o => o.weight || (o.bold ? 700 : 400), set: (o, v) => { o.weight = +v; o.bold = +v >= 600; } },
         { label: 'Layout', type: 'seg', k: 'tdir', options: [['auto', 'tAuto', 'Direction: automatic'], ['ltr', 'tLtr', 'Left to right'], ['rtl', 'tRtl', 'Right to left']], with: { type: 'seg', k: 'talign', options: [['left', 'tLeft', 'Align left'], ['center', 'tCenter', 'Center'], ['right', 'tRight', 'Align right']] } },
