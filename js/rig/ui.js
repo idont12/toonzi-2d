@@ -834,6 +834,7 @@
     const W0 = SB.warp, grids = W0 ? W0.grids() : [], bendable = items.filter(x => W0 && W0.canBend(x)), warped = items.filter(x => x.warp);
     const warp = W0 && bendable.length ? { label: 'Warp grid', icon: 'warp', sub: [
       { label: bendable.length > 1 ? `New warp grid around them (${bendable.length} layers)` : 'New warp grid around it', run: () => SB.add.warp(bendable.length > 1 ? bendable : o) },
+      { label: bendable.length > 1 ? 'New sphere warp around them (turn in 3D)' : 'New sphere warp around it (turn in 3D)', run: () => SB.add.warp(bendable.length > 1 ? bendable : o, { cols: 2, rows: 2, sphere: true }) },
       ...grids.map(g => ({ label: `Bend with “${g.name}”`, run: () => { bendable.forEach(x => W0.attach(x, g)); SB.commit(); SB.toast(`${bendable.length > 1 ? bendable.length + ' layers bend' : o.name + ' bends'} with ${g.name}.`); } })),
       warped.length ? { label: 'Stop bending with its grid', run: () => { warped.forEach(x => W0.detach(x)); SB.commit(); } } : null].filter(Boolean) } : null;
     return [ctrl, rig, phys, warp].filter(Boolean);
@@ -955,7 +956,10 @@
     if (pl.slot === 'center' && L.states.some(s => s.slot === 'center')) return note('This is the rest point: the layer as it is when the controller sits in the middle.');
     const now = C.stateVals(o, tree.localTime(o)), keys = Object.keys(now).filter(P => rest[P] !== undefined && differs(now[P], rest[P]) && !ig.includes(P));
     if (!keys.length) return note('Nothing changed yet. Move, turn or change the layer (or any value in the panel), then Save.');
-    return h('div.chg', null, h('div.chg-h', null, `Changes at this point (${keys.length})`), ...keys.map(P => h('div.chg-r', null,
+    const WP = SB.warp, wrow = P => h('div.chg-r.chg-warp', null, h('span.chg-n', null, lab[P] || P), h('small.chg-was', null, 'moved from the rest point'),
+      W.iconBtn('x', 'Remove: keep the rest shape at this point', () => { TR.set(o, P, rest[P]); SB.bump(); SB.invalidate('inspector', 'frames'); }, 'sm'),
+      WP.pointList(o, now[P], rest[P], (i, dx, dy) => { TR.set(o, P, WP.withPt(now[P], rest[P], i, dx, dy)); SB.bump(); SB.invalidate('inspector'); }));
+    return h('div.chg', null, h('div.chg-h', null, `Changes at this point (${keys.length})`), ...keys.map(P => P === 'warp' && WP && Array.isArray(now[P]) ? wrow(P) : h('div.chg-r', null,
       h('span.chg-n', null, lab[P] || P), valueField(o, P, now[P]),
       h('small.chg-was', { title: 'Value at rest' }, typeof rest[P] === 'number' ? '← ' + U.r2(rest[P] * TR.uiMul(P)) : ''),
       W.iconBtn('x', 'Remove: keep the rest value at this point', () => { TR.set(o, P, rest[P]); SB.bump(); SB.invalidate('inspector', 'frames'); }, 'sm'))));
@@ -981,6 +985,15 @@
     if (ty === 'color') return W.color(v, { input: x => { set(x); SB.bump(); }, change: () => SB.commit() });
     if (ty === 'bool') { const c = h('input', { type: 'checkbox', title: P }); c.checked = !!v; c.onchange = () => { set(c.checked); SB.commit(); }; return c; }
     if (P === 'frame' && o.frames) { const n = o.frames.length, el = W.num(Math.round(v) + 1, { step: 1, min: 1, max: n, label: 'Frame number', change: x => { set(U.clamp(Math.round(x), 1, n) - 1); SB.commit(); } }); el.title = (o.frames[Math.round(v)] || {}).name || `Frame ${Math.round(v) + 1} of ${n}`; return el; }
+    if (P === 'warp' && Array.isArray(v) && SB.warp) { // a grid shape: the points that moved, each with its x and y (from the rest point; the rest point: from the straight grid)
+      const r0 = L.states.find(s => s.slot === 'center') || L.states[0], base = r0 && r0 !== st && Array.isArray(r0.p[P]) ? r0.p[P] : null, WP = SB.warp;
+      let n = 0; for (let i = 0; i < v.length; i += 2) if (Math.abs((v[i] || 0) - (base ? base[i] || 0 : 0)) > 0.05 || Math.abs((v[i + 1] || 0) - (base ? base[i + 1] || 0 : 0)) > 0.05) n++;
+      if (!n) return h('small.hint', null, base ? 'Same as at rest' : 'Straight grid');
+      const key = L.id + ':' + st.slot, dd = h('details.wpts', S.warpOpen && S.warpOpen[key] ? { open: true } : null, h('summary', { title: base ? 'Points that are not where they are at rest' : 'Points that are not on the straight grid' }, n ? `${n} point${n > 1 ? 's' : ''} moved` : 'Straight'),
+        WP.pointList(o, v, base, (i, dx, dy) => { set(WP.withPt(v, base, i, dx, dy)); SB.commit(); }, { none: base ? 'Same as at rest.' : 'The grid is straight here.' }));
+      dd.addEventListener('toggle', () => { S.warpOpen = Object.assign({}, S.warpOpen, { [key]: dd.open }); });
+      return dd;
+    }
     if (typeof v !== 'number') { const t = h('input', { type: 'text', value: String(v) }); t.onchange = () => { set(t.value); SB.commit(); }; return t; }
     return W.num(U.r2(v * mul), { step: mul > 1 ? 1 : P.startsWith('fx:') ? 0.05 : 1, label: P, input: x => { set(x / mul); SB.bump(); }, change: x => { set(x / mul); SB.commit(); } });
   }
@@ -990,15 +1003,19 @@
     const lab = propLabels(o), order = c ? C.slotsFor(c).map(q => q.k) : [], sts = L.states.slice().sort((a, b) => (order.indexOf(a.slot) + 1 || 99) - (order.indexOf(b.slot) + 1 || 99));
     const nameOf = s => (c && C.slotOf(c, s.slot) || {}).name || s.slot || 'Point';
     const all = [...new Set(sts.flatMap(s => Object.keys(s.p)))], ig = L.ignore || [], vary = C.varying(Object.assign({}, L, { ignore: [] }));
-    const shown = S.ctrlAllVals ? all : all.filter(P => vary.includes(P) || ig.includes(P) || sts.some(s => s.p[P] === undefined));
+    const shown0 = S.ctrlAllVals ? all : all.filter(P => vary.includes(P) || ig.includes(P) || sts.some(s => s.p[P] === undefined));
+    const hasW = shown0.includes('warp') && SB.warp, shown = shown0.filter(P => !hasW || P !== 'warp'); // a grid shape gets its own list below the table (too big for a cell)
+    const wOff = ig.includes('warp'), wBlock = hasW ? h('div.wgrid' + (wOff ? '.off' : ''), null, h('div.wgrid-h', null, h('span', null, lab.warp || 'Grid shape'), h('small.hint', null, ' grid points that moved (x, y)'),
+      h('span.pt-act', null, W.iconBtn(wOff ? 'eyeOff' : 'eye', wOff ? 'Paused: click to drive it again' : 'Pause: keep it but stop driving it', () => setIgnored(L, 'warp', !wOff), 'sm'), W.iconBtn('trash', 'Remove from every point', () => dropValue(L, 'warp'), 'sm'))),
+      ...sts.map(s => h('div.wgrid-r', null, h('b', null, nameOf(s)), storedField(o, L, s, 'warp')))) : null;
     const same = all.length - shown.length, cut = (L.cut || []).filter(P => !all.includes(P));
     const row = P => { const off = ig.includes(P); return h('tr' + (off ? '.off' : ''), null,
       h('th', { title: P }, h('div.pt-n', null, h('span', null, lab[P] || P), h('span.pt-act', null, W.iconBtn(off ? 'eyeOff' : 'eye', off ? 'Paused: click to drive it again' : 'Pause: keep it but stop driving it', () => setIgnored(L, P, !off), 'sm'), W.iconBtn('trash', 'Remove from every point', () => dropValue(L, P), 'sm')))),
       ...sts.map(s => h('td', null, storedField(o, L, s, P)))); };
     const open = S.ctrlTableOpen && S.ctrlTableOpen[L.id];
-    const d = h('details.pts', open ? { open: true } : null, h('summary', null, `Values at each point (${shown.length})`),
-      h('div.pts-wrap', null, h('table.pts-t', null, h('thead', null, h('tr', null, h('th', null, 'Value'), ...sts.map(s => h('th', null, nameOf(s))))), h('tbody', null, shown.map(row)))),
-      !shown.length ? note('Nothing differs between the points yet.') : null,
+    const d = h('details.pts', open ? { open: true } : null, h('summary', null, `Values at each point (${shown.length + (wBlock ? 1 : 0)})`),
+      shown.length ? h('div.pts-wrap', null, h('table.pts-t', null, h('thead', null, h('tr', null, h('th', null, 'Value'), ...sts.map(s => h('th', null, nameOf(s))))), h('tbody', null, shown.map(row)))) : null,
+      wBlock, !shown.length && !wBlock ? note('Nothing differs between the points yet.') : null,
       h('div.pts-foot', null, W.check(!!S.ctrlAllVals, same ? `Show all values (${same} the same everywhere)` : 'Show all values', v => { S.ctrlAllVals = v; SB.invalidate('inspector'); }),
         cut.length ? W.select('', [['', 'Bring back a removed value…'], ...cut.map(P => [P, lab[P] || P])], P => { if (!P) return; const now = C.stateVals(o, tree.localTime(o)); L.states.forEach(s => { if (now[P] !== undefined) s.p[P] = now[P]; }); L.cut = L.cut.filter(x => x !== P); if (!L.cut.length) delete L.cut; L._rbf = null; SB.commit(); }, 'Bring back') : null));
     d.addEventListener('toggle', () => { S.ctrlTableOpen = Object.assign({}, S.ctrlTableOpen, { [L.id]: d.open }); });

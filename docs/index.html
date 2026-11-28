@@ -276,8 +276,8 @@
       </ul>
 
       <h3>As a desktop app</h3>
-      <p>Logo menu › <strong>Desktop app (its own window)…</strong> (once installed it says <strong>Desktop app…</strong>). <em>Open in its own window</em> opens it right away in a window with no tabs or address bar. <em>Install the app</em> (Chrome, Edge) Toonzi 2D in its own window, with an icon in your Start menu, Launchpad or Dock; it opens without the internet after the first visit and opens <code>.json</code> projects. (Safari on a Mac: File › Add to Dock.) For a real desktop program (a Windows <code>.exe</code>, a Mac <code>.dmg</code>, a Linux AppImage), download the installer from the <a href="https://github.com/idont12/toonzi-2d/releases/latest">Releases page</a>, or build it from the <code>desktop</code> folder of the code (<code>npm install</code>, <code>npm start</code>, <code>npm run dist</code>).</p>
-      <p><strong>Updates come by themselves.</strong> The installed web app gets each new version from the website; when one arrives while it’s open, a note offers to reload. The desktop program checks when it starts (and Help › Check for updates), downloads the new version once and offers to restart. Your projects and settings stay.</p>
+      <p>Logo menu › <strong>Install as a desktop app</strong>. Chrome or Edge shows its own <em>Install app?</em> box: choose Install, and Toonzi 2D gets its own window and an icon in your Start menu, Launchpad or Dock. It opens without the internet after the first visit and opens <code>.json</code> projects. Nothing to download. Once it is installed, the menu item is gone. (Safari on a Mac: File › Add to Dock.)</p>
+      <p><strong>Updates come by themselves.</strong> The installed app gets each new version from the website; when one arrives while it’s open, a note offers to reload. Your projects and settings stay.</p>
 
       <h3>Make something in two minutes</h3>
       <ol class="steps">
@@ -447,7 +447,7 @@
     <!-- ===================================================== -->
     <section id="frames">
       <h2><span class="num">5</span>Drawing frame by frame</h2>
-      <p>A drawing layer can hold many <strong>frames</strong>, like the pages of a flip book. Select the drawing and the <strong>frames bar</strong> shows each frame as a small picture.</p>
+      <p>A drawing layer can hold many <strong>frames</strong>, like the pages of a flip book. Select the drawing and the <strong>frames bar</strong> shows each frame as a small picture. Shapes, text and pixel art have frames too. When the selected layer has no frames (a controller, a group, a warp grid), the frames bar hides and the layer list gets the room.</p>
       <ol class="steps">
         <li>Pick the Brush and draw frame 1.</li>
         <li>Click <strong>+</strong> in the frames bar to add frame 2. A faint copy of the frame before shows: that is the <strong>onion skin</strong>, a guide for placing the next drawing.</li>
@@ -631,9 +631,20 @@
       <ol class="steps">
         <li>Right-click a layer › <strong>Warp grid › New warp grid around it</strong> (select several layers first and it says <em>New warp grid around them</em>: one grid covers them all and bends every one; or right-click the stage › <em>Add a warp grid</em>) and pick its size (2 × 2, 3 × 3, 4 × 4… or your own). The grid covers the layer, which is already attached.</li>
         <li>Attach more: select the grid › <strong>Attach layers…</strong> (in the bar above the stage or the panel) and click layers. A layer that's already attached shows a link icon when you point at it; click it to let it go. <strong>Done</strong> (or <kbd>Esc</kbd>) stops. Or right-click a layer › <em>Warp grid › Bend with “…”</em>.</li>
-        <li>Drag the grid's points. <strong>Soft</strong> (in the bar) moves the points around the one you drag too, for smooth bends. <em>Reset</em> straightens it.</li>
-        <li>Animate it: with Auto key on, every change is a keyframe (or press <kbd>K</kbd>); the shapes blend between keys. Or drive it with a controller: in the controller's points, each point keeps its own grid shape, and moving the knob blends smoothly between them.</li>
+        <li>Drag the grid's points. To move several together, <kbd>Shift</kbd>-click them or drag a box around them (on empty space around the grid); <em>All points</em> in the bar picks every one. Hold <kbd>Shift</kbd> while dragging to move only across or only up and down. With points picked, the bar shows their x and y (one point) or moves them all by a number. <strong>Soft</strong> (in the bar) moves the points around the ones you drag too, for smooth bends. <em>Reset</em> straightens it.</li>
+        <li>Animate it: with Auto key on, every change is a keyframe (or press <kbd>K</kbd>); the shapes blend between keys. Or drive it with a controller: in the controller's points, each point keeps its own grid shape, and moving the knob blends smoothly between them. In the controller's <em>Values at each point</em>, <strong>Grid shape</strong> lists the grid points that moved at each point, with how far in x and y: type a number to change one, × puts it back. While you record a point, <em>Changes at this point</em> shows the same list. Point at a row and that grid point lights up on the stage.</li>
       </ol>
+      <h3>Sphere warp (turn in 3D)</h3>
+      <p>A sphere warp is a ball: the layers attached to it sit on it as if drawn on it, and turn with it. Good for a face that turns its head, a logo on a planet, a pattern on a ball.</p>
+      <ol class="steps">
+        <li>Select what is drawn on the ball (eyes, mouth, nose; or a pattern) › right-click › <strong>Warp grid › New sphere warp around it</strong> (or pick <em>Sphere</em> in the size box). Size it like the round thing the layers sit on: drag the handles of its box on the stage (the opposite side stays put; <kbd>Alt</kbd>: from the middle; <kbd>Shift</kbd>: keeps its shape), or Width and Height in the panel. Different sizes make an oval.</li>
+        <li>Drag inside it on the stage to turn it (<kbd>Shift</kbd>: one way only), or use <strong>Turn ↔</strong> and <strong>Turn ↕</strong> in the bar. <em>Front</em> faces it forward again.</li>
+        <li>Key the turns, or let a controller turn it: record a point with the ball turned left and one turned right, and the knob turns it in between. A head that looks around: one controller turning the sphere warp.</li>
+      </ol>
+      <ul>
+        <li>Facing the front it changes nothing; turned, the parts near the edge wrap round it, and parts that go behind stay at the edge. Leave the base itself (the head's circle) unattached so it stays round; attach what is drawn on it.</li>
+        <li>A grid can become a sphere (and back): <em>Kind</em> in the panel.</li>
+      </ul>
       <ul>
         <li><strong>Columns</strong> and <strong>Rows</strong> (in the panel) set how many points it has; changing them straightens it. Size it to cover what bends: parts outside it bend less the further out they are.</li>
         <li>The grid shows only while you work; it never shows in videos or exports. Bones and a grid work together: a layer can bend with a rig and a grid.</li>
@@ -786,7 +797,7 @@
         <li><strong>Other effects frame by frame</strong> (on by default): effects that change over time (and, for Blender, every one) make the layer <strong>one picture a frame</strong>, with its effects, so it looks the same, but without its rig or controllers.</li>
       </ul>
       <p> A pixel art screen has its own check, <strong>Pixel art screens frame by frame</strong> (Unity, Godot): each frame of the whole screen becomes one sharp picture (Godot: nearest filter; Unity: Point filter, no compression, in a <code>Pixel Sprites</code> folder).</p>
-      <div class="callout warn"><b>One yellow warning.</b> When a screen uses such effects, the dialog (and the result after exporting) shows one warning: <em>You are using visual effects</em>: they can make your animation heavier and have small bugs, so check it in the engine. <strong>Show where</strong> lists every effect, each marked <em>(not recommended)</em> and how it goes: onto its sprite, frame by frame, or left out. Each has <strong>Hide</strong> (leave it out of this export only; the layer keeps it in the editor, <strong>Show</strong> puts it back) and a trash button (delete it from the layer). For a lighter export, turn the effect off or use one the engine can do (moves, fades).</div>
+      <div class="callout warn"><b>One yellow warning.</b> When a screen uses such effects, the dialog (and the result after exporting) shows one warning: <em>You are using visual effects</em>: they can make your animation heavier and have small bugs, so check it in the engine. <strong>Show where</strong> lists every effect, each marked <em>(not recommended)</em> and how it goes: onto its sprite, frame by frame, or left out. Each has <strong>Hide</strong> (leave it out of this export only; the layer keeps it in the editor, <strong>Show</strong> puts it back) and a trash button (delete it from the layer). Layers that bend with a moving warp grid or sphere are listed too (they go frame by frame; the trash button stops the bending). Two buttons act on the whole list: <strong>Mark them red</strong> marks every listed layer red in the timeline, so you can find and fix them (<em>Clear the red marks</em> takes the marks away), and <strong>Remove all</strong> deletes every listed effect at once (Undo brings them back). Rive, Lottie and SVG show the same box for what they leave out. For a lighter export, turn the effect off or use one the engine can do (moves, fades).</div>
 
       <h3>More than one screen</h3>
       <p>The <strong>Screen</strong> box in the dialog has a check box for each screen. For video, sheets, images and SVG you get one file per screen in a ZIP, or tick <strong>Combine them into one (as they sit on the board)</strong>. For Unity, Godot and Rive, all chosen screens go into one file, each as an animation.</p>
@@ -799,7 +810,7 @@
         <dt>Game Engine</dt><dd>No blend modes, video or sound. Glow, outlines, shadows and filters work but are marked yellow, not recommended (drawn into pictures).</dd>
         <dt>Blender (FBX)</dt><dd>No masks, blend modes, video or sound. Fades and looks work but are marked yellow, not recommended (drawn frame by frame).</dd>
       </dl>
-      <p>After an export, the dialog lists what was left out. Formats that can't morph lines (Unity, Godot, Blender, Rive) turn each morph into in-between pictures: choose how many in <strong>Morphs</strong>. Animated brush lines (boil, marching dashes, pulse, flow) become a loop of pictures in game engines.</p>
+      <p>After an export, the dialog lists what was left out. Formats that can't morph lines (Unity, Godot, Blender, Rive) turn each morph into in-between pictures: choose how many in <strong>Morph frames</strong> (for Unity and Godot it is always there). The number is saved with the project as its default; one layer can have its own (right-click it › <em>Game engine frames…</em>). Animated brush lines (boil, marching dashes, pulse, flow) become a loop of pictures in game engines.</p>
 
       <div class="callout tip"><b>Tip</b> For a GitHub README use <strong>SVG animation</strong>; for a website use <strong>Interactive › HTML</strong> or <strong>Lottie</strong>; for a game use <strong>Game Engine</strong>; for social media use <strong>Video</strong>. The app has no GIF export.</div>
       <div class="callout warn"><b>Needs internet.</b> The Lottie and Rive web pages load their players from a CDN, so they need a connection when opened. Video export needs a browser with WebCodecs (Chrome, Edge); otherwise the animation is recorded while it plays (MP4 or WebM only).</div>

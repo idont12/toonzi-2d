@@ -1110,6 +1110,21 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 92 changes
+
+- **Frames bar: one row again, and out of the way.** The frames bar shows the frames of the selected layer, as before (with several layers selected, the main one). When the selected layer has no frames (a controller, a group, a warp grid) or nothing is selected, the bar hides and the layer list gets the room. The big stage's Frames view and the phone's Frames tab still show the hint.
+- **Export: what is not recommended, and buttons for it.** For Unity, Godot and Blender the warning box now also lists layers that bend with a moving warp grid or sphere (frame by frame there; the trash button stops the bending). Rive, Lottie and SVG get the same box for what they leave out (effects, particles, masks), each effect with its own delete button. Every box has **Mark them red** (every listed layer turns red in the timeline until *Clear the red marks*) and **Remove all** (deletes every listed effect; Undo brings them back).
+- **Morph frames for Unity and Godot.** The *Morph frames* row (in-between pictures per morph) is always there for Unity and Godot, and the number is saved with the project as its default. A layer's own count (right-click › Game engine frames…) shows that default as its placeholder.
+- **Resize the sphere warp with a box.** A selected sphere warp has a box with eight handles: drag one to resize it (the opposite side stays put; Alt: from the middle; Shift: keeps its shape). Dragging inside still turns it.
+
+## Round 91 changes
+
+- **Warp grid: move several points at once.** With a grid selected, Shift-click points (or Ctrl-click) to pick several, drag a box around them on empty space, or press *All points* in the bar. Dragging one picked point moves them all (Soft still spreads the move). Hold Shift while dragging to move only across or only up and down. The bar shows the picked point's x and y, or moves several by a number.
+- **Controllers show each grid point's change.** In the controller's *Values at each point*, the grid shape gets its own list under the table: for each point of the controller, the grid points that moved, with x and y (how far from the rest point). Type to change one, × puts it back. Recording a point lists the same under *Changes at this point*. Pointing at a row lights up that grid point on the stage.
+- **Frames bar for several layers.** Select several layers with frames (drawings, pixel art, shapes, text) and the frames bar shows a row for each, in layer order. The main layer's row has the frame tools; clicking a frame or the label of another row makes it the main one.
+- **Desktop app, simpler.** Logo menu › *Install as a desktop app* now opens the browser's own "Install app?" box right away (Chrome, Edge), like Construct 3. Once it is installed (or you are in the app) the menu item is gone. Where the browser can't install, a short note says how. The separate program (the Electron `.exe` in `desktop/` and its GitHub workflow) is removed: the web app is the desktop app.
+- **Sphere warp.** A new kind of warp grid: a ball the attached layers sit on, as if drawn on it. Turn it left–right and up–down (drag inside it on the stage, the bar, or the panel); key it, or let a controller turn it. Facing the front it changes nothing; turned, the parts near the edge wrap round it. Right-click › Warp grid › *New sphere warp around it*, the *Sphere* choice in the size box, or *Kind* in a grid's panel. Unity and Godot get the attached layers frame by frame, as with grids.
+
 ## Round 90 changes
 
 - **One warp grid for several layers.** Select several layers, right-click › Warp grid › *New warp grid around them (N layers)*. After you pick a size, one grid is made that covers all of them, sits behind them, and has every layer attached. Layers that can't bend are skipped.

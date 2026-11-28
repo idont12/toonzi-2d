@@ -8,7 +8,7 @@
   const plain = list => list.map(it => it && typeof it === 'object' && it.icon && !it.head ? Object.assign({}, it, { icon: undefined }) : it);
   /** A layer's own picture counts for game engine exports (Unity, Godot, Rive): in-betweens per morph, poses of its animated lines. Empty: the export's setting. */
   function engineFrames(o) {
-    const W = SB.w, row = (label, k, max, hint) => { const inp = h('input', { type: 'number', min: 0, max, step: 1, value: o[k] ?? '', placeholder: 'Export setting', 'aria-label': label }); inp.onchange = () => { const v = inp.value.trim(); if (v === '') delete o[k]; else o[k] = U.clamp(Math.round(+v || 0), 0, max); SB.commit(); }; return W.row(label, inp, h('span.hint', null, hint)); };
+    const W = SB.w, row = (label, k, max, hint) => { const inp = h('input', { type: 'number', min: 0, max, step: 1, value: o[k] ?? '', placeholder: k === 'expMorph' ? `Default (${SB.state.project.expMorph ?? 3})` : 'Export setting', 'aria-label': label }); inp.onchange = () => { const v = inp.value.trim(); if (v === '') delete o[k]; else o[k] = U.clamp(Math.round(+v || 0), 0, max); SB.commit(); }; return W.row(label, inp, h('span.hint', null, hint)); };
     const dlg = SB.dialog.sheet([h('h2', null, `Game engine frames: ${o.name}`), h('p.sub', null, 'Unity, Godot and Rive can’t morph lines or animate brushes, so these become pictures. Set how many for this layer; leave empty to use the export dialog’s number.'),
       o.frames && o.frames.length > 1 ? row('Morph in-betweens', 'expMorph', 60, 'per morph') : null, SB.lineMotion && SB.lineMotion(o) ? row('Animated line poses', 'expLine', 48, 'per loop') : null,
       h('div.sheet-actions', null, W.btn('Done', () => dlg.close(), { cls: 'primary' }))].filter(Boolean));
@@ -209,7 +209,7 @@
         { label: 'Save project', kbd: K('save'), run: () => SB.project.save() },
         { label: 'Copy a link to this animation', run: async () => { try { const l = await SB.project.link(); await navigator.clipboard.writeText(l); SB.toast(l.length > 60000 ? `Link copied (${Math.round(l.length / 1000)} kB: long, so some chat apps may cut it; Save project makes a file instead).` : 'Link copied: it opens the editor with this animation (give it to an AI to change it, see AGENTS.md).'); } catch (e) { SB.toast('Couldn’t copy the link: ' + (e.message || e)); } } }, '-',
         { label: 'Import files…', run: () => SB.io.pick('image/*,.svg,video/*,audio/*,.psd,.ai,.pdf', true, f => SB.io.importFiles(f)) }, { label: 'Saved objects…', icon: 'library', run: () => SB.rigLib.open() }, '-',
-        { label: 'Export…', run: () => SB.exporter.open() }, SB.desktop ? { label: SB.desktop.installed() ? 'Desktop app…' : 'Desktop app (its own window)…', icon: 'screen', run: () => SB.desktop.install() } : null, { label: 'Settings…', run: () => SB.settings.open() }], 0, null, { cls: 'small' }); // the logo menu: a bit smaller (record voice: the tool bar; screen settings: the panel, or right-click the stage)
+        { label: 'Export…', run: () => SB.exporter.open() }, SB.desktop && SB.desktop.show() ? { label: 'Install as a desktop app', icon: 'screen', title: 'Toonzi 2D in its own window, with an icon in your apps; works offline', run: () => SB.desktop.install() } : null, { label: 'Settings…', run: () => SB.settings.open() }], 0, null, { cls: 'small' }); // the logo menu: a bit smaller (record voice: the tool bar; screen settings: the panel, or right-click the stage)
     },
   };
 })(window.SB);

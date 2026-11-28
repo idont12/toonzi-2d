@@ -1,7 +1,7 @@
 /* Toonzi 2D as an installed app (js/io/desktop.js registers this): keeps a copy of every file the editor loads, so it
    opens without the internet. Always asks the network first (updates arrive at once) and uses the copy when it's offline.
    Raise VERSION with each round (as the ?v= in index.html) to start a fresh copy. */
-const VERSION = 'toonzi-90';
+const VERSION = 'toonzi-92';
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(['./', 'index.html', 'manifest.webmanifest', 'assets/logo.svg', 'assets/icon-192.png'])).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

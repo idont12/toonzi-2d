@@ -275,15 +275,22 @@
   const HOW = { sprite: 'drawn onto its sprite', frames: 'frame by frame', out: 'left out' };
   /** items may carry act: { off, hide(), del() } (in the export dialog): a button to leave that effect out of this
       export (the layer keeps it) and one to delete it from the layer. */
-  function fxWarnBox(items, who, open) {
+  /** bulk (optional): { mark(), clear(), marked, removeAll() } — mark every listed layer red in the timeline, or remove
+      every listed effect at once. head / text: the box's own title and words (other formats than the engines). */
+  function fxWarnBox(items, who, open, bulk, head, text) {
     if (!items.length) return null; const n = items.length, on = items.filter(it => it.how !== 'hidden').length;
-    const li = it => h('li' + (it.how === 'hidden' ? '.off' : ''), null, h('span', null, it.label), it.how === 'hidden' ? null : h('span.nr', null, ` (${SB.targets ? SB.targets.NOT_REC : 'not recommended'})`), h('small', null, ` · ${it.how === 'hidden' ? 'hidden from this export' : HOW[it.how] || it.how}`),
+    const li = it => h('li' + (it.how === 'hidden' ? '.off' : ''), null, h('span', null, it.label), it.how === 'hidden' ? null : h('span.nr', null, ` (${it.how === 'out' ? 'left out' : SB.targets ? SB.targets.NOT_REC : 'not recommended'})`), h('small', null, ` · ${it.how === 'hidden' ? 'hidden from this export' : it.how === 'out' ? `${who} can’t show it` : HOW[it.how] || it.how}`),
       it.act ? h('span.fx-acts', null,
-        W.btn(it.how === 'hidden' ? 'Show' : 'Hide', it.act.hide, { cls: 'sm ghost', icon: it.how === 'hidden' ? 'eye' : 'eyeOff', title: it.how === 'hidden' ? 'Put this effect back in the export' : `Leave this effect out of the export (the layer keeps it in the editor)` }),
-        W.btn('', it.act.del, { cls: 'sm ghost icon', icon: 'trash', title: 'Delete this effect from the layer' })) : null);
-    return h('div.hint.bake.fx-warn', null, on ? h('b', null, '⚠ You are using visual effects. ') : h('b', null, 'Visual effects hidden from this export. '),
-      on ? `${who} can’t make them itself, so they are drawn into pictures. That can make your animation heavier and can have small bugs (an edge cut off, a shadow turning with the layer), so be aware and check it in ${who}.` : `The layers keep them in the editor.`,
-      h('details.fx-where', open ? { open: true } : null, h('summary', null, `Show where (${n} effect${n > 1 ? 's' : ''})`), h('ul', null, items.map(li))));
+        it.act.hide ? W.btn(it.how === 'hidden' ? 'Show' : 'Hide', it.act.hide, { cls: 'sm ghost', icon: it.how === 'hidden' ? 'eye' : 'eyeOff', title: it.how === 'hidden' ? 'Put this effect back in the export' : `Leave this effect out of the export (the layer keeps it in the editor)` }) : null,
+        it.act.del ? W.btn('', it.act.del, { cls: 'sm ghost icon', icon: 'trash', title: it.act.delTitle || 'Delete this effect from the layer' }) : null) : null);
+    const canDel = items.filter(it => it.act && it.act.del && it.how !== 'hidden').length;
+    const acts = bulk ? h('div.fx-bulk', null,
+      bulk.marked ? W.btn('Clear the red marks', bulk.clear, { cls: 'sm ghost', title: 'The layers stop being marked red in the timeline' })
+        : W.btn('Mark them red', bulk.mark, { cls: 'sm', icon: 'flag', title: 'Mark every layer listed here red in the timeline, so you can find and fix them' }),
+      canDel ? W.btn(`Remove all (${canDel})`, bulk.removeAll, { cls: 'sm danger', icon: 'trash', title: 'Delete every listed effect from its layer (Undo brings them back)' }) : null) : null;
+    return h('div.hint.bake.fx-warn', null, head ? h('b', null, head + ' ') : on ? h('b', null, '⚠ You are using visual effects. ') : h('b', null, 'Visual effects hidden from this export. '),
+      text != null ? text : on ? `${who} can’t make them itself, so they are drawn into pictures. That can make your animation heavier and can have small bugs (an edge cut off, a shadow turning with the layer), so be aware and check it in ${who}.` : `The layers keep them in the editor.`,
+      acts, h('details.fx-where', open ? { open: true } : null, h('summary', null, `Show where (${n} item${n > 1 ? 's' : ''})`), h('ul', null, items.map(li))));
   }
   /** After exporting: the pixel art note, and the one visual effects warning (what went onto sprites and frame by frame). */
   const bakeNote = (list, kind, still) => { const l = [...(list || [])], who = NAME[kind] || kind, px = l.filter(x => / \(pixel art screen\)$/.test(x)), fx = l.filter(x => !px.includes(x)), st = [...(still || [])]; if (!l.length && !st.length) return null;
@@ -318,6 +325,8 @@
   }
   // engines that show drawings as pictures: a morph becomes in-between pictures (js/io/bake.js morphShown)
   const MORPH_KINDS = { unity: 1, godot: 1, blender: 1, rive: 1 };
+  // formats that leave out effects they can't make (no frame by frame for them): which effects they keep
+  const OUT_KINDS = { rive: d => !!SB.targets && SB.targets.fxOk('game', d), lottie: d => !!SB.targets && SB.targets.fxOk('lottie', d), svg: d => !!SB.targets && SB.targets.fxOk('lottie', d), svgix: d => !!SB.targets && SB.targets.fxOk('lottie', d) };
   const BAKE_KINDS = { unity: 1, godot: 1, blender: 1 }; // effects the format can't do can be drawn frame by frame
   const PIXEL_KINDS = { unity: 1, godot: 1 }; // a pixel art screen can go as one sharp picture a frame
   const STILL_KINDS = { unity: 1, godot: 1 }; // still looks can be drawn onto the sprite (the rig and controllers keep working)
@@ -335,6 +344,7 @@
       const p = S.project, act = Sc.active();
       const o = Object.assign({ kind: 'video', morphSteps: 3, lineFrames: 8, vfmt: 'mp4', ifmt: 'png', scale: p.w * p.h > 2.5e6 ? 0.5 : 1, fps: p.fps >= 1 && p.fps <= 240 ? p.fps : 24, quality: 0.14, iq: 0.85, trV: false, trI: true, cols: 0, json: true, combine: false, svgLoop: true, svgStart: 'click' }, lastOpts);
       o.screens = [act.id]; // starts on the screen you worked on last
+      if (p.expMorph != null) o.morphSteps = p.expMorph; // the project's default morph frames (set in this dialog, kept with the project)
       if (o.kind === 'fbx') o.kind = 'blender';
       const tgt = SB.targets ? SB.targets.get() : 'video'; if (tgt !== 'video' && (!lastOpts.kind || lastOpts.target !== tgt)) o.kind = KIND_OF_TARGET[tgt] || o.kind; o.target = tgt; if (o.html == null) o.html = true;
       if (pre && pre.kind) o.kind = pre.kind;
@@ -356,8 +366,11 @@
         const opt = { bakeFx: o.bakeFx !== false, stillFx: stillOk && o.stillFx !== false, pixelFrames: !!pix && o.pixelFrames !== false };
         const restore = offApply(scr); let list, places; try { list = SB.engines.bakeList(scr, opt, t); places = SB.engines.fxPlaces(scr, opt, t); } finally { restore(); }
         const pre = sc => scr.length > 1 ? sc + ' › ' : '', items = [];
-        for (const x of places) for (const f of x.fxs) items.push({ label: `${pre(x.screen)}${x.name}: ${f.label}`, how: x.how, act: fxAct(scr, x.id + ':' + f.id) });
-        for (const k of o.fxOff || []) { const f = fxIn(scr, k); if (f) items.push({ label: `${pre(f.sc.name)}${f.o.name}: ${(SB.effects.get(f.e.type) || { label: f.e.type }).label}`, how: 'hidden', act: fxAct(scr, k) }); }
+        for (const x of places) for (const f of x.fxs) items.push({ label: `${pre(x.screen)}${x.name}: ${f.label}`, how: x.how, oid: x.id, act: fxAct(scr, x.id + ':' + f.id) });
+        for (const k of o.fxOff || []) { const f = fxIn(scr, k); if (f) items.push({ label: `${pre(f.sc.name)}${f.o.name}: ${(SB.effects.get(f.e.type) || { label: f.e.type }).label}`, how: 'hidden', oid: f.o.id, act: fxAct(scr, k) }); }
+        // layers bending with a moving warp grid or sphere: frame by frame in the engine
+        for (const sc of scr) for (const x of SB.tree.all(sc.objects || [])) if (x.warp && SB.warp && moveWarp(sc, x)) items.push({ label: `${pre(sc.name)}${x.name}: bends with ${(SB.tree.all(sc.objects || []).find(g => g.id === x.warp) || { name: 'a warp grid' }).name}`, how: 'frames', oid: x.id, warped: true,
+          act: { del: () => { delete x.warp; SB.commit(); SB.toast(`${x.name} no longer bends with its grid. Undo brings it back.`); whereOpen = true; form(true); }, delTitle: 'Stop bending this layer with its grid (it keeps its rig and keyframes in the engine)' } });
         const physOn = (o.kind === 'unity' || o.kind === 'godot') && scr.some(sc => SB.tree.all(sc.objects || []).some(x => x.phys && x.type !== 'rig')), eng = o.kind === 'unity' ? 'Unity' : 'Godot';
         return [
           physOn ? W.row('Physics', W.select(o.physics || 'keys', [['keys', 'Keyframes (plays as it does here)'], ['engine', `${eng} physics (bodies, colliders)`]], v => { o.physics = v; form(true); }, 'Physics'),
@@ -365,7 +378,27 @@
           pix ? W.row('Pixel art', W.check(o.pixelFrames !== false, 'Pixel art screens frame by frame', v => { o.pixelFrames = v; form(true); }), W.info(`A pixel art screen goes as one sharp picture a frame (no smoothing), so it keeps its pixel look in ${who}. Off: its layers go one by one, smooth, like any screen.`)) : null,
           fx && stillOk ? W.row('Effects', W.check(opt.stillFx, 'Still effects onto the sprite (keeps rigs and controllers)', v => { o.stillFx = v; form(true); }), W.info(`An outline, shadow, glow or other look that doesn’t change is drawn into the layer’s picture once. The layer stays one sprite in ${who}, so its bones, controllers and keyframes keep working. Off: those layers go frame by frame instead, without their rig or controllers.`)) : null,
           fx ? W.row(stillOk ? '' : 'Effects', W.check(o.bakeFx !== false, stillOk ? 'Other effects frame by frame' : `Effects ${who} can’t do: frame by frame`, v => { o.bakeFx = v; form(true); }), W.info(`Effects that change over time${stillOk ? ' (or all of them, when the box above is off)' : ''} become a picture a frame for those layers, so they look the same. Off: they are left out.`)) : null,
-          ...bakeLines(list, who), fxWarnBox(items, who, whereOpen)];
+          ...bakeLines(list, who), items.some(it => it.warped) ? fxWarnBox(items, who, whereOpen, bulkFor(items, who), `⚠ Not recommended in ${who}.`, `${who} can’t make these itself: effects are drawn into pictures, and layers bending with a moving warp grid go frame by frame. That makes your animation heavier and can have small bugs, so check it in ${who}.`) : fxWarnBox(items, who, whereOpen, bulkFor(items, who))];
+      };
+      /** A warp grid (in screen sc) that bends x and moves: x goes frame by frame in the engine. */
+      const moveWarp = (sc, x) => { const g = SB.tree.all(sc.objects || []).find(y => y.id === x.warp); if (!g) return false; const TR = SB.tracks;
+        return g.mode === 'sphere' ? TR.animated(g, 'turnX') || TR.animated(g, 'turnY') || (g.drv || []).length > 0 || !!(g.turnX || g.turnY) : TR.animated(g, 'warp') || (g.drv || []).length > 0 || (g.warp || []).some(v => Math.abs(v) > 0.01); };
+      /** Bulk buttons of a warning box: mark the listed layers red in the timeline, or remove everything listed that can be. */
+      const bulkFor = (items, who) => { const ids = [...new Set(items.filter(it => it.how !== 'hidden' && it.oid).map(it => it.oid))], mk = S.expMarks;
+        return { marked: !!(mk && ids.length && ids.every(id => mk.ids.has(id))),
+          mark: () => { S.expMarks = { ids: new Set(ids), who }; SB.invalidate('timeline'); SB.toast(`${ids.length} layer${ids.length > 1 ? 's are' : ' is'} marked red in the timeline.`); whereOpen = true; form(true); },
+          clear: () => { S.expMarks = null; SB.invalidate('timeline'); whereOpen = true; form(true); },
+          removeAll: () => { const dels = items.filter(it => it.how !== 'hidden' && it.act && it.act.del); if (!dels.length) return; const quiet = SB.toast; SB.toast = () => {}; try { dels.forEach(it => it.act.del()); } finally { SB.toast = quiet; } SB.commit(); SB.toast(`Removed ${dels.length} item${dels.length > 1 ? 's' : ''}. Undo brings them back.`); whereOpen = true; form(true); } }; };
+      /** Other formats with limits (Rive, Lottie, SVG): what the chosen screens use that the format leaves out. */
+      const outRows = () => {
+        if (BAKE_KINDS[o.kind] || !OUT_KINDS[o.kind] || !SB.targets) return null; Sc.sync(); const scr = chosen(), who = NAME[o.kind] || o.kind, items = [], pre = sc => scr.length > 1 ? sc + ' › ' : '';
+        for (const sc of scr) for (const x of SB.tree.all(sc.objects || [])) {
+          for (const e of x.effects || []) { const d = SB.effects.get(e.type); if (!d || e.on === false || OUT_KINDS[o.kind](d)) continue;
+            items.push({ label: `${pre(sc.name)}${x.name}: ${d.label}`, how: 'out', oid: x.id, act: { del: () => { SB.fx.remove(x, e.id); SB.commit(); SB.toast(`Deleted ${d.label} from ${x.name}. Undo brings it back.`); whereOpen = true; form(true); } } }); }
+          if (o.kind === 'rive' && x.type === 'particles') items.push({ label: `${pre(sc.name)}${x.name}: particles`, how: 'out', oid: x.id });
+          if (x.isMask && o.kind !== 'lottie') items.push({ label: `${pre(sc.name)}${x.name}: mask`, how: 'out', oid: x.id });
+        }
+        return fxWarnBox(items, who, whereOpen, bulkFor(items, who), `⚠ ${who} leaves some things out.`, `These won’t be in the ${who} file (the layers keep them in the editor). Remove them, or mark them to find them.`);
       };
       /** Effects hidden from this export (o.fxOff: 'layerId:effectId'): the layers keep them, the export leaves them out. */
       let whereOpen = false;
@@ -471,10 +504,10 @@
             const bad = chosen().map(sc => [sc, leftOut(sc, want)]).filter(([, pr]) => pr.length); if (!bad.length) return null;
             const fmt = o.kind === 'unity' ? 'Unity' : o.kind === 'godot' ? 'Godot' : o.kind === 'lottie' ? 'Lottie' : 'Blender';
             return h('p.hint.warn', null, `${bad.map(([sc, pr]) => `${sc.name} uses ${pr.slice(0, 3).join(', ')}`).join('; ')}: ${fmt} can’t show ${bad.length > 1 || bad[0][1].length > 1 ? 'these' : 'it'}, so ${bad.length > 1 || bad[0][1].length > 1 ? 'they are' : 'it is'} left out.`); })(),
-          ...bakeRows(),
+          ...bakeRows(), outRows(),
           o.kind === 'lottie' ? W.row('', W.check(o.html, 'Also make a web page that plays it', v => { o.html = v; })) : null,
-          MORPH_KINDS[o.kind] && hasMorph() ? W.row('Morphs', W.num(o.morphSteps ?? 3, { min: 0, max: 60, step: 1, label: 'Morph in-betweens', change: v => { o.morphSteps = Math.max(0, Math.round(+v || 0)); } }), h('span.hint', null, 'in-betweens per morph'),
-            W.info(`${NAME[o.kind] || o.kind} can’t morph lines, so each morph is saved as in-between pictures that play in turn. Every morph gets this many, each shown at its own moment (even a quick morph between two frames of the export). More looks smoother but makes more pictures. One layer can have its own count: right-click it › Game engine frames….`)) : null,
+          MORPH_KINDS[o.kind] && (hasMorph() || o.kind === 'unity' || o.kind === 'godot') ? W.row('Morph frames', W.num(o.morphSteps ?? 3, { min: 0, max: 60, step: 1, label: 'Morph frames (default)', change: v => { o.morphSteps = Math.max(0, Math.round(+v || 0)); S.project.expMorph = o.morphSteps; SB.commit(); } }), h('span.hint', null, hasMorph() ? 'in-betweens per morph (default)' : 'in-betweens per morph (default; nothing morphs yet)'),
+            W.info(`${NAME[o.kind] || o.kind} can’t morph lines, so each morph is saved as in-between pictures that play in turn. Every morph gets this many, each shown at its own moment (even a quick morph between two frames of the export). More looks smoother but makes more pictures; 0: the frame just changes. This is the default for the project (it is saved with it); one layer can have its own count: right-click it › Game engine frames….`)) : null,
           LINE_KINDS[o.kind] && hasLineMotion() ? W.row('Animated lines', W.num(o.lineFrames ?? 8, { min: 0, max: 48, step: 1, label: 'Animated line poses', change: v => { o.lineFrames = Math.max(0, Math.round(+v || 0)); } }), h('span.hint', null, 'poses per loop'),
             W.info('Lines drawn with an animated brush (boil, marching dashes, pulse, flow) become a loop of pictures that plays 12 times a second, so they keep moving in the game engine. One layer can have its own count: right-click it › Game engine frames….')) : null,
           ...((o.kind === 'unity' || o.kind === 'godot') && SB.gameLink ? [SB.gameLink.row(o, o.kind, () => form(true))].flat().filter(Boolean) : []),

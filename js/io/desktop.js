@@ -1,20 +1,23 @@
-/* Toonzi 2D as a desktop app.
-   - Installable web app: manifest.webmanifest + sw.js (a copy of the editor's files, so it opens offline). This file
-     registers sw.js when the editor runs from a web address (not inside another page, not the one-file editor), keeps
-     the browser's install offer, and opens .json projects the system hands to the installed app (Open with › Toonzi 2D).
-   - Logo › Install as a desktop app…: installs right away where the browser allows it (Chrome, Edge), otherwise says how
-     (Safari: File › Add to Dock), and points to desktop/ (an Electron app you can build into an installer).
+/* Toonzi 2D as a desktop app: an installable web app (no program to download).
+   - manifest.webmanifest + sw.js (a copy of the editor's files, so it opens offline). This file registers sw.js when the
+     editor runs from a web address (not inside another page, not the one-file editor), keeps the browser's install offer,
+     and opens .json projects the system hands to the installed app (Open with › Toonzi 2D).
+   - Logo › Install as a desktop app: opens the browser's own "Install app?" box right away (Chrome, Edge), like Construct 3.
+     Where the browser has no such box (Safari, Firefox, inside another page) a short note says how. Once it is installed
+     (or you are in the app) the menu item is gone.
    Updates: the offline copy always asks the website first, so a new version arrives by itself; when one does while the
    editor is open, a note offers to reload (the installed app checks again every hour).
-   SB.desktop = { install, installed(), canInstall() } */
+   SB.desktop = { install, installed(), canInstall(), show() } */
 'use strict';
 (function (SB) {
   const h = SB.util.h, own = document.currentScript && document.currentScript.src; // inlined (one-file editor, artifact): no worker
   const web = /^https?:$/.test(location.protocol), top = (() => { try { return window.top === window; } catch (e) { return false; } })();
-  const embed = /[?&]embed\b/.test(location.search), electron = /Electron/.test(navigator.userAgent);
+  const embed = /[?&]embed\b/.test(location.search);
+  // installed on this computer: remembered (the browser stops offering to install an app that is installed, and offers again once it is removed)
+  const KEY = 'toonzi.installed', mark = on => { try { if (on) localStorage.setItem(KEY, '1'); else localStorage.removeItem(KEY); } catch (e) {} }, marked = () => { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } };
   let offer = null;
-  addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; });
-  addEventListener('appinstalled', () => { offer = null; SB.toast && SB.toast('Toonzi 2D is installed: open it from your apps (Start menu, Launchpad, Dock or desktop).'); });
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); offer = e; mark(false); });
+  addEventListener('appinstalled', () => { offer = null; mark(true); SB.toast && SB.toast('Toonzi 2D is installed: open it from your apps (Start menu, Launchpad, Dock or desktop).'); });
   if (own && web && top && !embed && 'serviceWorker' in navigator && !/[?&]nosw\b/.test(location.search))
     addEventListener('load', () => navigator.serviceWorker.register('sw.js').then(reg => {
       const had = !!navigator.serviceWorker.controller; let told = false;
@@ -33,23 +36,20 @@
     if (SB.ready) go(); else { const t = setInterval(() => { if (SB.ready) { clearInterval(t); go(); } }, 200); }
   });
 
-  const installed = () => electron || matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches || navigator.standalone === true;
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: window-controls-overlay)').matches || navigator.standalone === true;
+  if (standalone()) mark(true);
+  /** Running as the installed app, or installed on this computer (and the browser isn't offering to install it). */
+  const installed = () => standalone() || (!offer && marked());
   const PUBLIC = 'https://idont12.github.io/toonzi-2d/';
+  /** Install: the browser's own install box when it has one; otherwise a short note on how. */
   async function install() {
-    if (installed()) return SB.dialog.ask('Toonzi 2D desktop app', electron ? 'You are in the desktop program. It updates itself (Help › Check for updates). Open another window to work on two projects side by side.' : 'You are in the installed app. New versions arrive by themselves; a note offers to reload. Open another window to work on two projects side by side.', [{ v: 1, label: 'Open another window', primary: true }]).then(v => { if (v) window.open(location.href.split('#')[0], '_blank', 'popup=yes,width=1400,height=900'); });
-    const prompt = async () => { const o = offer; offer = null; s.close(); o.prompt(); const r = await o.userChoice.catch(() => null); if (r && r.outcome === 'accepted') SB.toast('Installing Toonzi 2D…'); };
-    /** Its own window right now (no tabs or address bar, like an app), for this visit; your work is shared with the tab. */
-    const popup = () => { const w = Math.min(screen.availWidth, 1440), hh = Math.min(screen.availHeight, 900), u = new URL(location.href); u.searchParams.set('nostart', ''); const win = window.open(u.toString(), 'toonzi-app', `popup=yes,width=${w},height=${hh},left=${Math.max(0, (screen.availWidth - w) / 2)},top=${Math.max(0, (screen.availHeight - hh) / 2)}`); if (win) { s.close(); SB.toast('Toonzi 2D opened in its own window. Save there; this tab can be closed.'); } else SB.toast('The browser blocked the new window: allow pop-ups for this site, then try again.'); };
+    if (installed()) return SB.toast('Toonzi 2D is already installed: open it from your apps.');
+    if (offer) { const o = offer; offer = null; o.prompt(); const r = await o.userChoice.catch(() => null); if (r && r.outcome === 'accepted') mark(true); else offer = o; return; }
     const safari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent), here = web && top && !embed && own;
-    const s = SB.dialog.sheet([h('h2', null, 'Toonzi 2D as a desktop app'),
-      h('p.sub', null, 'Installed, it opens in its own window from your apps (Start menu, Launchpad, Dock), works without the internet after the first visit, and opens .json projects. Your projects stay on your computer as before.'),
-      h('div.dsk', null,
-        here ? null : h('p', null, h('b', null, 'First open the editor from its web address: '), h('a', { href: PUBLIC, target: '_blank', rel: 'noopener' }, PUBLIC), ' (or your own copy), then come back here.'),
-        h('p', null, h('b', null, 'Chrome or Edge (Windows, Mac, Linux, ChromeOS): '), 'the install button at the right end of the address bar, or the ⋮ menu › Cast, save and share › Install page as app (Edge: … › Apps › Install this site as an app).'),
-        h('p', null, h('b', null, 'Safari on a Mac: '), safari ? 'File › Add to Dock.' : 'open the editor in Safari, then File › Add to Dock.'),
-        h('p', null, h('b', null, 'A full desktop program (Windows .exe, Mac .dmg, Linux AppImage): '), 'download the installer from ', h('a', { href: 'https://github.com/idont12/toonzi-2d/releases/latest', target: '_blank', rel: 'noopener' }, 'the Releases page'), '. It updates itself when a new version is out (Help › Check for updates). Or build it yourself: the desktop folder of the code (', h('code', null, 'npm install'), ', ', h('code', null, 'npm start'), ').'),
-        h('p', null, h('b', null, 'Updates: '), 'the installed web app gets each new version by itself; when one arrives while it’s open, a note offers to reload.')),
-      h('div.sheet-actions', null, h('button.btn.ghost', { type: 'button', onclick: () => s.close() }, 'Close'), web && !embed ? h('button.btn', { type: 'button', title: 'A window of its own right now, without tabs or an address bar', onclick: popup }, 'Open in its own window') : null, offer && here ? h('button.btn.primary', { type: 'button', onclick: prompt }, 'Install the app') : null)], { size: 'mid' });
+    const how = !here ? [h('p', null, 'Open the editor from its web address in Chrome or Edge, then choose this again: ', h('a', { href: PUBLIC, target: '_blank', rel: 'noopener' }, PUBLIC))]
+      : safari ? [h('p', null, 'In Safari on a Mac: File › Add to Dock.')]
+      : [h('p', null, 'This browser can’t install it. Open the editor in Chrome or Edge and choose this again. If you already installed it, open it from your apps.')];
+    const d = SB.dialog.sheet([h('h2', null, 'Install Toonzi 2D'), ...how, h('div.sheet-actions', null, h('button.btn.primary', { type: 'button', onclick: () => d.close() }, 'OK'))], { size: 'sm' });
   }
-  SB.desktop = { install, installed, canInstall: () => !!offer };
+  SB.desktop = { install, installed, canInstall: () => !!offer, show: () => !installed() };
 })(window.SB);

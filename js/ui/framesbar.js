@@ -10,11 +10,12 @@
     c.setTransform(s, 0, 0, s, cv.width / 2 - (b.x0 + bw / 2) * s, cv.height / 2 - (b.y0 + bh / 2) * s);
     try { if (def.draw) def.draw.call(def, c, v, fr, null, {}); SB.strokes.draw(c, fr.strokes); } catch (e) {}
   }
-  let lastI = -2;
+  let lastI = '';
+  /** Each frames row shows its layer's frame at the playhead. */
   function highlight() {
-    const o = tree.sel(); if (!o || !SB.types.get(o.type).frames) return;
-    const i = tree.inRange(o) ? F.index(o, tree.rawLocal(o)) : -1; if (i === lastI && !S.frameOverride) return; lastI = i;
-    U.$$('#framesBar .th[data-fi]').forEach(b => b.classList.toggle('on', +b.dataset.fi === i));
+    const rows = U.$$('#framesBar .thumbs[data-oid]'), key = rows.map(r => { const o = tree.find(r.dataset.oid); return o && tree.inRange(o) ? F.index(o, tree.rawLocal(o)) : -1; }).join(',');
+    if (key === lastI && !S.frameOverride) return; lastI = key;
+    rows.forEach(r => { const o = tree.find(r.dataset.oid), i = o && tree.inRange(o) ? F.index(o, tree.rawLocal(o)) : -1; r.querySelectorAll('.th[data-fi]').forEach(b => b.classList.toggle('on', +b.dataset.fi === i)); });
   }
   /** Frame library: with Auto key on, picking a frame keys it at the playhead.
       Without it, an existing key at the playhead is changed, a layer with no frame keys
@@ -119,20 +120,22 @@
     if (k !== 'c' && k !== 'v' && k !== 'd') return; if (!sel()) return; e.preventDefault(); e.stopPropagation();
     if (k === 'c') copyFrame(); else if (k === 'v') pasteFrame('after'); else dupFrame();
   }, true);
-  SB.panel('frames', () => {
-    const fb = U.$('#framesBar'), o = tree.sel(); lastI = -2; fb.dataset.empty = o && SB.types.get(o.type).frames ? '0' : '1';
-    if (!o) return fb.replaceChildren(h('div.fb-hint', null, 'Select a layer to see its frames. Draw a frame, add the next one, and they play in a loop.'));
-    if (!SB.types.get(o.type).frames) return fb.replaceChildren(h('div.fb-hint', null, o.type === 'group' ? 'Groups have no frames. Select a layer inside.' : 'This layer has no frames.'));
+  /** Selected layers that have frames (drawings, pixel art, shapes, text, pictures). */
+  const frameLayers = () => tree.selected().filter(o => SB.types.get(o.type).frames && o.frames);
+  /** Make o the main selected layer (keeping the others), so the frame buttons act on it. */
+  const focusRow = o => { if (S.sel !== o.id) { S.sel = o.id; SB.invalidate('inspector', 'ctxbar'); } };
+  /** One layer's row: its name, its frames and (full) the frame tools. */
+  function row(o, full) {
     const lib = o.play === 'library', n = o.frames.length;
     const thumbs = o.frames.map((f, i) => {
       const cv = h('canvas', { width: 144, height: 92 }), name = h('span.fname', null, f.name || String(i + 1));
       const hold = lib ? null : W.num(F.hold(f), { min: 1, max: 99, label: `Frame ${i + 1} length`, change: v => { f.hold = U.clamp(Math.round(v), 1, 99); if (f.hold === 1) delete f.hold; SB.commit(); } });
       if (hold) { hold.className = 'hold'; hold.title = 'How many frames this drawing stays on screen'; hold.addEventListener('pointerdown', e => e.stopPropagation()); hold.addEventListener('click', e => e.stopPropagation()); }
       const b = h('button.th' + (pick.id === o.id && pick.set.size > 1 && pick.set.has(i) ? '.picked' : ''), { type: 'button', dataset: { fi: i }, title: (lib ? 'Show this frame at the playhead' : `Frame ${i + 1}. Double-click to rename.`) + ' Drag to reorder, right-click to copy, paste or duplicate. Ctrl-click or Shift-click picks several.' }, cv, name, hold);
-      b.addEventListener('contextmenu', e => frameMenu(e, o, i)); b.addEventListener('pointerdown', e => dragThumb(e, b, o, i));
+      b.addEventListener('contextmenu', e => { focusRow(o); frameMenu(e, o, i); }); b.addEventListener('pointerdown', e => dragThumb(e, b, o, i));
       let ev0 = null; b.addEventListener('click', e => { ev0 = e; }, true);
       b.onclick = () => {
-        if (b._dragged) return; fbPick = { id: o.id, i }; if (clickPick(ev0 || {}, o, i)) return; // Ctrl / Shift: pick frames, don't jump
+        if (b._dragged) return; focusRow(o); fbPick = { id: o.id, i }; if (clickPick(ev0 || {}, o, i)) return; // Ctrl / Shift: pick frames, don't jump
         if (!tree.inRange(o)) tree.goLocal(o, 0.0001);
         if (S.poseLink && S.poseLink.oid === o.id) { pickForState(o, i); return; }
         if (lib) pickFromLibrary(o, i, f.name || 'Frame ' + (i + 1));
@@ -141,19 +144,29 @@
       b.ondblclick = () => SB.dialog.prompt('Frame name', 'A short name helps when you pick frames with keyframes.', f.name || '').then(v => { if (v == null) return; v = v.trim().slice(0, 24); if (v) f.name = v; else delete f.name; SB.commit(); });
       setTimeout(() => thumb(cv, o, i), 0); return b;
     });
-    fb.replaceChildren(
-      h('div.fb-label', null, h('b', null, lib ? 'Frame library' : 'Frames'), h('span', null, o.name)),
-      h('div.thumbs', null, ...thumbs, h('button.th.add', { type: 'button', title: 'Add a blank frame after this one', html: SB.icon('plus'), onclick: () => F.act('add') })),
-      h('div.fb-tools', null,
+    const mode = W.select(o.play, SB.PLAY_MODES, v => { o.play = v; if (v === 'library') o.frame = F.currentIndex(o); SB.commit(); }, 'How the frames play');
+    const fps = lib ? null : h('label', { title: 'Frames per second for this layer' }, W.num(o.fps, { min: 1, max: 60, label: 'Speed', change: v => { o.fps = U.clamp(v, 1, 60); SB.commit(); } }), 'fps');
+    const kind = SB.types.get(o.type).label;
+    return [
+      h('div.fb-label', { title: `${o.name} (${kind})`, onclick: full ? null : () => focusRow(o) }, h('b', null, lib ? 'Frame library' : 'Frames'), h('span', null, o.name)),
+      h('div.thumbs', { dataset: { oid: o.id } }, ...thumbs, h('button.th.add', { type: 'button', title: 'Add a blank frame after this one', html: SB.icon('plus'), onclick: () => { focusRow(o); F.act('add'); } })),
+      full ? h('div.fb-tools', null,
         W.iconBtn('left', 'Previous frame (,)', () => F.act('prev'), 'sm'), W.iconBtn('right', 'Next frame (.)', () => F.act('next'), 'sm'),
         W.iconBtn('copy', 'Duplicate this frame', () => F.act('dup'), 'sm'), W.iconBtn('trash', 'Delete this frame', () => F.act('del'), 'sm'),
-        h('span.vsep'),
-        W.select(o.play, SB.PLAY_MODES, v => { o.play = v; if (v === 'library') o.frame = F.currentIndex(o); SB.commit(); }, 'How the frames play'),
+        h('span.vsep'), mode,
         lib && n > 1 && SB.frameSwitch ? (() => { const fs = SB.tree.all().find(c => c.type === 'null' && c.frameSwitch === o.id);
           return W.iconBtn('ctrl', fs ? `Select its frame switch controller (${fs.name})` : 'Make a frame switch controller: a knob with one point per frame (key it, or let Lip sync key it)', () => fs ? SB.tree.select([fs.id]) : SB.frameSwitch.make(o), 'sm'); })() : null,
-        lib ? null : h('label', { title: 'Frames per second for this layer' }, W.num(o.fps, { min: 1, max: 60, label: 'Speed', change: v => { o.fps = U.clamp(v, 1, 60); SB.commit(); } }), 'fps'),
+        fps,
         W.iconBtn('onion', 'Onion skin: see the frames before and after', () => { S.onion = !S.onion; SB.prefs.save(); SB.invalidate('frames', 'timeline'); SB.dirty(); }, S.onion ? 'sm on' : 'sm'),
-        h('span.hint', null, n > 1 ? (lib ? (S.autoKey ? 'Click a frame to key it at the playhead' : 'Click a frame to show it. Auto key or the key button keeps it') : `${U.r2((F.units(o) || n) / o.fps)}s ${o.play === 'loop' ? 'per loop' : 'long'}`) : 'Add frames to animate')));
+        h('span.hint', null, n > 1 ? (lib ? (S.autoKey ? 'Click a frame to key it at the playhead' : 'Click a frame to show it. Auto key or the key button keeps it') : `${U.r2((F.units(o) || n) / o.fps)}s ${o.play === 'loop' ? 'per loop' : 'long'}`) : 'Add frames to animate'))
+        : h('div.fb-tools', null, mode, fps, h('span.hint', null, kind))];
+  }
+  SB.panel('frames', () => {
+    // one row: the frames of the selected layer (or, with several selected, the first one that has frames). Nothing with
+    // frames selected: the bar hides (data-empty), so the layer list gets its room; the big stage's Frames view keeps a hint.
+    const fb = U.$('#framesBar'), o = tree.sel(), list = frameLayers(), main = o && list.includes(o) ? o : list[0]; lastI = ''; fb.dataset.empty = main ? '0' : '1';
+    if (!main) { fb.replaceChildren(h('div.fb-hint', null, !o ? 'Select a layer to see its frames. Draw a frame, add the next one, and they play in a loop.' : o.type === 'group' ? 'Groups have no frames. Select a layer inside.' : 'This layer has no frames. Drawings, pixel art, shapes and text have frames.')); return; }
+    fb.replaceChildren(...row(main, true));
     highlight();
   });
   SB.on('time', highlight);

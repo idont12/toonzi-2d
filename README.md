@@ -126,7 +126,7 @@ npx serve
 
 > **Why a server?** Opened from disk (`file://`), everything works except **Export as › Interactive › HTML**. That export packs the app's own files into one page, and browsers do not let a page from a file read other files. Serve the folder and it works. (Checked in Chromium: from `file://` the app, tutorials, examples and the SVG export run, while the HTML export reports that it can't read `css/app.css`.)
 
-**As a desktop app.** Logo menu › **Desktop app (its own window)…** (Chrome or Edge: its own window and icon, works offline after the first visit, opens `.json` projects; Safari on a Mac: File › Add to Dock). For a real program with an installer (Windows, Mac, Linux), see [`desktop/`](desktop/README.md): `cd desktop && npm install && npm start`, or `npm run dist`.
+**As a desktop app.** Logo menu › **Install as a desktop app**: Chrome or Edge asks *Install app?*, and Toonzi 2D gets its own window and icon (it works offline after the first visit and opens `.json` projects; Safari on a Mac: File › Add to Dock). There is no program to download: it is the web app, installed.
 
 **Offline notes.** The app loads its fonts from Google Fonts; offline it falls back to system fonts. The Lottie and Rive web pages it exports load the Lottie and Rive players from a CDN, and importing Illustrator/PDF files loads pdf.js from a CDN. Everything else is local.
 
@@ -188,7 +188,6 @@ AGENTS.md, CLAUDE.md  the guide for AI assistants (project format, rules, hand-b
 ai/examples/          complete JSON projects an AI (or you) can start from
 tools/toonzi.mjs      command line: check a project, make an editor link or a one-file editor, preview, serve
 manifest.webmanifest, sw.js   the installable app (Install as a desktop app; offline copy)
-desktop/              the Electron desktop program (npm start, npm run dist for an installer)
 CHANGELOG.md          the long development history, round by round
 ```
 
