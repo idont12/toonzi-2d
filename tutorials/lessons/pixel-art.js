@@ -35,7 +35,7 @@
     setup() { SB.tool.set('select'); },
     steps: [
       { say: 'Let’s make pixel art: a tiny house under a retro sky. Everything stays on a grid of squares.' },
-      { say: 'Pick the Pixel brush.', key: 'tPixel', show: at.toolIn('Pixel brush'), mouse: at.toolHow('Pixel brush'), task: { check: () => S.tool === 'pixel', doIt: () => SB.tool.set('pixel') } },
+      { say: 'Pick the Pixel brush. It is under the Brush: right-click (or hold) the Brush button and pick Pixel brush.', key: 'tPixel', show: at.toolIn('Pixel brush', 'Brush'), allow: ['.toolgrp'], mouse: at.toolHow('Pixel brush'), task: { check: () => S.tool === 'pixel', doIt: () => SB.tool.set('pixel') } },
       { say: 'In the bar at the top, turn on Pixel art screen. Now the whole screen is made of big pixels.', show: inBar('label', 'Pixel art screen'), mouse: 'left', task: { check: () => SB.pixel.on(), hint: 'It is a check box in the bar above the stage.', doIt: () => { SB.pixel.set({ on: true }); SB.invalidate('ctxbar'); } } },
       { tip: true, free: true, say: 'The size next to it is how many pixels across the screen is. Fewer pixels: chunkier art. The Pixel art panel on the right has any number you like.' },
       { say: 'Paint the house: drag inside the dashed box until it is mostly filled.', allow: ['stage'], mouse: 'drag', draw: true, at: T => [T.W / 2, T.H * 0.68], ghost: T => { const [x0, y0, x1, y1] = box(T); return [{ poly: [x0, y0, x1, y0, x1, y1, x0, y1] }]; },

@@ -7,11 +7,12 @@
 <title>Toonzi 2D</title>
 <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
 <link rel="manifest" href="manifest.webmanifest">
+<script>/* the browser's offer to install the app can come before the editor loads: keep it (js/io/desktop.js uses it) */addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__tzInstall = e; });</script>
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300..700&family=Caveat:wght@600;700&family=Bangers&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css?v=92">
+<link rel="stylesheet" href="css/app.css?v=93">
 </head>
 <body>
 <div id="app" class="app" data-layout="desktop">
@@ -56,128 +57,128 @@
 <div id="avpool" aria-hidden="true"></div>
 
 <!-- Libraries -->
-<script src="vendor/mediabunny.js?v=92"></script>
-<script src="vendor/polygon-clipping.min.js?v=92"></script>
+<script src="vendor/mediabunny.js?v=93"></script>
+<script src="vendor/polygon-clipping.min.js?v=93"></script>
 <!-- Core: helpers, state, layer tree, keyframes, matrices -->
-<script src="js/core/util.js?v=92"></script>
-<script src="js/core/icons.js?v=92"></script>
-<script src="js/core/store.js?v=92"></script>
-<script src="js/core/tree.js?v=92"></script>
-<script src="js/core/tracks.js?v=92"></script>
-<script src="js/core/transform.js?v=92"></script>
+<script src="js/core/util.js?v=93"></script>
+<script src="js/core/icons.js?v=93"></script>
+<script src="js/core/store.js?v=93"></script>
+<script src="js/core/tree.js?v=93"></script>
+<script src="js/core/tracks.js?v=93"></script>
+<script src="js/core/transform.js?v=93"></script>
 <!-- Drawing and rendering -->
-<script src="js/render/paths.js?v=92"></script>
-<script src="js/render/paint.js?v=92"></script>
-<script src="js/render/strokes.js?v=92"></script>
-<script src="js/render/brushtex.js?v=92"></script>
-<script src="js/render/raster.js?v=92"></script>
-<script src="js/render/bool.js?v=92"></script>
-<script src="js/render/scene.js?v=92"></script>
+<script src="js/render/paths.js?v=93"></script>
+<script src="js/render/paint.js?v=93"></script>
+<script src="js/render/strokes.js?v=93"></script>
+<script src="js/render/brushtex.js?v=93"></script>
+<script src="js/render/raster.js?v=93"></script>
+<script src="js/render/bool.js?v=93"></script>
+<script src="js/render/scene.js?v=93"></script>
 <!-- Object types and editing commands -->
-<script src="js/model/frames.js?v=92"></script>
-<script src="js/model/framebake.js?v=92"></script>
-<script src="js/model/types/basic.js?v=92"></script>
-<script src="js/model/types/text.js?v=92"></script>
-<script src="js/model/types/media.js?v=92"></script>
-<script src="js/model/ops.js?v=92"></script>
-<script src="js/model/vectorize.js?v=92"></script>
-<script src="js/model/screens.js?v=92"></script>
-<script src="js/model/targets.js?v=92"></script>
-<script src="js/model/templates.js?v=92"></script>
+<script src="js/model/frames.js?v=93"></script>
+<script src="js/model/framebake.js?v=93"></script>
+<script src="js/model/types/basic.js?v=93"></script>
+<script src="js/model/types/text.js?v=93"></script>
+<script src="js/model/types/media.js?v=93"></script>
+<script src="js/model/ops.js?v=93"></script>
+<script src="js/model/vectorize.js?v=93"></script>
+<script src="js/model/screens.js?v=93"></script>
+<script src="js/model/targets.js?v=93"></script>
+<script src="js/model/templates.js?v=93"></script>
 <!-- Effects: engine + library (add new effects in library.js) -->
-<script src="js/effects/engine.js?v=92"></script>
-<script src="js/effects/library.js?v=92"></script>
-<script src="js/effects/break.js?v=92"></script>
-<script src="js/effects/custom.js?v=92"></script>
+<script src="js/effects/engine.js?v=93"></script>
+<script src="js/effects/library.js?v=93"></script>
+<script src="js/effects/break.js?v=93"></script>
+<script src="js/effects/custom.js?v=93"></script>
 <!-- Rigs, physics, controllers, constraints (the engines) -->
-<script src="js/rig/rig.js?v=92"></script>
-<script src="js/rig/weightfix.js?v=92"></script>
-<script src="js/rig/physics.js?v=92"></script>
-<script src="js/rig/controls.js?v=92"></script>
+<script src="js/rig/rig.js?v=93"></script>
+<script src="js/rig/weightfix.js?v=93"></script>
+<script src="js/rig/physics.js?v=93"></script>
+<script src="js/rig/controls.js?v=93"></script>
 <!-- Interface -->
-<script src="js/ui/fields.js?v=92"></script>
-<script src="js/ui/menu.js?v=92"></script>
-<script src="js/ui/stage.js?v=92"></script>
-<script src="js/ui/overlays.js?v=92"></script>
-<script src="js/ui/textedit.js?v=92"></script>
-<script src="js/ui/playback.js?v=92"></script>
-<script src="js/tools/base.js?v=92"></script>
-<script src="js/tools/motionpath.js?v=92"></script>
-<script src="js/tools/select.js?v=92"></script>
-<script src="js/tools/groupbox.js?v=92"></script>
-<script src="js/tools/trim.js?v=92"></script>
-<script src="js/tools/mirror.js?v=92"></script>
-<script src="js/tools/draw.js?v=92"></script>
-<script src="js/tools/gradient.js?v=92"></script>
-<script src="js/tools/pen.js?v=92"></script>
-<script src="js/tools/framebox.js?v=92"></script>
-<script src="js/tools/sculpt.js?v=92"></script>
-<script src="js/tools/cut.js?v=92"></script>
-<script src="js/tools/place.js?v=92"></script>
-<script src="js/ui/shell.js?v=92"></script>
-<script src="js/ui/ctxbar.js?v=92"></script>
-<script src="js/ui/brushes.js?v=92"></script>
-<script src="js/ui/timeline.js?v=92"></script>
-<script src="js/ui/framesbar.js?v=92"></script>
-<script src="js/ui/inspector.js?v=92"></script>
-<script src="js/tools/pixelart.js?v=92"></script>
-<script src="js/model/types/particles.js?v=92"></script>
-<script src="js/rig/warp.js?v=92"></script>
-<script src="js/ui/menus.js?v=92"></script>
-<script src="js/ui/docslink.js?v=92"></script>
-<script src="js/ui/keys.js?v=92"></script>
-<script src="js/ui/settings.js?v=92"></script>
-<script src="js/ui/macros.js?v=92"></script>
-<script src="js/ui/colors.js?v=92"></script>
-<script src="js/ui/board.js?v=92"></script>
-<script src="js/ui/masks.js?v=92"></script>
-<script src="js/rig/ui.js?v=92"></script>
-<script src="js/rig/designer.js?v=92"></script>
-<script src="js/rig/library.js?v=92"></script>
-<script src="js/rig/actions.js?v=92"></script>
-<script src="js/rig/actseq.js?v=92"></script>
-<script src="js/ui/picker.js?v=92"></script>
-<script src="js/ui/transitions.js?v=92"></script>
-<script src="js/ui/fxdesigner.js?v=92"></script>
-<script src="js/ui/curves.js?v=92"></script>
+<script src="js/ui/fields.js?v=93"></script>
+<script src="js/ui/menu.js?v=93"></script>
+<script src="js/ui/stage.js?v=93"></script>
+<script src="js/ui/overlays.js?v=93"></script>
+<script src="js/ui/textedit.js?v=93"></script>
+<script src="js/ui/playback.js?v=93"></script>
+<script src="js/tools/base.js?v=93"></script>
+<script src="js/tools/motionpath.js?v=93"></script>
+<script src="js/tools/select.js?v=93"></script>
+<script src="js/tools/groupbox.js?v=93"></script>
+<script src="js/tools/trim.js?v=93"></script>
+<script src="js/tools/mirror.js?v=93"></script>
+<script src="js/tools/draw.js?v=93"></script>
+<script src="js/tools/gradient.js?v=93"></script>
+<script src="js/tools/pen.js?v=93"></script>
+<script src="js/tools/framebox.js?v=93"></script>
+<script src="js/tools/sculpt.js?v=93"></script>
+<script src="js/tools/cut.js?v=93"></script>
+<script src="js/tools/place.js?v=93"></script>
+<script src="js/ui/shell.js?v=93"></script>
+<script src="js/ui/ctxbar.js?v=93"></script>
+<script src="js/ui/brushes.js?v=93"></script>
+<script src="js/ui/timeline.js?v=93"></script>
+<script src="js/ui/framesbar.js?v=93"></script>
+<script src="js/ui/inspector.js?v=93"></script>
+<script src="js/tools/pixelart.js?v=93"></script>
+<script src="js/model/types/particles.js?v=93"></script>
+<script src="js/rig/warp.js?v=93"></script>
+<script src="js/ui/menus.js?v=93"></script>
+<script src="js/ui/docslink.js?v=93"></script>
+<script src="js/ui/keys.js?v=93"></script>
+<script src="js/ui/settings.js?v=93"></script>
+<script src="js/ui/macros.js?v=93"></script>
+<script src="js/ui/colors.js?v=93"></script>
+<script src="js/ui/board.js?v=93"></script>
+<script src="js/ui/masks.js?v=93"></script>
+<script src="js/rig/ui.js?v=93"></script>
+<script src="js/rig/designer.js?v=93"></script>
+<script src="js/rig/library.js?v=93"></script>
+<script src="js/rig/actions.js?v=93"></script>
+<script src="js/rig/actseq.js?v=93"></script>
+<script src="js/ui/picker.js?v=93"></script>
+<script src="js/ui/transitions.js?v=93"></script>
+<script src="js/ui/fxdesigner.js?v=93"></script>
+<script src="js/ui/curves.js?v=93"></script>
 <!-- Files: media, import, export, project -->
-<script src="js/io/media.js?v=92"></script>
-<script src="js/io/audioscan.js?v=92"></script>
-<script src="js/ui/audiodrive.js?v=92"></script>
-<script src="js/io/zip.js?v=92"></script>
-<script src="js/io/svg.js?v=92"></script>
-<script src="js/io/psd.js?v=92"></script>
-<script src="js/io/import.js?v=92"></script>
-<script src="js/io/avif.js?v=92"></script>
-<script src="js/io/bake.js?v=92"></script>
-<script src="js/io/lottie.js?v=92"></script>
-<script src="js/io/fbx.js?v=92"></script>
-<script src="js/io/engines.js?v=92"></script>
-<script src="js/io/godot.js?v=92"></script>
-<script src="js/io/rive.js?v=92"></script>
-<script src="js/ui/framemorph.js?v=92"></script>
-<script src="js/ui/interact.js?v=92"></script>
-<script src="js/io/unity.js?v=92"></script>
-<script src="js/io/webpage.js?v=92"></script>
-<script src="js/io/svgctx.js?v=92"></script>
-<script src="js/io/gif.js?v=92"></script>
-<script src="js/io/sheeteditor.js?v=92"></script>
-<script src="js/io/gamelink.js?v=92"></script>
-<script src="js/io/export.js?v=92"></script>
-<script src="js/io/project.js?v=92"></script>
-<script src="js/io/bridge.js?v=92"></script>
-<script src="js/io/desktop.js?v=92"></script>
-<script src="js/example.js?v=92"></script>
-<script src="js/io/examples.js?v=92"></script>
-<script src="js/playground.js?v=92"></script>
-<script src="js/ui/welcome.js?v=92"></script>
-<script src="tutorials/config.js?v=92"></script>
-<script src="js/tours/tours.js?v=92"></script>
-<script src="js/tours/faces.js?v=92"></script>
-<script src="js/tours/maker.js?v=92"></script>
-<script src="js/tours/studio.js?v=92"></script>
-<script src="js/tours/load.js?v=92"></script>
-<script src="examples/index.js?v=92"></script>
-<script src="js/app.js?v=92"></script>
+<script src="js/io/media.js?v=93"></script>
+<script src="js/io/audioscan.js?v=93"></script>
+<script src="js/ui/audiodrive.js?v=93"></script>
+<script src="js/io/zip.js?v=93"></script>
+<script src="js/io/svg.js?v=93"></script>
+<script src="js/io/psd.js?v=93"></script>
+<script src="js/io/import.js?v=93"></script>
+<script src="js/io/avif.js?v=93"></script>
+<script src="js/io/bake.js?v=93"></script>
+<script src="js/io/lottie.js?v=93"></script>
+<script src="js/io/fbx.js?v=93"></script>
+<script src="js/io/engines.js?v=93"></script>
+<script src="js/io/godot.js?v=93"></script>
+<script src="js/io/rive.js?v=93"></script>
+<script src="js/ui/framemorph.js?v=93"></script>
+<script src="js/ui/interact.js?v=93"></script>
+<script src="js/io/unity.js?v=93"></script>
+<script src="js/io/webpage.js?v=93"></script>
+<script src="js/io/svgctx.js?v=93"></script>
+<script src="js/io/gif.js?v=93"></script>
+<script src="js/io/sheeteditor.js?v=93"></script>
+<script src="js/io/gamelink.js?v=93"></script>
+<script src="js/io/export.js?v=93"></script>
+<script src="js/io/project.js?v=93"></script>
+<script src="js/io/bridge.js?v=93"></script>
+<script src="js/io/desktop.js?v=93"></script>
+<script src="js/example.js?v=93"></script>
+<script src="js/io/examples.js?v=93"></script>
+<script src="js/playground.js?v=93"></script>
+<script src="js/ui/welcome.js?v=93"></script>
+<script src="tutorials/config.js?v=93"></script>
+<script src="js/tours/tours.js?v=93"></script>
+<script src="js/tours/faces.js?v=93"></script>
+<script src="js/tours/maker.js?v=93"></script>
+<script src="js/tours/studio.js?v=93"></script>
+<script src="js/tours/load.js?v=93"></script>
+<script src="examples/index.js?v=93"></script>
+<script src="js/app.js?v=93"></script>
 </body>
 </html>

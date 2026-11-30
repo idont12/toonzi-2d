@@ -14,6 +14,7 @@
      node tools/toonzi.mjs unlink  "<link>" [out.json]      the project inside a link (one the user copied: logo › Copy a link to this animation),
                                                            a packed "z:…" from the artifact database, or a saved toonzi/state document (.json)
      node tools/toonzi.mjs serve   [port]                  run the editor from this folder (http://localhost:8080)
+     node tools/toonzi.mjs offline                         list the files the installed app keeps offline (offline.json)
 
    The default link base is the public editor: https://idont12.github.io/toonzi-2d/ (a copy of the app: --base its address). */
 import fs from 'node:fs';
@@ -199,6 +200,12 @@ else if (cmd === 'unlink') {
   if (!m && !j) die('That link has no project in it (#project=…). A link with ?open= points to a file: download that file instead.');
   const txt = m ? zlib.inflateRawSync(Buffer.from(m[1], 'base64url')).toString('utf8') : decodeURIComponent(j[1]), out = plain[1] || 'animation.json';
   fs.writeFileSync(out, JSON.stringify(JSON.parse(txt), null, 1)); console.log(out);
+}
+else if (cmd === 'offline') { // the list of files the installed app keeps for working offline (sw.js reads it): run it after adding or removing files
+  const out = [], skip = /(^|\/)(README\.(md|txt)|preview\.html|\.DS_Store)$/i, walk = d => { for (const f of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const r = d + '/' + f.name; if (f.isDirectory()) walk(r); else if (!skip.test(r)) out.push(r); } };
+  ['css', 'js', 'vendor', 'assets', 'tutorials', 'examples'].forEach(walk); out.push('docs/index.html', 'docs/docs.js', 'manifest.webmanifest');
+  fs.writeFileSync(path.join(ROOT, 'offline.json'), JSON.stringify({ about: 'Files the installed app keeps for working offline (sw.js). Made by: node tools/toonzi.mjs offline', files: out.sort() }, null, 0).replace(/","/g, '",\n"'));
+  console.log(`offline.json: ${out.length} files`);
 }
 else if (cmd === 'serve') { const port = +plain[0] || 8080; serve(port).then(() => console.log(`Toonzi 2D at http://localhost:${port}/ (Ctrl+C to stop)`)); }
 else {

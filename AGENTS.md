@@ -49,7 +49,7 @@ addEventListener('message', e => {
 
 ## Run or copy the app yourself
 
-The person can also install it as a desktop app: Logo menu › Install as a desktop app (Chrome, Edge show their own install box; it is the web app in its own window, nothing to download).
+The person can also install it as a desktop app: Logo menu › Desktop app (Chrome, Edge show their own install box; it is the web app in its own window, nothing to download).
 
 The app is static files. Anything that serves a folder works:
 

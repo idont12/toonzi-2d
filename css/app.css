@@ -1353,3 +1353,11 @@ body.ts-open .toast { z-index: 930; }
 .warp-sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; } .warp-size { display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-2, transparent); color: var(--ink); cursor: pointer; font: inherit; font-size: 13px; } .warp-size:hover { border-color: var(--brand); color: var(--brand); }
 .warp-size.warp-ball { grid-auto-flow: column; justify-content: center; align-items: center; gap: 10px; width: 100%; margin-top: 10px; border: 1px solid var(--line); }
 .warp-own { display: flex; gap: 14px; align-items: center; margin: 4px 0 2px; font-size: 13px; } .warp-own input { width: 64px; margin-left: 6px; }
+
+/* the install note (js/io/desktop.js): a small address bar with the install button to press */
+.inst-bar { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; padding: 7px 10px; border-radius: 999px; background-color: var(--panel-2); border: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+.inst-url { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inst-btn { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--ink); background-color: color-mix(in srgb, #7B5CFF 18%, transparent); box-shadow: 0 0 0 3px #7B5CFF; animation: inst-pulse 1.4s ease-in-out infinite; }
+@keyframes inst-pulse { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, #7B5CFF 25%, transparent); } }
+.inst-lock, .inst-star { opacity: .55; } .inst-step { margin: 6px 0; } .inst-ico { display: inline-grid; vertical-align: middle; }
+.inst-off { margin-top: 12px; font-size: 13px; color: var(--ink-2); }

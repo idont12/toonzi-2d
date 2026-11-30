@@ -1110,6 +1110,13 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 93 changes
+
+- **Desktop app item: shorter and at the bottom.** The logo menu's item is now just *Desktop app*, at the bottom of the menu. On a phone or tablet it is *Add to home screen* instead (Chrome's own box on Android; on an iPhone or iPad a note shows Share › Add to Home Screen).
+- **Installing is clearer.** The browser's install offer is now caught as soon as the page starts (it could come before the editor loaded, and then the menu item couldn't use it), so *Desktop app* opens Chrome's or Edge's *Install app?* box. When there is no box to show (it was closed once, or the browser has none), the note draws the address bar with the install button to press, highlighted, and the menu path if the button isn't there. It also says that Chrome and Edge open the installed app in its own window right after installing (they always do).
+- **Works offline, for real.** The offline copy used to keep only the files you had opened since it started, so the first time (and things like tutorials you hadn't opened) could be missing. Now it saves every file of the editor at once: the ones index.html loads, everything in the new `offline.json` (tutorials, guides, examples, pictures, docs page) and the fonts. The note shows *✓ Works offline* when the copy is complete. `node tools/toonzi.mjs offline` remakes `offline.json` after adding or removing files.
+- **Tool bar groups.** In the default tool bar, the Pixel brush and the Pen are now under the Brush (with the Fill brush), and Points is under Select (the arrow). Tool bars you changed get the same groups. The Vectors and Pixel art tutorials say where to find them.
+
 ## Round 92 changes
 
 - **Frames bar: one row again, and out of the way.** The frames bar shows the frames of the selected layer, as before (with several layers selected, the main one). When the selected layer has no frames (a controller, a group, a warp grid) or nothing is selected, the bar hides and the layer list gets the room. The big stage's Frames view and the phone's Frames tab still show the hint.

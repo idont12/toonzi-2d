@@ -126,7 +126,7 @@ npx serve
 
 > **Why a server?** Opened from disk (`file://`), everything works except **Export as › Interactive › HTML**. That export packs the app's own files into one page, and browsers do not let a page from a file read other files. Serve the folder and it works. (Checked in Chromium: from `file://` the app, tutorials, examples and the SVG export run, while the HTML export reports that it can't read `css/app.css`.)
 
-**As a desktop app.** Logo menu › **Install as a desktop app**: Chrome or Edge asks *Install app?*, and Toonzi 2D gets its own window and icon (it works offline after the first visit and opens `.json` projects; Safari on a Mac: File › Add to Dock). There is no program to download: it is the web app, installed.
+**As a desktop app.** Logo menu › **Desktop app**: Chrome or Edge asks *Install app?*, and Toonzi 2D gets its own window and icon (it works offline after the first visit and opens `.json` projects; Safari on a Mac: File › Add to Dock). There is no program to download: it is the web app, installed.
 
 **Offline notes.** The app loads its fonts from Google Fonts; offline it falls back to system fonts. The Lottie and Rive web pages it exports load the Lottie and Rive players from a CDN, and importing Illustrator/PDF files loads pdf.js from a CDN. Everything else is local.
 
@@ -187,7 +187,7 @@ docs/                 the documentation page and the animations shown in it
 AGENTS.md, CLAUDE.md  the guide for AI assistants (project format, rules, hand-back links); llms.txt points to it
 ai/examples/          complete JSON projects an AI (or you) can start from
 tools/toonzi.mjs      command line: check a project, make an editor link or a one-file editor, preview, serve
-manifest.webmanifest, sw.js   the installable app (Install as a desktop app; offline copy)
+manifest.webmanifest, sw.js   the installable app (Logo › Desktop app; offline copy of every file in offline.json)
 CHANGELOG.md          the long development history, round by round
 ```
 

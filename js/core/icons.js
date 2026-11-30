@@ -142,6 +142,8 @@
     phys: '<circle cx="9" cy="8" r="4"/><path d="M3 21h18"/><path d="M15 14l3 4M12 16v2" stroke-dasharray="1.5 2"/>',
     collider: '<path d="M5 8l6-4 8 3 1 8-7 5-8-3z" stroke-dasharray="3 2"/><circle cx="5" cy="8" r="1.4" fill="currentColor"/><circle cx="19" cy="7" r="1.4" fill="currentColor"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
+    install: '<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 7.5v6M9.3 11l2.7 2.7 2.7-2.7"/>',
     screen: '<rect x="2" y="5" width="12" height="9" rx="1.5"/><rect x="15" y="9" width="7" height="11" rx="1.5"/><path d="M6 18h4"/>',
     shot: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M7 5v4M11 5v4M15 5v4M19 5v4"/><path d="M10 12.5v4l3.5-2z"/>',
     back: '<path d="M10 6l-6 6 6 6"/><path d="M4 12h11a5 5 0 0 1 5 5v1"/>',

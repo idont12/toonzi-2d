@@ -209,7 +209,9 @@
         { label: 'Save project', kbd: K('save'), run: () => SB.project.save() },
         { label: 'Copy a link to this animation', run: async () => { try { const l = await SB.project.link(); await navigator.clipboard.writeText(l); SB.toast(l.length > 60000 ? `Link copied (${Math.round(l.length / 1000)} kB: long, so some chat apps may cut it; Save project makes a file instead).` : 'Link copied: it opens the editor with this animation (give it to an AI to change it, see AGENTS.md).'); } catch (e) { SB.toast('Couldn’t copy the link: ' + (e.message || e)); } } }, '-',
         { label: 'Import files…', run: () => SB.io.pick('image/*,.svg,video/*,audio/*,.psd,.ai,.pdf', true, f => SB.io.importFiles(f)) }, { label: 'Saved objects…', icon: 'library', run: () => SB.rigLib.open() }, '-',
-        { label: 'Export…', run: () => SB.exporter.open() }, SB.desktop && SB.desktop.show() ? { label: 'Install as a desktop app', icon: 'screen', title: 'Toonzi 2D in its own window, with an icon in your apps; works offline', run: () => SB.desktop.install() } : null, { label: 'Settings…', run: () => SB.settings.open() }], 0, null, { cls: 'small' }); // the logo menu: a bit smaller (record voice: the tool bar; screen settings: the panel, or right-click the stage)
+        { label: 'Export…', run: () => SB.exporter.open() }, { label: 'Settings…', run: () => SB.settings.open() },
+        ...(SB.desktop && SB.desktop.show() ? ['-', SB.desktop.phone() ? { label: 'Add to home screen', icon: 'phone', title: 'An app icon on your phone that opens Toonzi 2D full screen, also without the internet', run: () => SB.desktop.install() }
+          : { label: 'Desktop app', icon: 'install', title: 'Install Toonzi 2D on this computer: its own window and icon, works without the internet', run: () => SB.desktop.install() }] : [])], 0, null, { cls: 'small' }); // the logo menu: a bit smaller (record voice: the tool bar; screen settings: the panel, or right-click the stage)
     },
   };
 })(window.SB);

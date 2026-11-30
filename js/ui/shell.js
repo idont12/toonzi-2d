@@ -94,7 +94,7 @@
       Tool groups work like Illustrator: one button shows one tool of its group; right-click or press and hold it to pick another
       tool of the group, which then shows in the bar (S.railActive). */
   const RAIL_PRESETS = {
-    studio: { label: 'Toonzi 2D (default)', order: ['tool:select', 'tool:brush', 'tool:eraser', 'tool:fill', 'tool:fillbrush', 'tool:pixel', 'tool:gradient', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:pen', 'tool:points', 'tool:hand', 'tool:cut', 'tool:screen', 'tool:bone', 'sep', 'add:draw', 'add:pixlayer', 'add:text', 'add:shape', 'add:particles', 'add:import'], group: { 'tool:points': 'tool:pen', 'tool:fillbrush': 'tool:brush', 'tool:gradient': 'tool:fill', 'tool:width': 'tool:smooth', 'tool:pull': 'tool:smooth' } },
+    studio: { label: 'Toonzi 2D (default)', order: ['tool:select', 'tool:points', 'tool:brush', 'tool:fillbrush', 'tool:pixel', 'tool:pen', 'tool:eraser', 'tool:fill', 'tool:gradient', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:hand', 'tool:cut', 'tool:screen', 'tool:bone', 'sep', 'add:draw', 'add:pixlayer', 'add:text', 'add:shape', 'add:particles', 'add:import'], group: { 'tool:points': 'tool:select', 'tool:fillbrush': 'tool:brush', 'tool:pixel': 'tool:brush', 'tool:pen': 'tool:brush', 'tool:gradient': 'tool:fill', 'tool:width': 'tool:smooth', 'tool:pull': 'tool:smooth' } },
     flash: { label: 'Adobe Animate (Flash)', order: ['tool:select', 'tool:points', 'tool:pen', 'tool:brush', 'tool:fill', 'tool:fillbrush', 'tool:gradient', 'tool:eraser', 'tool:bone', 'tool:hand', 'sep', 'add:text', 'add:shape', 'add:import'], group: {} },
     photoshop: { label: 'Photoshop', order: ['tool:select', 'tool:brush', 'tool:eraser', 'tool:fill', 'tool:fillbrush', 'tool:gradient', 'tool:smooth', 'tool:pull', 'tool:pen', 'tool:points', 'tool:hand', 'sep', 'add:text', 'add:shape', 'add:import'], group: { 'tool:points': 'tool:pen', 'tool:smooth': 'tool:brush', 'tool:pull': 'tool:brush' } },
     opentoonz: { label: 'OpenToonz', order: ['tool:select', 'tool:brush', 'tool:fill', 'tool:fillbrush', 'tool:gradient', 'tool:eraser', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:pen', 'tool:points', 'tool:cut', 'tool:bone', 'tool:hand', 'sep', 'add:draw', 'add:pixlayer', 'add:text'], group: {} },
@@ -110,6 +110,13 @@
     if (L0 === 'studio' && ed && ed.group && !ed.split47) { // round 47: the bucket and the gradient are their own group, apart from the brushes
       if (ed.group['tool:fill'] === 'tool:brush') delete ed.group['tool:fill']; if (ed.group['tool:gradient'] === 'tool:brush') ed.group['tool:gradient'] = 'tool:fill'; ed.split47 = true;
     }
+    if (L0 === 'studio' && ed && ed.group && !ed.r93) { // round 93: the pixel brush and the pen are drawing tools (under the brush), the points tool goes with the arrow
+      const g = ed.group; ed.r93 = true; Object.assign(g, { 'tool:pixel': 'tool:brush', 'tool:pen': 'tool:brush', 'tool:points': 'tool:select' }); delete g['tool:brush']; delete g['tool:select'];
+      for (const k of Object.keys(g)) { let hd = g[k], n = 0; while (g[hd] && n++ < 9) hd = g[hd]; if (hd === k) delete g[k]; else g[k] = hd; } // nothing hangs under a tool that is itself in a group
+      const mv = (id, after) => { const o = ed.order; if (!o) return; const i = o.indexOf(id), j = o.indexOf(after); if (i < 0 || j < 0) return; o.splice(i, 1); o.splice(o.indexOf(after) + 1, 0, id); };
+      mv('tool:points', 'tool:select'); mv('tool:pen', ed.order && ed.order.includes('tool:pixel') ? 'tool:pixel' : 'tool:brush');
+      if (ed.hidden) for (const id of ['tool:pixel', 'tool:pen', 'tool:points']) { const i = ed.hidden.indexOf(id); if (i >= 0 && !ed.hidden.includes(g[id])) ed.hidden.splice(i, 1); }
+    }
     const P = RAIL_PRESETS[L0] || RAIL_PRESETS.studio, order = (ed ? ed.order : P.order).slice(), hidden = ed ? (ed.hidden || []).slice() : [], group = Object.assign({}, ed ? ed.group || (old ? DEFAULT_GROUPS : {}) : P.group);
     for (const id of railAllIds()) if (!order.includes(id)) {
       const after = NEW_TOOLS[id], at = after ? order.indexOf(after) : -1; // a tool added in an update sits next to its kin, in a bar you changed too
@@ -118,7 +125,7 @@
     }
     return { order, hidden, group };
   }
-  const DEFAULT_GROUPS = { 'tool:points': 'tool:pen' };
+  const DEFAULT_GROUPS = { 'tool:points': 'tool:select', 'tool:pixel': 'tool:brush', 'tool:pen': 'tool:brush' };
   const NEW_TOOLS = { 'tool:fillbrush': 'tool:fill', 'tool:gradient': 'tool:fillbrush', 'tool:pixel': 'tool:fillbrush', 'add:particles': 'add:shape', 'add:pixlayer': 'add:draw' }; // new tool → the tool it goes after
   const groups = () => railCfg().group;
   function railItems() {
