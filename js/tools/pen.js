@@ -31,7 +31,7 @@
     down(P, e) {
       if (S.pen) P = SB.tool.straight(lastAnchor(), P, e); // Shift: level or upright from the last point
       if (!S.pen) SB.frames.autoFrame(SB.tool.drawTarget(null, true));
-      const o = S.pen ? S.pen.o : SB.tool.drawTarget(null, true), sp = SB.tool.space(o), l = sp.Minv.transformPoint(U.pt(P.x, P.y)), x = U.r1(l.x), y = U.r1(l.y);
+      const o = S.pen ? S.pen.o : SB.tool.drawTarget(null, true), sp = SB.tool.space(o), l = sp.toLocal(P), x = U.r1(l.x), y = U.r1(l.y);
       if (!S.pen) {
         const s = { b: 1, subs: [{ p: [x, y], cl: 0 }], c: S.brush.color, s: U.r1(S.brush.size / sp.ws) }; if (S.penFill) s.fc = S.penFillC || S.brush.color;
         sp.fr.strokes.push(s); S.pen = { o, fr: sp.fr, s, out: [x, y], sp };
@@ -43,15 +43,15 @@
       SB.tool.drag = { kind: 'penHandle', A: [x, y] }; SB.invalidate('ctxbar'); SB.bump();
     },
     move(P, e) {
-      const d = SB.tool.drag; if (!d || !S.pen) return; P = SB.tool.straight(S.pen.sp.M.transformPoint(U.pt(d.A[0], d.A[1])), P, e); // Shift: a level or upright handle
-      const l = S.pen.sp.Minv.transformPoint(U.pt(P.x, P.y)), p = S.pen.s.subs[0].p, [ax, ay] = d.A;
+      const d = SB.tool.drag; if (!d || !S.pen) return; P = SB.tool.straight(S.pen.sp.toStage(d.A[0], d.A[1]), P, e); // Shift: a level or upright handle
+      const l = S.pen.sp.toLocal(P), p = S.pen.s.subs[0].p, [ax, ay] = d.A;
       S.pen.out = [U.r1(l.x), U.r1(l.y)];
       if (p.length > 2) { p[p.length - 4] = U.r1(2 * ax - l.x); p[p.length - 3] = U.r1(2 * ay - l.y); }
       G.touch(S.pen.s); SB.bump();
     },
     up() {}, dbl: finish, cancel: () => { S.pen = null; SB.revert(); },
     overlay(O) {
-      const p = S.pen; if (!p) return; const c = O.c, M = O.M(SB.xf.world(p.o)), sub = p.s.subs[0].p, q = (x, y) => M.transformPoint(U.pt(x, y));
+      const p = S.pen; if (!p) return; const c = O.c, M = O.M(SB.xf.world(p.o)), wm = p.sp && p.sp.warped ? SB.warp.toolMap(p.o) : null, sub = p.s.subs[0].p, q = (x, y) => { if (wm) [x, y] = wm.fwd(x, y); return M.transformPoint(U.pt(x, y)); };
       c.save(); c.strokeStyle = '#5B3DF5'; c.lineWidth = 1.2 * O.dpr;
       const last = q(sub[sub.length - 2], sub[sub.length - 1]), out = q(p.out[0], p.out[1]);
       c.beginPath(); c.moveTo(last.x, last.y); c.lineTo(out.x, out.y); c.stroke(); c.beginPath(); c.arc(out.x, out.y, 3.5 * O.dpr, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill(); c.stroke();
@@ -74,7 +74,7 @@
     if (hasF(under) && under !== o && !(o && SB.scene.inside(o, P))) { tree.select([under.id]); o = under; }
     if (!hasF(o)) o = SB.tool.drawTarget(P, false);
     if (!o) return SB.toast('Select a drawing to edit its points.');
-    const sp = SB.tool.space(o), fr = sp.fr, l = sp.Minv.transformPoint(U.pt(P.x, P.y)), tol = (e.pointerType === 'touch' ? 16 : 9) / (SB.view.k() * sp.ws);
+    const sp = SB.tool.space(o), fr = sp.fr, l = sp.toLocal(P), tol = (e.pointerType === 'touch' ? 16 : 9) / (SB.view.k() * sp.ws);
     // 1. an anchor of a path (any path of this drawing, like Figma's vector edit), or a handle of the one selected point
     clearTimeout(collapseT); collapseT = 0;
     let bestA = null, bestH = null;
@@ -176,8 +176,8 @@
   function partsMove(P, e = {}) {
     const d = SB.tool.drag; if (!d) return; if (d.move) return d.move(P, e); if (d.kind === 'xf') return SB.select.moveXform(d, P, e);
     if (d.kind === 'marquee') { d.P1 = P; return; }
-    if (d.kind !== 'handle' && d.sp && d.l0) P = SB.tool.straight(d.sp.M.transformPoint(U.pt(d.l0.x, d.l0.y)), P); // Shift: along the main direction only
-    const l = d.sp && d.sp.Minv.transformPoint(U.pt(P.x, P.y));
+    if (d.kind !== 'handle' && d.sp && d.l0) P = SB.tool.straight(d.sp.toStage(d.l0.x, d.l0.y), P); // Shift: along the main direction only
+    const l = d.sp && d.sp.toLocal(P);
     let dx = l.x - d.l0.x, dy = l.y - d.l0.y; d.snapTo = null;
     if (d.kind === 'anchors' || d.kind === 'anchor') { // Snap on: the dragged point lands on another path point (or line end) close by
       const sub = d.kind === 'anchor' ? d.sub : d.pt.s.subs[d.pt.si], i = d.kind === 'anchor' ? d.j / 6 : d.pt.i;
@@ -221,7 +221,7 @@
   }
   function partsMarquee(d) {
     if (!d.P1 || !d.sp) return SB.invalidate('ctxbar'); const r = { x0: Math.min(d.P0.x, d.P1.x), y0: Math.min(d.P0.y, d.P1.y), x1: Math.max(d.P0.x, d.P1.x), y1: Math.max(d.P0.y, d.P1.y) };
-    const M = d.sp.M, inBox = (x, y) => { const q = M.transformPoint(U.pt(x, y)); return q.x >= r.x0 && q.x <= r.x1 && q.y >= r.y0 && q.y <= r.y1; };
+    const inBox = (x, y) => { const q = d.sp.toStage(x, y); return q.x >= r.x0 && q.x <= r.x1 && q.y >= r.y0 && q.y <= r.y1; };
     // a box around points of the selected paths selects those points (Shift or Ctrl adds); otherwise it selects parts
     const pts = []; d.sp.fr.strokes.forEach(s => { if (!s.b || s.er) return; s.subs.forEach((sub, si) => { const n = nA(sub); for (let i = 0; i < n - (sub.cl ? 1 : 0); i++) if (inBox(sub.p[6 * i], sub.p[6 * i + 1])) pts.push({ s, si, i }); }); });
     if (pts.length) { S.selStrokes = new Set([...(d.add ? d.keep : []), ...pts.map(pt => pt.s)]); if (!d.add) S.selPts = []; pts.forEach(pt => { if (ptIndex(pt) < 0) S.selPts.push(pt); }); S.selPt = S.selPts[S.selPts.length - 1]; SB.invalidate('ctxbar'); return SB.bump(); }
@@ -232,7 +232,7 @@
   /** Double-click: on an anchor toggles sharp / smooth, on a curve adds an anchor. */
   function partsDbl(P) {
     if (collapseT || S.selPts.length > 1) { clearTimeout(collapseT); collapseT = 0; return; } // several points selected: a double-click keeps them as they are (no handles)
-    const o = tree.sel(); if (!o || !SB.types.get(o.type).frames) return; const sp = SB.tool.space(o), l = sp.Minv.transformPoint(U.pt(P.x, P.y)), tol = 12 / (SB.view.k() * sp.ws);
+    const o = tree.sel(); if (!o || !SB.types.get(o.type).frames) return; const sp = SB.tool.space(o), l = sp.toLocal(P), tol = 12 / (SB.view.k() * sp.ws);
     for (const s of sp.fr.strokes) {
       if (!s.b) continue;
       for (const sub of s.subs) {

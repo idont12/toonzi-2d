@@ -61,7 +61,7 @@
         const [dd] = segDist(P0, H.A, H.B); if (dd <= R * 0.7) return begin('line', { H });
       }
       // pick what is under the pointer on this layer (a drawn part, or the shape), then drag out a new gradient line
-      if (o.type === 'draw') { const sp = SB.tool.space(o), l = sp.Minv.transformPoint(pt(P0.x, P0.y)), s = SB.raster.strokeAt(sp.fr, l, 9 / (k * sp.ws)); if (s) { const i = sp.fr.strokes.indexOf(s); S.gradTarget = { oid: o.id, key: 's' + i }; t = active(o); } }
+      if (o.type === 'draw') { const sp = SB.tool.space(o), l = sp.toLocal(P0), s = SB.raster.strokeAt(sp.fr, l, 9 / (k * sp.ws)); if (s) { const i = sp.fr.strokes.indexOf(s); S.gradTarget = { oid: o.id, key: 's' + i }; t = active(o); } }
       if (!t) return; S.gradTarget = { oid: o.id, key: t.key };
       begin('new', { a: loc(P0) });
     },

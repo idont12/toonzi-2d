@@ -101,6 +101,23 @@
     return (x, y) => { const s = Lw.transformPoint(U.pt(x, y)), q = Gi.transformPoint(s), dv = f(q.x, q.y), m = Gw.transformPoint(U.pt(q.x + dv[0], q.y + dv[1])), b = Li.transformPoint(m); return [b.x, b.y]; };
   }
   SB.scene.warper = mapFor;
+  /** For the drawing tools: o's bend at the playhead in o's own space, both ways (null: no bend now).
+      fwd(x, y): where a point of the unbent layer shows; inv(x, y): the unbent point that shows at (x, y), so what you
+      draw on a bent layer lands where you draw it (found by Newton's method; where the bend folds, the nearest fit). */
+  function toolMap(o, M) {
+    const f = mapFor(o, S.time, M || X.world(o), new DOMMatrix()); if (!f) return null;
+    const inv = (x, y) => {
+      let qx = x, qy = y; const h = 0.5;
+      for (let i = 0; i < 24; i++) {
+        const [mx, my] = f(qx, qy), rx = mx - x, ry = my - y; if (rx * rx + ry * ry < 1e-4) break;
+        const [ax, ay] = f(qx + h, qy), [bx, by] = f(qx, qy + h), a = (ax - mx) / h, b = (bx - mx) / h, c = (ay - my) / h, d = (by - my) / h, det = a * d - b * c;
+        let dx, dy; if (Math.abs(det) > 1e-6) { dx = (d * rx - b * ry) / det; dy = (a * ry - c * rx) / det; } else { dx = rx; dy = ry; } // where it folds: a plain step
+        const L = Math.hypot(dx, dy), cap = 200; if (L > cap) { dx *= cap / L; dy *= cap / L; } qx -= dx; qy -= dy;
+      }
+      return [qx, qy];
+    };
+    return { fwd: f, inv };
+  }
 
   // ---------- on the stage: the grid, its points (drag them), and Soft
   const sel = () => { const o = tree.sel(); return o && o.type === 'warp' && tree.inRange(o) && !tree.hidden(o) && !S.playing ? o : null; };
@@ -266,5 +283,5 @@
       : h('label.lbl', { title: `Move the ${n} points by this much` }, `Move ${lbl} by `, W.num(0, { step: 1, label: lbl, change: v => { if (v) nudge(g, k ? 0 : v, k ? v : 0); } }));
     return [h('span.lbl', { title: one >= 0 ? `${ptName(g, one)}: how far it is from the straight grid` : '' }, h('b', null, one >= 0 ? ptName(g, one) : `${n} points`)), fx(0, 'x'), fx(1, 'y'), all, W.btn('None', () => setPicked(g, new Set()), { cls: 'sm ghost', title: 'Let the picked points go' })];
   }
-  SB.warp = { attach, detach, grids, attached, moves, mapFor, offsets, pickLayers, canBend, pointList, withPt, ptName, N };
+  SB.warp = { attach, detach, grids, attached, moves, mapFor, toolMap, offsets, pickLayers, canBend, pointList, withPt, ptName, N };
 })(window.SB);

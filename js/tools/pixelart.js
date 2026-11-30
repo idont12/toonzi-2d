@@ -67,7 +67,7 @@
     tree.rootList().unshift(o); tree.reindex(); tree.select([o.id]); return o;
   };
   /** Square under stage point P in o's grid. */
-  const cellAt = (o, P) => { const l = X.world(o).inverse().transformPoint(U.pt(P.x, P.y)), cs = o.cs || 1; return [Math.floor(l.x / cs), Math.floor(l.y / cs)]; };
+  const cellAt = (o, P) => { const l = o.warp ? SB.tool.space(o).toLocal(P) : X.world(o).inverse().transformPoint(U.pt(P.x, P.y)), cs = o.cs || 1; return [Math.floor(l.x / cs), Math.floor(l.y / cs)]; };
   const brush = () => U.clamp(Math.round(S.pxSize || 1), 1, 32);
   function stamp(fr, i, j, erase, col) {
     const n = brush(), a = Math.floor((n - 1) / 2), px = fr.px || (fr.px = {});

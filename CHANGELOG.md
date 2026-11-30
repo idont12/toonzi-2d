@@ -1110,6 +1110,10 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 94 changes
+
+- **Draw on a layer bent by a warp grid or sphere.** Drawing on a bent layer used to put your line where it would be unbent, so it showed up somewhere else. Now the brush, eraser, Fill brush, pen, Points, Smooth, Width, Pull, trim and the pixel brush all work on the layer as you see it: your line lands exactly where you draw it, and Toonzi works out the unbent shape behind it (it inverts the bend). When the bend changes (a controller, keys, Reset, Front), what you drew bends with the rest. Shift for a straight line stays straight where you see it. Points and pen paths show where the bent line is, and the layer's selection box covers the bent shape (clicking on it picks it there too).
+
 ## Round 93 changes
 
 - **Desktop app item: shorter and at the bottom.** The logo menu's item is now just *Desktop app*, at the bottom of the menu. On a phone or tablet it is *Add to home screen* instead (Chrome's own box on Android; on an iPhone or iPad a note shows Share › Add to Home Screen).

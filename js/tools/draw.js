@@ -18,7 +18,7 @@
     if (S.brushMode === 'fill') S.brushMode = 'free'; // the brush's old Fill mode is the Fill brush tool now
     const sel = tree.sel(), o = sel && SB.types.get(sel.type).frames && !tree.locked(sel) && !tree.hidden(sel) ? sel : SB.tool.drawTarget(null, true);
     if (!erase) SB.frames.autoFrame(o); // Auto key on a frame library: a new frame where there is no keyframe
-    const sp = SB.tool.space(o), l = sp.Minv.transformPoint(U.pt(P.x, P.y));
+    const sp = SB.tool.space(o), l = sp.toLocal(P);
     const st = { s: U.r1((erase ? S.eraser : S.brush.size) / sp.ws), pts: [U.r1(l.x), U.r1(l.y)] };
     if (erase) st.er = 1; else if (fill) { st.c = S.brush.color; st.f = 1; st.loops = [st.pts]; } // fill-only brush: the area you draw around fills, no line
     else { st.c = S.brush.color; SB.brush.apply(SB.brush.current(), st); }
@@ -34,14 +34,14 @@
   /** The stabilizer's rope while drawing: from the line's tip to the pointer. */
   function rope(O) {
     const d = SB.tool.drag; if (!d || d.kind !== 'stroke' || !steady(d.st).stab || !S.hover) return;
-    const c = O.c, tip = O.M(d.sp.M).transformPoint(U.pt(d.sm.x, d.sm.y)), [hx, hy] = O.P(S.hover.x, S.hover.y); c.save(); c.strokeStyle = 'rgba(91,61,245,.8)'; c.lineWidth = 1.5 * O.dpr; c.setLineDash([4 * O.dpr, 3 * O.dpr]); c.beginPath(); c.moveTo(tip.x, tip.y); c.lineTo(hx, hy); c.stroke(); c.restore();
+    const c = O.c, t0 = d.sp.toStage(d.sm.x, d.sm.y), [tx, ty] = O.P(t0.x, t0.y), tip = { x: tx, y: ty }, [hx, hy] = O.P(S.hover.x, S.hover.y); c.save(); c.strokeStyle = 'rgba(91,61,245,.8)'; c.lineWidth = 1.5 * O.dpr; c.setLineDash([4 * O.dpr, 3 * O.dpr]); c.beginPath(); c.moveTo(tip.x, tip.y); c.lineTo(hx, hy); c.stroke(); c.restore();
   }
   function strokeMove(e) {
     const d = SB.tool.drag; if (d && d.kind === 'mirror') return SB.mirror.move(SB.view.toProj(e), e); if (!d || d.kind !== 'stroke') return;
     if (e.shiftKey) return straightLine(d, e);
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e], o = steady(d.st), k = 1 - o.smooth * 0.88, rope = o.stab ? o.rope / (SB.view.k() * d.sp.ws) : 0;
     for (const ev of (evs.length ? evs : [e])) {
-      const q = SB.view.toProj(ev), l = d.sp.Minv.transformPoint(U.pt(q.x, q.y)); d.raw = l;
+      const q = SB.view.toProj(ev), l = d.sp.toLocal(q); d.raw = l;
       if (rope) { const dx = l.x - d.sm.x, dy = l.y - d.sm.y, dist = Math.hypot(dx, dy); if (dist <= rope) continue; d.sm.x += dx / dist * (dist - rope); d.sm.y += dy / dist * (dist - rope); }
       else { d.sm.x += (l.x - d.sm.x) * k; d.sm.y += (l.y - d.sm.y) * k; }
       if (d.prs) d.pq += ((ev.pressure || d.pq) - d.pq) * 0.5; // pressure, a little steadied
@@ -55,9 +55,10 @@
   /** Shift while drawing: the stroke becomes a straight line from where it started, level or upright.
       Let go of Shift to carry on freehand from the line's end. */
   function straightLine(d, e) {
-    const q = SB.tool.straight(d.p0, SB.view.toProj(e), e), a = d.sp.Minv.transformPoint(U.pt(d.p0.x, d.p0.y)), b = d.sp.Minv.transformPoint(U.pt(q.x, q.y));
-    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) * d.sp.ws / 4)), pts = []; // a point every few pixels, so textured brushes look the same as freehand
-    for (let i = 0; i <= n; i++) pts.push(U.r1(a.x + (b.x - a.x) * i / n), U.r1(a.y + (b.y - a.y) * i / n));
+    const q = SB.tool.straight(d.p0, SB.view.toProj(e), e), a = d.sp.toLocal(d.p0), b = d.sp.toLocal(q);
+    const n = Math.max(1, Math.ceil(Math.hypot(q.x - d.p0.x, q.y - d.p0.y) / 4)), pts = []; // a point every few pixels, so textured brushes look the same as freehand
+    for (let i = 0; i <= n; i++) { if (d.sp.warped) { const l = d.sp.toLocal({ x: d.p0.x + (q.x - d.p0.x) * i / n, y: d.p0.y + (q.y - d.p0.y) * i / n }); pts.push(U.r1(l.x), U.r1(l.y)); } // on a bent layer: straight where you see it
+      else pts.push(U.r1(a.x + (b.x - a.x) * i / n), U.r1(a.y + (b.y - a.y) * i / n)); }
     d.st.pts = pts; delete d.st.wp; if (d.prs) d.prs = pts.filter((v, i) => i % 2 === 0).map(() => d.pq); if (d.st.f) d.st.loops = [pts]; d.sm = { x: b.x, y: b.y }; d.last = { x: b.x, y: b.y }; d.raw = null; syncTwin(d); SB.bump();
   }
   function strokeUp() {
@@ -141,7 +142,7 @@
       const shape = sel && sel.type === 'shape' && SB.scene.inside(sel, P) ? sel : hit && hit.type === 'shape' ? hit : null;
       if (shape) { SB.tracks.set(shape, 'fill', S.brush.color); shape.fillOn = true; SB.commit(); return; }
       const o = SB.tool.drawTarget(P, false); if (!o) return SB.toast('Select a drawing, then click inside a closed area.');
-      const sp = SB.tool.space(o), fr = sp.fr, l = sp.Minv.transformPoint(U.pt(P.x, P.y));
+      const sp = SB.tool.space(o), fr = sp.fr, l = sp.toLocal(P);
       const part = SB.raster.strokeAt(fr, l, 0);
       if (part && part.f) { part.c = S.brush.color; SB.commit(); return SB.toast('Fill recolored.'); }
       if (part && part.b && part.subs.some(s => s.cl)) { part.fc = S.brush.color; SB.commit(); return SB.toast('Path filled.'); }
@@ -188,7 +189,7 @@
   SB.tools.add({
     id: 'smooth', label: 'Smooth', icon: 'smooth', key: 'O', tip: 'Brush over lines to round them', cursor: 'none',
     down(P) { if (SB.mirror.down(P)) return; const o = SB.tool.drawTarget(P, false); if (!o) return SB.toast('Select a drawing first.'); SB.frames.autoFrame(o, true); const sp = SB.tool.space(o); SB.tool.drag = { kind: 'smooth', sp, touched: new Map(), mx: SB.mirror.active() ? SB.mirror.local(sp) : null }; this.move(P); },
-    move(P, e) { const d = SB.tool.drag; if (d && d.kind === 'mirror') return SB.mirror.move(P, e); if (!d || d.kind !== 'smooth') return; const l = d.sp.Minv.transformPoint(U.pt(P.x, P.y)); for (const q of d.mx ? [l, SB.mirror.pt(d.mx, l)] : [l]) smoothAt(d.sp.fr, q, S.smoothR / d.sp.ws, S.smoothK * 0.7, d.touched); SB.bump(); },
+    move(P, e) { const d = SB.tool.drag; if (d && d.kind === 'mirror') return SB.mirror.move(P, e); if (!d || d.kind !== 'smooth') return; const l = d.sp.toLocal(P); for (const q of d.mx ? [l, SB.mirror.pt(d.mx, l)] : [l]) smoothAt(d.sp.fr, q, S.smoothR / d.sp.ws, S.smoothK * 0.7, d.touched); SB.bump(); },
     up() { const d = SB.tool.drag; if (d && d.kind === 'mirror') return SB.mirror.up(); if (!d || d.kind !== 'smooth') return; thin(d.touched, d.sp.ws, S.smoothK); SB.raster.refreshFills(d.sp.fr, new Set([...d.touched.keys()].filter(s => !s.f)), false); SB.commit(); },
     cancel: () => SB.revert(),
     overlay(O) { SB.mirror.overlay(O); if (!S.hover) return; const c = O.c, [x, y] = O.P(S.hover.x, S.hover.y); c.save(); c.strokeStyle = 'rgba(91,61,245,.9)'; c.lineWidth = 1.5 * O.dpr; c.fillStyle = 'rgba(91,61,245,.08)'; c.beginPath(); c.arc(x, y, S.smoothR * O.sc, 0, Math.PI * 2); c.fill(); c.stroke(); c.restore(); },

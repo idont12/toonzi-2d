@@ -315,16 +315,23 @@
       return U.boxOk(b) ? b : null;
     },
     /** Selection box on stage: 4 corners, top-center, up direction and the pivot. */
+    /** A layer's box in its own space as it shows now: bent by a warp grid or sphere, the box of the bent shape. */
+    shownBounds(o, lt) {
+      const b = scene.bounds(o, lt); if (!b || !o.warp || !SB.warp || !SB.warp.toolMap) return b;
+      const wm = SB.warp.toolMap(o); if (!wm) return b; const out = U.emptyBox(), n = 12;
+      for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { if (i && j && i < n && j < n && (i + j) % 3) continue; const [x, y] = wm.fwd(b.x0 + (b.x1 - b.x0) * i / n, b.y0 + (b.y1 - b.y0) * j / n); U.growBox(out, x, y); }
+      return U.boxOk(out) ? out : b;
+    },
     box(o) {
       const def = SB.types.get(o && o.type); if (!def || !def.visual) return null;
-      const lt = tree.localTime(o), b = scene.bounds(o, lt); if (!b) return null;
+      const lt = tree.localTime(o), b = scene.shownBounds(o, lt); if (!b) return null;
       const M = X.world(o), tr = TR.transform(o, lt);
       const pts = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]].map(([x, y]) => M.transformPoint(U.pt(x, y)));
       const top = M.transformPoint(U.pt((b.x0 + b.x1) / 2, b.y0)), a = Math.atan2(M.b, M.a);
       return { b, M, pts, top, dir: { x: Math.sin(a), y: -Math.cos(a) }, anchor: M.transformPoint(U.pt(tr.ax, tr.ay)), aabb: pts.reduce((q, p) => U.growBox(q, p.x, p.y), U.emptyBox()) };
     },
     inside(o, P, padPx = 8) {
-      const b = scene.bounds(o); if (!b) return false;
+      const b = scene.shownBounds(o); if (!b) return false;
       const M = X.world(o), l = M.inverse().transformPoint(U.pt(P.x, P.y)), pad = padPx / (SB.view ? SB.view.k() : 1) / U.matScale(M);
       return l.x >= b.x0 - pad && l.x <= b.x1 + pad && l.y >= b.y0 - pad && l.y <= b.y1 + pad;
     },

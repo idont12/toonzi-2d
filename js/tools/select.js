@@ -194,7 +194,7 @@
       if (leaf.type === 'text') return SB.textEdit.start(leaf);
       if (leaf.type === 'shape') { tree.select([leaf.id]); return SB.toast('Use “Convert to editable path” in the panel to edit its points.'); }
       if (SB.types.get(leaf.type).frames) {
-        const sp = SB.tool.space(leaf), l = sp.Minv.transformPoint(U.pt(P.x, P.y)), s = SB.raster.strokeAt(sp.fr, l, 9 / (SB.view.k() * sp.ws));
+        const sp = SB.tool.space(leaf), l = sp.toLocal(P), s = SB.raster.strokeAt(sp.fr, l, 9 / (SB.view.k() * sp.ws));
         if (s) { tree.select([leaf.id]); SB.tool.set('points'); S.selStrokes = new Set([s]); SB.invalidate('ctxbar'); SB.toast('Editing points. Press Esc to go back.'); }
       }
     },

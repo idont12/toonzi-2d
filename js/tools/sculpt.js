@@ -30,7 +30,7 @@
     SB.tool.drag = { kind: 'width', o, sp, items, touched: new Set(), mx: SB.mirror.active() ? SB.mirror.local(sp) : null }; widthMove(P, e);
   }
   function widthMove(P, e) {
-    const d = SB.tool.drag; if (d && d.kind === 'mirror') return SB.mirror.move(P, e); if (!d || d.kind !== 'width') return; const l0 = d.sp.Minv.transformPoint(U.pt(P.x, P.y)), R = S.widthR / d.sp.ws; // size in drawing pixels: it grows when you zoom in, like the brush
+    const d = SB.tool.drag; if (d && d.kind === 'mirror') return SB.mirror.move(P, e); if (!d || d.kind !== 'width') return; const l0 = d.sp.toLocal(P), R = S.widthR / d.sp.ws; // size in drawing pixels: it grows when you zoom in, like the brush
     const thin = (S.widthMode === 'down') !== !!(e && e.altKey), k = 0.12 * (S.widthK ?? 0.5);
     for (const l of d.mx ? [l0, SB.mirror.pt(d.mx, l0)] : [l0]) for (const it of d.items) {
       const a = it.at, n = a.length / 2; let wp = it.owner.wp;
@@ -114,7 +114,7 @@
     if (added) sub.p = out.map(U.r2), sub.m = m || sub.m;
   }
   function pullDown(P) {
-    if (SB.mirror.down(P)) return; const o = target(P); if (!o) return; SB.frames.autoFrame(o, true); const sp = SB.tool.space(o), l0 = sp.Minv.transformPoint(U.pt(P.x, P.y)), R = S.pullR / sp.ws, moves = [], touched = new Set();
+    if (SB.mirror.down(P)) return; const o = target(P); if (!o) return; SB.frames.autoFrame(o, true); const sp = SB.tool.space(o), l0 = sp.toLocal(P), R = S.pullR / sp.ws, moves = [], touched = new Set();
     const mx = SB.mirror.active() ? SB.mirror.local(sp) : null, lm = mx ? SB.mirror.pt(mx, l0) : null, FF = falloff().f;
     const wt0 = (q, dd) => dd >= R ? 0 : FF(dd / R), wt = dd => wt0(null, dd), wm = (x, y) => lm ? wt0(null, Math.hypot(x - lm.x, y - lm.y)) : 0; // full at the pointer, nothing at the edge; and the same around the mirrored pointer
     const segD = (px, py, ax, ay, bx, by) => { const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? U.clamp(((px - ax) * dx + (py - ay) * dy) / L, 0, 1) : 0; return Math.hypot(px - ax - dx * t, py - ay - dy * t); };
@@ -136,7 +136,7 @@
     if (!moves.length) SB.toast('Start pulling on or near a line.');
   }
   function pullMove(P, e) {
-    const d = SB.tool.drag; if (d && d.kind === 'mirror') return SB.mirror.move(P, e); if (!d || d.kind !== 'pull' || !d.moves.length) return; const l = d.sp.Minv.transformPoint(U.pt(P.x, P.y)), dx = l.x - d.l0.x, dy = l.y - d.l0.y;
+    const d = SB.tool.drag; if (d && d.kind === 'mirror') return SB.mirror.move(P, e); if (!d || d.kind !== 'pull' || !d.moves.length) return; const l = d.sp.toLocal(P), dx = l.x - d.l0.x, dy = l.y - d.l0.y;
     const [mdx, mdy] = d.mx ? SB.mirror.vec(d.mx, dx, dy) : [0, 0]; // the mirrored side moves the mirrored way
     for (const m of d.moves) {
       let x = m.x + dx * m.w + mdx * (m.w2 || 0), y = m.y + dy * m.w + mdy * (m.w2 || 0);

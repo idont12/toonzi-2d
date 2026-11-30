@@ -142,11 +142,11 @@
   // ---------- the gesture (the Brush and Eraser call these when Ctrl is held)
   const trail = [];
   function down(P, o) {
-    const sp = SB.tool.space(o), l = sp.Minv.transformPoint(U.pt(P.x, P.y)); trail.length = 0; trail.push(P.x, P.y);
+    const sp = SB.tool.space(o), l = sp.toLocal(P); trail.length = 0; trail.push(P.x, P.y);
     SB.tool.drag = { kind: 'trim', o, sp, last: l, n: 0, moved: false, changed: new Set() };
   }
   function move(P) {
-    const d = SB.tool.drag; if (!d || d.kind !== 'trim') return; const l = d.sp.Minv.transformPoint(U.pt(P.x, P.y));
+    const d = SB.tool.drag; if (!d || d.kind !== 'trim') return; const l = d.sp.toLocal(P);
     if (Math.hypot(l.x - d.last.x, l.y - d.last.y) * d.sp.ws < 2) return;
     d.n += cut(d.sp.fr, d.last, l, 0, d.changed); d.last = l; d.moved = true; trail.push(P.x, P.y); SB.dirty();
   }

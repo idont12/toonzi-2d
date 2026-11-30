@@ -25,7 +25,7 @@
     if (!e || !e.shiftKey || S.playing) return back();
     let hit = false;
     if (S.tool === 'select') hit = !!SB.scene.hit(P) || !!(SB.motionPath && SB.motionPath.hit(P));
-    else if (S.tool === 'points') { const o = SB.tree.sel(); if (o && SB.types.get(o.type).frames) { const sp = SB.tool.space(o), l = sp.Minv.transformPoint(U.pt(P.x, P.y)); hit = !!SB.raster.strokeAt(sp.fr, l, 9 / (SB.view.k() * sp.ws)); } if (!hit) hit = !!SB.scene.hit(P); }
+    else if (S.tool === 'points') { const o = SB.tree.sel(); if (o && SB.types.get(o.type).frames) { const sp = SB.tool.space(o), l = sp.toLocal(P); hit = !!SB.raster.strokeAt(sp.fr, l, 9 / (SB.view.k() * sp.ws)); } if (!hit) hit = !!SB.scene.hit(P); }
     if (hit) w.style.cursor = ADD_CURSOR; else back();
   }
 
@@ -72,7 +72,15 @@
       return o;
     },
     /** Info about drawing into o at the current frame: local coords, scale. */
-    space(o) { const M = X.world(o); return { o, M, Minv: M.inverse(), ws: U.matScale(M), fi: SB.frames.currentIndex(o), fr: SB.frames.current(o) }; },
+    /** A layer's space for the tools: M (layer → stage), Minv, ws (its scale), its frame now; and, with a warp grid or
+        sphere bending it, toLocal(P) (a stage point → the unbent layer's point that shows there) and toStage(x, y) (the
+        way back), so what you draw on a bent layer lands where you draw it (and moves with the bend later). */
+    space(o) {
+      const M = X.world(o), Minv = M.inverse(), wm = o && o.warp && SB.warp && SB.warp.toolMap ? SB.warp.toolMap(o, M) : null;
+      const toLocal = P => { const l = Minv.transformPoint(U.pt(P.x, P.y)); if (!wm) return l; const [x, y] = wm.inv(l.x, l.y); return U.pt(x, y); };
+      const toStage = (x, y) => { if (wm) [x, y] = wm.fwd(x, y); return M.transformPoint(U.pt(x, y)); };
+      return { o, M, Minv, ws: U.matScale(M), fi: SB.frames.currentIndex(o), fr: SB.frames.current(o), toLocal, toStage, warped: !!wm };
+    },
     /** Fresh drawing layers get their pivot centered on what was drawn. */
     centerFresh(o) { if (!o._fresh) return; delete o._fresh; const b = SB.scene.bounds(o); if (b) X.setOrigin(o, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2); },
 

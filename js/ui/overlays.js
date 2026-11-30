@@ -46,7 +46,7 @@
     /** Points tool: selected parts, path anchors and handles, freehand points. */
     parts(O) {
       const o = tree.sel(); if (!o || !SB.types.get(o.type).frames || tree.hidden(o) || S.playing) return;
-      const fr = SB.frames.current(o), M = O.M(X.world(o)), q = (x, y) => M.transformPoint(U.pt(x, y)), c = O.c, d = O.dpr;
+      const fr = SB.frames.current(o), M = O.M(X.world(o)), wm = o.warp && SB.warp && SB.warp.toolMap ? SB.warp.toolMap(o) : null, q = (x, y) => { if (wm) [x, y] = wm.fwd(x, y); return M.transformPoint(U.pt(x, y)); }, c = O.c, d = O.dpr; // bent by a warp grid: the points show where the bent line is
       c.save();
       for (const s of fr.strokes) {
         if (s.er) continue; const sel = S.selStrokes.has(s);
