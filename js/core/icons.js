@@ -18,6 +18,7 @@
     pen: '<path d="M12 19l7-7 3 3-7 7z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18z"/><circle cx="11" cy="11" r="2"/>',
     width: '<path d="M3 15c3-1 5-4 9-4s6 3 9 4"/><path d="M5 18c3 0 4-2 7-2s4 2 7 2" stroke-width="3"/><path d="M12 3v5M10 6l2 2 2-2"/>',
     pull: '<path d="M3 18c4 0 5-3 7-7"/><path d="M10 11c2 4 5 7 11 7"/><path d="M10 11V4M7.5 6.5 10 4l2.5 2.5"/>',
+    sort: '<path d="M4 6h10M4 12h7M4 18h4"/><path d="M18 5v14M15 16l3 3 3-3"/>',
     keyBlank: '<path d="M12 3.5 20.5 12 12 20.5 3.5 12z"/><path d="M12 9v6M9 12h6" stroke-width="1.6"/>',
     lasso: '<path d="M7 17c-3-1.5-4-4-3-6.5C5.5 6.5 11 4.5 16 5.5s5.5 5 3.5 7.5-7 3.5-10.5 3"/><path d="M8 16.5c-1.5 1-1.5 3 .5 3.5"/><circle cx="8.5" cy="20" r="1" fill="currentColor"/>',
     goal: '<path d="M3 18c4-1 6-9 10-9s5 5 8 4" stroke-dasharray="3 2.5"/><path d="M3 14c4-1 6-6 10-6"/><circle cx="13" cy="8" r="1.6" fill="currentColor"/>',

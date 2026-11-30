@@ -1110,6 +1110,51 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 99 changes
+
+- **Draw on and Draw off keep their own direction.** With both on one layer, the Direction of one changed the other too (Draw off's setting won even during Draw on). Now the transition that is drawing the lines at that moment sets their direction.
+- **N (Next drawing) in every mode.** On *Hold* it moves the playhead on and starts a new drawing with its own keyframe, as before. In *Loop*, *Play once* and *Ping-pong* it adds a new frame at the end of the frames and shows it (blank, or a copy of the last one when the copy button is on).
+
+## Round 98 changes
+
+- **No onion skin for a hidden layer.** A layer that isn't shown at the playhead (its Shown keys, or its eye) shows no onion skin either.
+- **A simpler frames bar.** The frame switch controller button, *Next drawing*, *on 1s…4s*, the copy toggle and *Tidy* show only when the playback is *Hold* (a frame library), where they are used. The onion skin button left the frames bar (it is in the timeline bar). The long hint is gone too; Loop, Play once and Ping-pong still show how long they last.
+- **Copy as a picture.** Right-click › *Copy* now has *Copy as PNG picture* (twice the size, see-through) and *Copy as SVG*: the selected layers as they look at the playhead, cropped to them, ready to paste in Figma, Illustrator, Photoshop or a document. If the browser won't allow the clipboard, the file is saved instead.
+- **Shorter right-click menus.** *Copy this drawing to frames…* and the *Documentation* item at the end of every right-click menu are gone (the logo menu still has Documentation).
+- **Draw on / Draw off direction.** Both effects have a *Direction*: from the start of the lines to their end, or from their end back to the start (the lines draw on in that order too).
+
+## Round 97 changes
+
+- **One eye for showing and hiding.** The second eye (right of the layer's name) is gone; the eye in the layer list now works with Shown. On a layer with Shown keys (or with Auto key on, past its start) a click keys Shown at the playhead, so the layer disappears or appears from there on, and the eye shuts wherever the keys hide it. Without keys it hides the layer everywhere, as before. The particles tutorial's "hide the leaf" step accepts either.
+
+## Round 96 changes
+
+- **Brushes are made of settings, not looks.** The editor's *Look* tiles are gone; each kind has settings instead:
+  - **Solid:** *Softness* (0 = a sharp edge, up to an airbrush) and *Ends* (round, square or flat).
+  - **Texture:** grain inside the line, or a picture along it. Copies can sit *on the line*, *left and right in turn* (leaves on a vine), on *both sides* or *one side*, at an *angle*, on a *stem*, with *size change*, *turn* and *color change* (each copy a little lighter or darker). Stretched and repeating pictures as before. New: **Start, repeat, end** (like Illustrator's pattern brush): a start picture, one that repeats a whole number of times, and an end (the new *Arrow* brush).
+  - **Bristles:** how many, how dry, and the wash under them.
+  - **Broken line:** dashes (length, space) or sketchy (roughness, how many lines).
+  - A picture's color: the line color, the line color with the picture's shading kept (new; for pictures drawn in grays, like the new shaded rope), or its own colors.
+- The **Leaves**, **Rope**, **Marker**, **Airbrush** and **Sketchy** brushes are now made from these settings (so you can change every part of them), and there is a new **Arrow** brush. Older brush lists get them once (their sizes stay); older lines keep their look.
+- Pictures along a line no longer show light seams between their pieces (the pieces overlap by a hair).
+- **Shown eye on each layer:** right of the layer's name, an eye shows its Shown at the playhead (shut where its keys hide it). Click it to hide or show the layer from there on (a keyframe). It appears when you point at the row and stays once Shown is keyed or off.
+
+## Round 95 changes
+
+- **Frame by frame fixed and easier.**
+  - **The bug:** with Auto key on, drawing on a frame library made a new frame and a keyframe, but sometimes (frame 4 or 5, for example) the line still went into the frame before. A keyframe's time is stored to the millisecond, and rounding could put it just after the playhead (frame 4 at 24 fps: 0.16667 s became 0.167 s), so the new frame didn't show there yet. A keyframe now counts from its time even when it was rounded up a hair.
+  - **Next drawing (N)** in the frames bar: moves the playhead on (on 1s, 2s, 3s or 4s) and starts a new drawing there, blank or as a copy of the one before, with onion skin on. That covers straight-ahead animation; for key poses first, draw between two drawings and the in-between gets its own frame between them.
+  - **Tidy:** puts a frame library in the order the frames play and removes frames nothing shows (keyframes in every action, controller points and mouth shapes keep their drawings).
+  - The previous and next frame buttons grey out when there is no frame that way (no more wrapping round).
+- **Frame view includes whole frames.** The separate *Whole frames* button is gone: with the frame view on, the playhead, keyframes and clips always stop on whole frames.
+- **Shown keys (appear and disappear).** Every layer has a keyable *Shown* (Properties › Appearance, or right-click › *Disappear from here* / *Appear from here*). Each action keeps its own keys, so frame by frame with actions can be one drawing layer per pose, shown when it's its turn (or one frame library with its Frame keys per action). Exports to Unity and Godot get it as on and off; hidden layers aren't clicked on the stage.
+- **Brushes.**
+  - The Brush pen has no wobble any more.
+  - Three new *Painted* brushes are drawn along the line instead of from pictures: a **Dry brush** (bristles over a thin wash that break up as the brush runs dry, more at the end and the edges, like Krita's bristle brushes), a **Rope** (twisted strands with grooves and shine) and **Leaves** (a stem with leaves on both sides in turn, each with a vein, and one at the tip). Brush lists from before get the new looks once (their size stays).
+  - Picture brushes stretched or repeated along a line no longer break into wedges on the outside of bends: each piece now fits exactly between two cuts across the line.
+  - The brush menu marks animated brushes.
+  - Editing a brush restyles the lines you drew with it, on every screen. Lines now remember their brush; older lines are matched by their look. A line whose dash length or space you changed yourself keeps its own look.
+
 ## Round 94 changes
 
 - **Draw on a layer bent by a warp grid or sphere.** Drawing on a bent layer used to put your line where it would be unbent, so it showed up somewhere else. Now the brush, eraser, Fill brush, pen, Points, Smooth, Width, Pull, trim and the pixel brush all work on the layer as you see it: your line lands exactly where you draw it, and Toonzi works out the unbent shape behind it (it inverts the bend). When the bend changes (a controller, keys, Reset, Front), what you drew bends with the rest. Shift for a straight line stays straight where you see it. Points and pen paths show where the bent line is, and the layer's selection box covers the bent shape (clicking on it picks it there too).

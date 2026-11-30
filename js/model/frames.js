@@ -56,8 +56,8 @@
         SB.commit(); F.go(o, i + 1);
       }
       else if (kind === 'del') { if (o.frames.length <= 1) o.frames[0] = { strokes: [] }; else { o.frames.splice(i, 1); if (lib) renumber(o, i, -1); } SB.commit(); F.go(o, Math.max(0, i - 1)); }
-      else if (kind === 'prev') F.go(o, (i - 1 + o.frames.length) % o.frames.length);
-      else if (kind === 'next') F.go(o, (i + 1) % o.frames.length);
+      else if (kind === 'prev') { if (i > 0) F.go(o, i - 1); } // no wrapping round: the buttons grey out at the ends
+      else if (kind === 'next') { if (i < o.frames.length - 1) F.go(o, i + 1); }
       SB.dirty();
     },
   };
@@ -77,7 +77,7 @@
     for (let i = 0; i / fps < o.dur - 1e-6; i++) { const t = i / fps, fi = F.index(o, t); if (fi !== last) { keys.push({ t: Math.floor(t * 1000 + 1e-6) / 1000, v: fi, e: 'hold' }); last = fi; } }
     S.frameOverride = keep; o.play = 'library'; delete o.phase; o.tracks.frame = keys.length ? keys : [{ t: 0, v: 0, e: 'hold' }]; F.morphToKeys(o); SB.bump();
   };
-  F.blankKey = (o = tree.sel()) => {
+  F.blankKey = (o = tree.sel(), quiet) => {
     const why = F.blankWhy(o); if (why) { SB.toast(why + ': a blank keyframe starts an empty frame on a drawing.'); return false; }
     if (!tree.inRange(o)) tree.goLocal(o, 0.0001);
     if (o.play !== 'library') { if (o.frames.length > 1) { F.toKeys(o); SB.toast('Its frames now hold until a keyframe picks another (they play the same).'); } else o.play = 'library'; }
@@ -85,7 +85,7 @@
     const tr = o.tracks.frame || []; if (!tr.some(k => k.t <= tol) && lt > tol) TR.put(o, 'frame', 0, cur, 'hold');
     const i = cur + 1; renumber(o, i, 1); o.frames.splice(i, 0, { strokes: [] }); // right after the frame showing here
     TR.put(o, 'frame', lt, i, 'hold'); S.frameOverride = null; F.shapeSync([o]); SB.commit();
-    SB.invalidate('frames', 'timeline', 'inspector'); SB.dirty(); SB.toast(`Blank keyframe at ${U.r2(S.time)}s: frame ${i + 1} is empty, draw on it.`); return true;
+    SB.invalidate('frames', 'timeline', 'inspector'); SB.dirty(); if (!quiet) SB.toast(`Blank keyframe at ${U.r2(S.time)}s: frame ${i + 1} is empty, draw on it.`); return true;
   };
   F.autoFrame = (o, dup) => {
     if (!o || o.play !== 'library' || !S.autoKey || S.playing || S.recording || !SB.types.get(o.type).frames) return false;
@@ -98,6 +98,56 @@
     renumber(o, at, 1); o.frames.splice(at, 0, nf); T.put(o, 'frame', lt, at, 'hold'); S.frameOverride = null;
     SB.invalidate('frames', 'timeline'); SB.toast(dup ? `Frame ${cur + 1} copied to a new frame ${at + 1}, keyed at ${U.r2(S.time)}s.` : `New frame ${at + 1} keyed at ${U.r2(S.time)}s.`); return true;
   };
+  // ---------- straight ahead: step forward and start the next drawing (blank, or a copy of the one before)
+  /** The next drawing (key N). On Hold (a frame library): moves the playhead S.fbStep frames on (1, 2 or 3: "on ones, twos, threes") and starts a new
+      frame there, blank or (S.fbCopy) a copy of the one before, with onion skin on. Where a keyframe already sits it just
+      shows its drawing. Each new frame goes right after the one before it in the library, so the library keeps the order you drew in. */
+  F.ahead = (o = tree.sel()) => {
+    const why = F.blankWhy(o); if (why) { SB.toast(why + ': the next drawing goes on a drawing layer.'); return false; }
+    if (o.play !== 'library') { // Loop, Play once, Ping-pong: a new blank frame at the end of the frames, shown
+      o.frames.push(S.fbCopy ? Object.assign(U.deep(o.frames[o.frames.length - 1] || { strokes: [] }), { name: undefined }) : { strokes: [] }); SB.commit(); F.go(o, o.frames.length - 1);
+      SB.toast(`New frame ${o.frames.length} at the end. Draw on it.`); return true;
+    }
+    const step = U.clamp(S.fbStep || 2, 1, 12), fps = S.project.fps, lt0 = tree.localTime(o), lt = lt0 + step / fps;
+    if (lt > o.dur - 1e-4) { SB.toast(`${o.name} ends here: make its clip longer to draw on.`); return false; }
+    tree.goLocal(o, lt);
+    if (!S.onion) { S.onion = true; SB.prefs.save(); SB.toast('Onion skin on: you see the drawings before and after.'); }
+    if (o.play === 'library' && TR.keyAt(o.tracks.frame, tree.localTime(o))) { S.frameOverride = null; SB.invalidate('frames', 'timeline'); SB.dirty(); return true; } // a drawing is already here
+    const prev = U.deep(F.current(o)); if (!F.blankKey(o, true)) return false;
+    if (S.fbCopy && prev) { const nf = F.current(o); nf.strokes = U.deep(prev.strokes || []); delete nf.name; SB.commit(); }
+    return true;
+  };
+  /** Which frames of a frame library something uses: its keyframes (in every action), its own value, controllers' points,
+      the mouth shapes. */
+  function usedFrames(o) {
+    const out = new Set(), add = v => { if (typeof v === 'number') out.add(Math.round(v)); }, A = S.project.actions, key = o.link || o.id;
+    (o.tracks.frame || []).forEach(k => add(k.v)); if (!(o.tracks.frame || []).length) add(o.frame ?? 0);
+    if (A && A.list) A.list.forEach(a => { const tr = a.tracks && a.tracks[key]; if (tr && tr.frame) tr.frame.forEach(k => add(k.v)); });
+    (o.drv || []).forEach(L => (L.states || []).forEach(st => add(st.p && st.p.frame)));
+    if (o.mouth) Object.keys(o.mouth).forEach(k => add(+k));
+    return out;
+  }
+  /** What tidying would do: { order: old frame numbers in their new order, drop: how many go }, or null when it is tidy. */
+  F.tidyPlan = o => {
+    if (!o || o.play !== 'library' || !o.frames || o.frames.length < 2) return null;
+    const used = usedFrames(o), n = o.frames.length, first = new Map();
+    [...(o.tracks.frame || [])].sort((a, b) => a.t - b.t).forEach(k => { const v = U.clamp(Math.round(k.v), 0, n - 1); if (!first.has(v)) first.set(v, k.t); });
+    const order = [...first.keys()]; for (let i = 0; i < n; i++) if (used.has(i) && !order.includes(i)) order.push(i); // used elsewhere (other actions, controllers, mouth shapes): after, in their order
+    if (!order.length) return null; const drop = n - order.length;
+    return drop || order.some((v, i) => v !== i) ? { order, drop } : null;
+  };
+  /** Tidy a frame library: frames in the order they show on the timeline, and frames nothing shows removed.
+      Every keyframe (in every action), controller point and mouth shape keeps showing the same drawing. */
+  F.tidy = (o = tree.sel()) => {
+    const plan = F.tidyPlan(o); if (!plan) { SB.toast('The frames are already in order, and every one is used.'); return false; }
+    const map = new Map(plan.order.map((old, i) => [old, i])), fix = v => typeof v === 'number' ? (map.get(Math.round(v)) ?? 0) : v, A = S.project.actions, key = o.link || o.id;
+    (o.tracks.frame || []).forEach(k => k.v = fix(k.v)); if (typeof o.frame === 'number') o.frame = fix(o.frame);
+    if (A && A.list) A.list.forEach(a => { const tr = a.tracks && a.tracks[key]; if (tr && tr.frame) tr.frame.forEach(k => k.v = fix(k.v)); });
+    (o.drv || []).forEach(L => { (L.states || []).forEach(st => { if (st.p && typeof st.p.frame === 'number') st.p.frame = fix(st.p.frame); }); L._rbf = null; });
+    if (o.mouth) { const m = {}; for (const k in o.mouth) if (map.has(+k)) m[map.get(+k)] = o.mouth[k]; o.mouth = m; }
+    o.frames = plan.order.map(i => o.frames[i]); S.frameOverride = null; delete o._sfi; F.shapeSync([o]);
+    SB.commit(); SB.invalidate('frames', 'timeline', 'inspector'); SB.toast(plan.drop ? `Frames in timeline order; ${plan.drop} unused frame${plan.drop > 1 ? 's' : ''} removed. Undo brings ${plan.drop > 1 ? 'them' : 'it'} back.` : 'Frames put in the order they play.'); return true;
+  };
   // ---------- between frames
   // Frame library (frames picked with keyframes): a "frame" keyframe with k.morph = an ease name morphs from its frame to
   // the next keyframe's frame over the whole time between the two keys, with that ease. Played frames (loop, once…) use the
@@ -108,7 +158,7 @@
     const cm = SB.controls && SB.controls.frameMorph && SB.controls.frameMorph(o, lt); if (cm) return Object.assign(cm, { mode: 'morph' }); // a controller morphing between frames
     if (o.play === 'library') {
       const tr = o.tracks && o.tracks.frame; if (!tr || tr.length < 2) return null; const n = o.frames.length, val = k => U.clamp(Math.round(k.v), 0, n - 1);
-      let j = -1; for (let q = tr.length - 1; q >= 0; q--) if (tr[q].t <= lt + 1e-6) { j = q; break; }
+      let j = -1; for (let q = tr.length - 1; q >= 0; q--) if (tr[q].t <= lt + 6e-4) { j = q; break; }
       if (j < 0 || j >= tr.length - 1 || !tr[j].morph) return null; const k = tr[j], k2 = tr[j + 1], a = val(k), b = val(k2); if (a === b) return null;
       const fn = SB.tracks.easeOf({ e: k.morph, bz: k.mbz, bzp: k.mbzp, ep: k.mep }); return { a, b, u: fn(U.clamp((lt - k.t) / Math.max(1e-6, k2.t - k.t), 0, 1)), mode: 'morph', t0: k.t, t1: k2.t };
     }

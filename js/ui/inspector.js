@@ -53,6 +53,11 @@
     return h('div.cs', { title }, FL.keyButton(o, k), h('span.cs-ic', { html: SB.icon(icon) }), rng, extra || null);
   }
   const subh = t => h('h4.subh', null, t);
+  /** Shown: a keyable on/off (key it to make a layer appear and disappear; each action keeps its own keys). */
+  function shownRow(o) {
+    const f = { k: 'vis', anim: true }, on = FL.read(o, f) !== false, cb = W.check(on, 'Shown', x => FL.write(o, f, !!x, true));
+    cb.title = 'Key it to make the layer appear and disappear (Hold). Each action keeps its own keys: frame by frame in actions, one drawing layer per pose'; return h('div.cs.shown', { title: cb.title }, FL.keyButton(o, 'vis'), h('span.cs-ic', { html: SB.icon(on ? 'eye' : 'eyeOff') }), cb);
+  }
   /** Align to the screen, or (with several layers) to each other. */
   function alignTo(many) {
     const sel = W.select(many ? S.alignTo || 'sel' : 'screen', many ? [['sel', 'To each other'], ['screen', 'To the screen']] : [['screen', 'To the screen']], v => { S.alignTo = v; SB.invalidate('inspector'); }, 'Align to');
@@ -75,7 +80,7 @@
       subh('Position'), h('div.g2', null, cfield(o, 'x', 'X', { locked: lk('x') }), cfield(o, 'y', 'Y', { locked: lk('y') })),
       subh('Size'), h('div.g2', null, pct('scx', 'W'), pct('scy', 'H')), cslider(o, 'scale', 'fit', 'Scale % (both ways)', 1, 400),
       subh('Rotation'), cslider(o, 'rot', 'redo', 'Rotation in degrees', -360, 360, h('span.flips', null, W.iconBtn('flipH', 'Flip horizontally', () => flip('h'), 'sm'), W.iconBtn('flipV', 'Flip vertically', () => flip('v'), 'sm'))),
-      subh('Appearance'), cslider(o, 'opacity', 'eye', 'Opacity %', 0, 100),
+      subh('Appearance'), cslider(o, 'opacity', 'eye', 'Opacity %', 0, 100), shownRow(o),
       (() => { const ok = !SB.targets || SB.targets.allows('blend') || (o.blend && o.blend !== 'normal'), sel = W.select(o.blend || 'normal', Object.entries(SB.BLEND_MODES || { normal: 'Normal' }), v => { if (v !== 'normal' && SB.targets && !SB.targets.allows('blend')) return SB.targets.blocked('Blend modes'); tree.selected().forEach(x => { if (v === 'normal') delete x.blend; else x.blend = v; }); SB.commit(); }, 'Blend mode');
         if (!ok) { sel.disabled = true; sel.title = SB.targets.why(); } return h('div.blendrow' + (ok ? '' : '.off'), { title: ok ? '' : SB.targets.why() }, h('span.blab', null, 'Blend'), sel); })(),
       subh('Pivot'), h('div.pivrow', null, h('div.g2', null, cfield(o, 'ax', 'X', { set: (x, v) => originSet(x, 'ax', v), title: 'Pivot X' }), cfield(o, 'ay', 'Y', { set: (x, v) => originSet(x, 'ay', v), title: 'Pivot Y' })), grid),

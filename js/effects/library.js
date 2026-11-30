@@ -59,7 +59,7 @@
   fx({ id: 'wipeIn', label: 'Wipe in', cat: 'in', params: ['dur', 'dir'], apply(r, x) { if (x.u < 1) r.clip = { u: smooth(x.u), dir: x.e.dir || 'left' }; } });
   fx({ id: 'blurIn', label: 'Blur in', cat: 'in', params: ['dur'], apply(r, x) { if (x.u < 1) r.filters.push(`blur(${((1 - x.u) * 16 * x.sc).toFixed(2)}px)`); r.opacity *= U.clamp(x.u * 1.6, 0, 1); } });
   fx({ id: 'spinIn', label: 'Spin in', cat: 'in', params: ['dur'], apply(r, x) { const k = cubicOut(x.u); r.rot -= (1 - k) * 270; r.sx *= k; r.sy *= k; } });
-  fx({ id: 'drawIn', label: 'Draw on', cat: 'in', params: ['dur'], defaultDur: 1.5, apply(r, x) { r.prog = Math.min(r.prog, x.u); if (x.o.type === 'text') r.chars = Math.min(r.chars, Math.floor(x.u * textLen(x.o))); } });
+  fx({ id: 'drawIn', label: 'Draw on', cat: 'in', params: { dur: Object.assign({}, SB.FX_PARAMS.dur), way: { label: 'Direction', options: { fwd: 'Start to end', rev: 'End to start' }, def: 'fwd' } }, defaultDur: 1.5, apply(r, x) { if (x.u < r.prog) { r.prog = x.u; r.progRev = x.e.way === 'rev'; } /* the one drawing the lines now sets their direction (each transition its own) */ if (x.o.type === 'text') r.chars = Math.min(r.chars, Math.floor(x.u * textLen(x.o))); } });
   fx({ id: 'typewriter', label: 'Typewriter', cat: 'in', params: ['speed'], only: ['text'], duration: (o, e) => Math.max(0.1, textLen(o) / (16 * (e.speed || 1))), apply(r, x) { r.chars = Math.floor(Math.max(0, x.T) * 16); } });
 
   // ---------- transitions out
@@ -70,5 +70,5 @@
   fx({ id: 'wipeOut', label: 'Wipe out', cat: 'out', params: ['dur', 'dir'], apply(r, x) { if (x.u < 1) r.clip = { u: smooth(x.u), dir: x.e.dir || 'left' }; } });
   fx({ id: 'blurOut', label: 'Blur out', cat: 'out', params: ['dur'], apply(r, x) { if (x.u < 1) r.filters.push(`blur(${((1 - x.u) * 16 * x.sc).toFixed(2)}px)`); r.opacity *= U.clamp(x.u * 1.6, 0, 1); } });
   fx({ id: 'spinOut', label: 'Spin out', cat: 'out', params: ['dur'], apply(r, x) { const k = cubicOut(x.u); r.rot += (1 - k) * 270; r.sx *= k; r.sy *= k; } });
-  fx({ id: 'drawOut', label: 'Draw off', cat: 'out', params: ['dur'], defaultDur: 1.5, apply(r, x) { r.prog = Math.min(r.prog, x.u); if (x.o.type === 'text') r.chars = Math.min(r.chars, Math.floor(x.u * textLen(x.o))); } });
+  fx({ id: 'drawOut', label: 'Draw off', cat: 'out', params: { dur: Object.assign({}, SB.FX_PARAMS.dur), way: { label: 'Direction', options: { fwd: 'End to start (undraws it)', rev: 'Start to end' }, def: 'fwd' } }, defaultDur: 1.5, apply(r, x) { if (x.u < r.prog) { r.prog = x.u; r.progRev = x.e.way === 'rev'; } /* the one drawing the lines now sets their direction (each transition its own) */ if (x.o.type === 'text') r.chars = Math.min(r.chars, Math.floor(x.u * textLen(x.o))); } });
 })(window.SB);

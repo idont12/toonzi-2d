@@ -16,7 +16,7 @@
   const PERCENT = new Set(['scale', 'scx', 'scy', 'opacity', 'volume', 'phys:bounce', 'speed', 'lnSp', 'lnAmt']);
   const STEPPED = new Set(['showAt']); // numbers that jump from key to key (a held video frame)
   const MULTIPLY = new Set(['scale', 'scx', 'scy', 'w', 'h', 'fontSize', 'strokeW']);
-  const DEFAULTS = { radius: 18, scx: 1, scy: 1, outlineW: 14, hlPadX: 45, hlPadY: 27, hlRadius: 40, hlAlpha: 100, volume: 1, speed: 1, paused: false, showAt: -1, 'ctrl:on': true, lnSp: 1, lnAmt: 1 };
+  const DEFAULTS = { radius: 18, scx: 1, scy: 1, outlineW: 14, hlPadX: 45, hlPadY: 27, hlRadius: 40, hlAlpha: 100, volume: 1, speed: 1, paused: false, showAt: -1, 'ctrl:on': true, lnSp: 1, lnAmt: 1, vis: true }; // vis: shown (keyable on/off: a layer that appears and disappears, per action too)
 
   // ---------- easing (add your own here)
   const backOut = (u, c1) => { const c3 = c1 + 1; return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2); };
@@ -58,10 +58,15 @@
     set(o, [fid, p], v) { const e = fxById(o, fid); if (e) e[p] = p === 'on' ? !!v : v; },
   };
 
+  // keys are stored rounded to the millisecond (U.r3), so a key put at the playhead can sit up to 0.5 ms after it (frame 4
+  // at 24 fps: 0.16667 s → 0.167): it still counts as the key here, or the frame you just keyed wouldn't show (and you'd draw on the one before)
+  const KEY_EPS = 6e-4;
   const T = SB.tracks = {
     TRANSFORM, TRANSFORM_SET: new Set(TRANSFORM), EASES, easeOf, bezier, bezierPath, MULTIPLY,
     prefix(name, handler) { prefixes[name] = handler; },
-    type: id => COLOR.has(id) || id.endsWith(':color') ? 'color' : id === 'frame' ? 'int' : id.endsWith(':on') || id === 'paused' || id === 'emitOn' ? 'bool' : 'num',
+    type: id => COLOR.has(id) || id.endsWith(':color') ? 'color' : id === 'frame' ? 'int' : id.endsWith(':on') || id === 'paused' || id === 'emitOn' || id === 'vis' ? 'bool' : 'num',
+    /** Is o shown at local time lt (its Shown keys; o.vis false hides it without keys)? */
+    shown: (o, lt) => !(o.tracks && o.tracks.vis && o.tracks.vis.length) ? o.vis !== false : T.value(o, 'vis', lt) !== false,
     uiMul: id => PERCENT.has(id) || id.startsWith('bonesx:') || id.startsWith('bonesy:') ? 100 : 1,
 
     base(o, id) {
@@ -94,7 +99,7 @@
     evalTrack(o, id, tr, lt) {
       if (!tr || !tr.length) return T.base(o, id);
       let p0 = null, a = null, b = null, p3 = null;
-      for (const k of tr) { if (k.t <= lt) { p0 = a; a = k; } else if (!b) b = k; else { p3 = k; break; } }
+      for (const k of tr) { if (k.t <= lt + KEY_EPS) { p0 = a; a = k; } else if (!b) b = k; else { p3 = k; break; } } // (a key counts from its time even when it was rounded to the ms just after the playhead)
       if (!a) return b.v; if (!b) return a.v;
       const ty = T.type(id); if (ty === 'bool' || ty === 'int' || a.e === 'hold') return a.v;
       const u = (lt - a.t) / Math.max(1e-6, b.t - a.t);

@@ -42,9 +42,26 @@
         current: the id to mark. */
     picker(anchor, onPick, current) {
       const on = current !== undefined ? current : S.brushId;
-      const grid = h('div.pop-list', null, onPick ? h('div.pop-h', null, 'Line style') : null, S.brushes.map(b => { const cv = h('canvas', { width: 216, height: 64 }); const btn = h('button' + (b.id === on ? '.on' : ''), { type: 'button', onclick: () => { SB.popover.close(); onPick ? onPick(b) : pick(b.id); } }, cv, b.name); setTimeout(() => SB.brush.preview(cv, b, ink()), 0); return btn; }),
+      const grid = h('div.pop-list', null, onPick ? h('div.pop-h', null, 'Line style') : null, S.brushes.map(b => { const cv = h('canvas', { width: 216, height: 64 }); const btn = h('button' + (b.id === on ? '.on' : ''), { type: 'button', title: b.an && b.an.k ? `${b.name}: an animated line (it moves while the animation plays)` : b.name, onclick: () => { SB.popover.close(); onPick ? onPick(b) : pick(b.id); } }, cv, h('span', null, b.name, b.an && b.an.k ? h('small.bm-badge', null, 'animated') : null)); setTimeout(() => SB.brush.preview(cv, b, ink()), 0); return btn; }),
         h('button.wide', { type: 'button', html: SB.icon('rows') + 'Edit brushes…', onclick: () => { SB.popover.close(); B.editor(); } }));
       SB.popover(anchor, grid);
+    },
+    /** After editing brushes: every line drawn with a brush whose look changed gets the new look (its color, width and
+        shape stay). A line whose dashes you changed yourself (dash length or space) keeps its own look. Every screen. */
+    restyle(before) {
+      const LOOK = ['tx', 'op', 'ts', 'te', 'jit', 'dl', 'dg', 'img', 'im', 'isp', 'isc', 'irot', 'isz', 'ikeep', 'ifix', 'an', 'cap', 'sf', 'rg', 'rn', 'bc', 'dry', 'wash', 'iside', 'iang', 'stem', 'ivar', 'ips', 'ipe', 'ishade'], lookOf = b => JSON.stringify(LOOK.map(k => b[k] ?? null));
+      const changed = before.map(old => { const now = S.brushes.find(x => x.id === old.id); return now && lookOf(now) !== lookOf(old) ? { old, now } : null; }).filter(Boolean); if (!changed.length) return 0;
+      const oldStroke = old => { const st = { c: '#000', s: 1, pts: [] }; SB.brush.apply(old, st, false); return st; };
+      const same = (a, b) => JSON.stringify(Object.assign({}, a.bs || {}, { an: a.bs && a.bs.an ? a.bs.an.k : null })) === JSON.stringify(Object.assign({}, b.bs || {}, { an: b.bs && b.bs.an ? b.bs.an.k : null })) && (a.tx || 'solid') === (b.tx || 'solid');
+      let n = 0; const done = new Set(), list = SB.screens ? (SB.screens.sync(), S.screens || []).map(sc => sc.objects || []) : [S.objects];
+      for (const objs of list) for (const o of SB.tree.all(objs)) for (const fr of o.frames || []) for (const st of fr.strokes || []) {
+        if (st.er || done.has(st)) continue; done.add(st);
+        const hit = changed.find(({ old }) => st.br ? st.br === old.id : same(st, oldStroke(old))); if (!hit) continue; // older lines (no brush on them): the ones that look like the brush did
+        const bs = st.bs || {}, ob = hit.old; if (st.tx === 'dashed' && ((bs.dl ?? ob.dl ?? 1.8) !== (ob.dl ?? 1.8) || (bs.dg ?? ob.dg ?? 1.4) !== (ob.dg ?? 1.4))) continue; // your own dashes stay
+        SB.brush.apply(hit.now, st); n++;
+      }
+      if (n) { SB.commit(); SB.toast(`${n} line${n > 1 ? 's' : ''} drawn with ${changed.map(c => c.now.name).join(', ')} got the new look. Undo keeps the old one.`); }
+      return n;
     },
     /** A "Line style" button: restyles the strokes list() with the brush you pick (each keeps its color and width). */
     styleBtn(list, opt = {}) {
@@ -58,13 +75,16 @@
       const BT = SB.brushTex, pad = []; let raf = 0, t0 = performance.now(), dlg = null;
       // three kinds, each with its own choices: a solid line (smooth, soft edge, marker), a textured line (any texture or picture,
       // and how it is used along the line), a broken line (dashed, sketchy). Size, thin ends, pressure and animation are shared.
-      const KINDS = [['solid', 'Solid', 'One color: smooth, soft-edged or marker'], ['texture', 'Texture', 'Grain, a picture of yours or a drawing from the stage, inside the line or along it'], ['broken', 'Broken line', 'Dashed or sketchy']];
-      const LOOKS = { solid: [['solid', 'Smooth'], ['soft', 'Soft edge'], ['marker', 'Marker']], broken: [['dashed', 'Dashed'], ['rough', 'Sketchy']] };
-      const kindOf = b => ['pencil', 'chalk', 'img'].includes(b.tx) ? 'texture' : ['dashed', 'rough'].includes(b.tx) ? 'broken' : 'solid';
+      const KINDS = [['solid', 'Solid', 'One color, with a sharp or a soft edge'], ['texture', 'Texture', 'Grain inside the line, or pictures along it: copies (leaves, stars), stretched, repeating (rope), or a start, a repeat and an end (an arrow)'], ['bristles', 'Bristles', 'Separate bristles that run dry, like a dry brush'], ['broken', 'Broken line', 'Dashed or sketchy']];
+      const kindOf = b => ['pencil', 'chalk', 'img', 'vine', 'rope'].includes(b.tx) ? 'texture' : ['dashed', 'rough'].includes(b.tx) ? 'broken' : b.tx === 'dry' ? 'bristles' : 'solid';
       const texOfB = b => b.tx === 'pencil' ? 'b:pencil' : b.tx === 'chalk' ? 'b:chalk' : b.img || 'b:leaf';
       const useOf = b => b.tx === 'pencil' || b.tx === 'chalk' ? 'grain' : b.im || 'stamp';
-      /** Texture tex used as use ('grain' | 'stamp' | 'stretch' | 'pattern'): pencil and chalk inside the line keep their classic look. */
-      const setTex = (b, tex, use) => { if ((tex === 'b:pencil' || tex === 'b:chalk') && use === 'grain') { b.tx = tex.slice(2); delete b.img; delete b.im; } else { b.tx = 'img'; b.img = tex; b.im = use; } };
+      /** Texture tex used as use ('grain' | 'stamp' | 'stretch' | 'pattern' | 'parts'): pencil and chalk inside the line keep their classic look. */
+      const setTex = (b, tex, use) => { if ((tex === 'b:pencil' || tex === 'b:chalk') && use === 'grain') { b.tx = tex.slice(2); delete b.img; delete b.im; } else { b.tx = 'img'; b.img = tex; b.im = use; if (use === 'parts' && !b.ips && !b.ipe) { b.ips = 'b:tail'; b.ipe = 'b:head'; if (tex === 'b:leaf' || tex === 'b:pencil' || tex === 'b:chalk') b.img = 'b:shaft'; } } };
+      /** Older brushes made of looks (marker, the drawn vine and rope) as settings, so every slider works on them. */
+      const modernize = b => { if (b.tx === 'marker') { b.tx = 'solid'; b.cap = 'square'; b.op = Math.min(b.op ?? 1, 0.55); }
+        if (b.tx === 'vine') Object.assign(b, { tx: 'img', img: 'b:leaf', im: 'stamp', isp: 0.75, iside: 'alt', iang: 50, stem: 0.14, isz: 0.25, ivar: 0.2 });
+        if (b.tx === 'rope') Object.assign(b, { tx: 'img', img: 'b:rope2', im: 'pattern', isp: 1, ishade: 1 }); };
       const sample = (b, over) => Object.assign(U.deep(b), over);
       const tile = (on, label, paint, run, title) => { const cv = h('canvas', { width: 156, height: 52 }); setTimeout(() => paint(cv), 0); return h('button.bm-tile' + (on ? '.on' : ''), { type: 'button', title: title || label, onclick: run }, cv, h('span', null, label)); };
       const render = () => {
@@ -85,13 +105,26 @@
         const listCanvases = () => list.querySelectorAll('canvas').forEach(cv => { const x = S.brushes.find(y => y.id === cv.dataset.id); if (x) SB.brush.preview(cv, x, col); });
         const act = (label, fn, cls = 'sm') => W.btn(label, () => { fn(); SB.prefs.save(); render(); }, { cls });
         const sec = (title, ...body) => h('section.bm-sec', null, h('h4', null, title), ...body);
-        // kind, then what that kind can do
-        const kind = kindOf(b), look = (k, x) => sample(b, Object.assign({ an: null }, x));
-        const kinds = h('div.bm-tiles', null, KINDS.map(([k, label, tip]) => tile(kind === k, label, cv => SB.brush.preview(cv, k === kind ? look() : k === 'texture' ? look({ tx: 'img', img: 'b:leaf', im: 'stamp' }) : look({ tx: k === 'broken' ? 'dashed' : 'solid' }), col), () => { if (k === kind) return; if (k === 'texture') setTex(b, 'b:pencil', 'grain'); else b.tx = k === 'broken' ? 'dashed' : 'solid'; SB.prefs.save(); render(); }, tip)));
+        // kind, then its settings (no fixed looks: every brush is made of settings)
+        modernize(b); const kind = kindOf(b), look = (k, x) => sample(b, Object.assign({ an: null }, x));
+        const KIND_LOOK = { solid: { tx: 'solid' }, texture: kind === 'texture' ? {} : { tx: 'img', img: 'b:leaf', im: 'stamp', iside: 'alt', iang: 50, stem: 0.14, isp: 0.75 }, bristles: { tx: 'dry' }, broken: { tx: 'dashed' } };
+        const kinds = h('div.bm-tiles', null, KINDS.map(([k, label, tip]) => tile(kind === k, label, cv => SB.brush.preview(cv, look(null, KIND_LOOK[k]), col), () => { if (k === kind) return;
+          if (k === 'texture') setTex(b, 'b:pencil', 'grain'); else b.tx = k === 'broken' ? 'dashed' : k === 'bristles' ? 'dry' : 'solid'; SB.prefs.save(); render(); }, tip)));
+        const slider = (label, val, min, max, input, after, step) => W.row(label, W.range(val, { min, max, step: step || 1, label, input }), after || null);
         let kindSec = null;
-        if (kind !== 'texture') kindSec = sec(kind === 'solid' ? 'Look' : 'Style', h('div.bm-tiles', null, LOOKS[kind].map(([k, label]) => tile((b.tx || 'solid') === k, label, cv => SB.brush.preview(cv, look({ tx: k }), col), () => set('tx', k, true)))),
-          b.tx === 'dashed' ? W.row('Dash length', W.range(Math.round((b.dl ?? 1.8) * 10) / 10, { min: 0, max: 12, step: 0.1, label: 'Dash length (times the width)', input: v => set('dl', v) }), h('span.hint', null, '× width')) : null,
-          b.tx === 'dashed' ? W.row('Space', W.range(Math.round((b.dg ?? 1.4) * 10) / 10, { min: 0.2, max: 12, step: 0.1, label: 'Space between dashes (times the width)', input: v => set('dg', v) }), h('span.hint', null, '× width')) : null);
+        if (kind === 'solid') kindSec = sec('Edge',
+          slider('Softness %', b.tx === 'soft' ? Math.round((b.sf ?? 0.9) * 100) : 0, 0, 100, v => { if (v <= 0) { b.tx = 'solid'; delete b.sf; } else { b.tx = 'soft'; b.sf = v / 100; } redraw(); }, W.info('0: a sharp edge. More: a softer, glowing edge (100%: an airbrush).')),
+          W.row('Ends', W.seg(b.cap || 'round', [['round', 'Round', 'Round ends and corners'], ['square', 'Square', 'Square ends that reach past the line’s end (a marker)'], ['butt', 'Flat', 'Flat ends, cut where the line ends']], v => set('cap', v === 'round' ? undefined : v, true))));
+        else if (kind === 'broken') kindSec = sec('Breaks',
+          W.row('Kind', W.seg(b.tx, [['dashed', 'Dashes', 'A dashed line'], ['rough', 'Sketchy', 'Several rough lines on top of each other, like a quick sketch']], v => set('tx', v, true))),
+          b.tx === 'dashed' ? slider('Dash length', Math.round((b.dl ?? 1.8) * 10) / 10, 0, 12, v => set('dl', v), h('span.hint', null, '× width'), 0.1) : null,
+          b.tx === 'dashed' ? slider('Space', Math.round((b.dg ?? 1.4) * 10) / 10, 0.2, 12, v => set('dg', v), h('span.hint', null, '× width'), 0.1) : null,
+          b.tx === 'rough' ? slider('Roughness %', Math.round((b.rg ?? 0.35) * 100), 5, 120, v => set('rg', v / 100)) : null,
+          b.tx === 'rough' ? slider('Lines', b.rn ?? 2, 1, 5, v => set('rn', v)) : null);
+        else if (kind === 'bristles') kindSec = sec('Bristles',
+          slider('Bristles', b.bc || 0, 0, 48, v => set('bc', v || undefined), h('span.hint', null, b.bc ? '' : 'by size')),
+          slider('Dryness %', Math.round((b.dry ?? 0.6) * 100), 0, 100, v => set('dry', v / 100), W.info('How much the bristles break up as the paint runs out (more towards the end of the line and at its edges).')),
+          slider('Wash %', Math.round((b.wash ?? 0.22) * 100), 0, 100, v => set('wash', v / 100), W.info('A thin layer of paint under the bristles, so the gaps aren’t empty.')));
         else {
           const tex = texOfB(b), use = useOf(b), texIds = [...Object.keys(BT.builtIn()), ...Object.keys(S.brushTex || {}).filter(k => !k.startsWith('b:'))];
           const file = h('input', { type: 'file', accept: 'image/*', style: { display: 'none' } });
@@ -105,11 +138,21 @@
             h('button.bm-add', { type: 'button', title: 'Use a drawing, shape or text from the stage as the picture (as it looks now)', html: SB.icon('target') + '<span>From the stage…</span>', onclick: fromStage }), file);
           const USES = [['grain', 'Inside the line', 'The texture fills the line, like paper grain'], ...BT.MODES.filter(m => m[0] !== 'grain')];
           const uses = h('div.bm-tiles', null, USES.map(([k, label, tip]) => tile(use === k, label, cv => { const B2 = look(); setTex(B2, tex, k); SB.brush.preview(cv, B2, col); }, () => { setTex(b, tex, k); SB.prefs.save(); render(); }, tip)));
-          const pic = b.tx === 'img', im = use;
-          kindSec = sec('Texture', thumbs, h('div.bm-sub', null, 'How the texture is used'), uses,
-            pic ? W.row('Color', W.seg(b.ikeep ? 'own' : 'line', [['line', 'Line color', 'The texture takes the color you draw with'], ['own', 'Its own colors', 'The texture keeps its colors']], v => set('ikeep', v === 'own' ? 1 : 0, true))) : null,
-            im === 'stamp' || im === 'pattern' ? pct(im === 'stamp' ? 'Spacing %' : 'Length %', 'isp', 300, { min: 10, def: im === 'stamp' ? 0.6 : 1 }) : null,
-            im === 'stamp' ? pct('Scatter %', 'isc', 100) : null, im === 'stamp' ? pct('Size change %', 'isz', 100) : null, im === 'stamp' ? pct('Turn randomly %', 'irot', 100) : null,
+          const pic = b.tx === 'img', im = use, beside = (b.iside || 'center') !== 'center';
+          /** A start or end part: its picture (or none), picked from the pictures. */
+          const slot = (label, key, none) => { const id = b[key], t = id && BT.texOf(id), btn = h('button.bm-slot', { type: 'button', title: `Pick the ${label.toLowerCase()} picture` }, t ? h('img', { src: t.src, alt: t.name || '' }) : h('span', null, 'None'));
+            btn.onclick = () => SB.popover(btn, h('div.bm-tex.pop', null, none ? h('button.bm-add', { type: 'button', html: '<span>None</span>', onclick: () => { SB.popover.close(); set(key, undefined, true); } }) : null,
+              texIds.map(x => { const tt = BT.texOf(x); return tt ? h('div.bm-texi' + (x === id ? '.on' : ''), null, h('button', { type: 'button', title: tt.name || 'Picture', onclick: () => { SB.popover.close(); set(key, x, true); } }, h('img', { src: tt.src, alt: tt.name || '' }))) : null; })));
+            return W.row(label, btn); };
+          kindSec = sec('Texture', im === 'parts' ? h('div.bm-sub', null, 'The picture that repeats') : null, thumbs, h('div.bm-sub', null, 'How the texture is used'), uses,
+            im === 'parts' ? h('div.bm-parts', null, slot('Start', 'ips', true), slot('Repeats', 'img', false), slot('End', 'ipe', true), h('p.hint', null, 'The start and the end keep their shape; the repeats fit a whole number of times between them (they stretch a little).')) : null,
+            pic ? W.row('Color', W.seg(b.ikeep ? 'own' : b.ishade ? 'shade' : 'line', [['line', 'Line color', 'The picture takes the color you draw with (flat)'], ['shade', 'Keep shading', 'The color you draw with, with the picture’s light and dark kept (for pictures drawn in grays)'], ['own', 'Its own colors', 'The picture keeps its colors']], v => { b.ikeep = v === 'own' ? 1 : 0; b.ishade = v === 'shade' ? 1 : 0; SB.prefs.save(); render(); })) : null,
+            im === 'stamp' || im === 'pattern' || im === 'parts' ? pct(im === 'stamp' ? 'Spacing %' : 'Length %', 'isp', 300, { min: 10, def: im === 'stamp' ? 0.6 : 1 }) : null,
+            im === 'stamp' ? W.row('Where', W.seg(b.iside || 'center', [['center', 'On the line'], ['alt', 'Left, right', 'Beside the line, left and right in turn (leaves on a vine)'], ['both', 'Both sides'], ['left', 'One side']], v => set('iside', v === 'center' ? undefined : v, true))) : null,
+            im === 'stamp' && beside ? slider('Angle', b.iang ?? 45, 0, 90, v => set('iang', v), h('span.hint', null, '° from the line')) : null,
+            im === 'stamp' ? pct('Stem %', 'stem', 60, { after: W.info('A line along the middle (as wide as this part of the width), the copies sit on it: a vine, a branch.') }) : null,
+            im === 'stamp' && !beside ? pct('Scatter %', 'isc', 100) : null, im === 'stamp' ? pct('Size change %', 'isz', 100) : null, im === 'stamp' ? pct('Turn randomly %', 'irot', 100) : null,
+            im === 'stamp' && !b.ikeep ? pct('Color change %', 'ivar', 60, { after: W.info('Each copy a little lighter or darker.') }) : null,
             im === 'stamp' ? W.row('', W.check(!b.ifix, 'Turn with the line', v => set('ifix', v ? 0 : 1))) : null);
         }
         // animation
@@ -136,7 +179,8 @@
         cancelAnimationFrame(raf); const loop = () => { if (!prev.isConnected) return; if (!wasReady && ready()) return render(); /* its pictures just loaded: draw every preview again */ if ((b.an && b.an.k) || !wasReady) drawPad(); raf = requestAnimationFrame(loop); }; raf = requestAnimationFrame(loop);
       };
       const syncProject = () => { const list = S.doc.brushes; if (!list || !list.length) return; let ch = false; const next = list.map(x => { const b = S.brushes.find(y => y.id === x.id); if (!b || JSON.stringify(b) === JSON.stringify(x)) return x; ch = true; if (b.tx === 'img' && b.img) SB.brushTex.keep(b.img); return U.deep(b); }); if (ch) { S.doc.brushes = next; SB.commit(); } }; // brushes kept in the project follow your edits
-      dlg = SB.dialog.sheet(h('div'), { size: 'wide', onClose: () => { cancelAnimationFrame(raf); syncProject(); SB.invalidate('ctxbar'); } }); render();
+      const before = U.deep(S.brushes); // how each brush looked when the editor opened: lines drawn with a brush you changed get its new look
+      dlg = SB.dialog.sheet(h('div'), { size: 'wide', onClose: () => { cancelAnimationFrame(raf); syncProject(); B.restyle(before); SB.invalidate('ctxbar'); } }); render();
     },
   };
 })(window.SB);

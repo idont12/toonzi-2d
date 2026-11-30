@@ -348,6 +348,44 @@
       SB.commit(); toast(`${copy ? 'Copied' : 'Moved'} ${list.length} part${list.length > 1 ? 's' : ''} into ${n.name}.`);
     },
     setHidden(items, v) { items.forEach(o => o.hidden = v); SB.media.sync(S.playing); SB.commit(); },
+    /** Copy the layers as a picture to paste in other apps: 'png' (2× size, see-through) or 'svg' (as it looks now, at the
+        playhead; cropped to them). If the clipboard says no, the file is saved instead. */
+    async copyAs(items, kind) {
+      const list = items.filter(x => SB.types.get(x.type).visual && SB.types.get(x.type).render !== false && !SB.tree.hidden(x)); if (!list.length) return SB.toast('Nothing to copy as a picture here.');
+      const b = U.emptyBox(); list.forEach(x => { const q = SB.scene.box(x); if (q) { U.growBox(b, q.aabb.x0, q.aabb.y0); U.growBox(b, q.aabb.x1, q.aabb.y1); } }); if (!U.boxOk(b)) return SB.toast('Nothing to copy as a picture here.');
+      const pad = 4, x0 = Math.floor(b.x0 - pad), y0 = Math.floor(b.y0 - pad), w = Math.ceil(b.x1 + pad) - x0, hh = Math.ceil(b.y1 + pad) - y0, k = kind === 'png' ? Math.min(2, 4096 / Math.max(w, hh)) : 1;
+      const all = SB.tree.all(), order = list.slice().sort((a, c) => all.indexOf(c) - all.indexOf(a)); // back to front
+      const paint = ctx => { const M0 = new DOMMatrix([k, 0, 0, k, -x0 * k, -y0 * k]); for (const x of order) { const par = SB.tree.parentOf(x); SB.scene.renderList(ctx, [x], SB.tree.parentTime(x, S.time), M0.multiply(par ? SB.xf.worldAt(par, S.time) : new DOMMatrix()), { T: S.time, root: M0 }, k, 0); } };
+      const name = (list.length === 1 ? list[0].name : 'Layers').replace(/[^\w\- ]+/g, '').trim() || 'picture';
+      try {
+        if (kind === 'png') {
+          const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(hh * k)); paint(cv.getContext('2d'));
+          const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+          try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); SB.toast(`Copied ${list.length > 1 ? 'the layers' : list[0].name} as a PNG picture. Paste it in any app.`); }
+          catch (e) { await SB.exporter.saveFile(name + '.png', blob); SB.toast('The clipboard said no, so the PNG was saved as a file.'); }
+        } else {
+          const c = SB.svgCtx(w, hh, 'c_'); paint(c); const out = c.svg();
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${hh}" viewBox="0 0 ${w} ${hh}">${out.defs ? `<defs>${out.defs}</defs>` : ''}${out.body}</svg>`;
+          try { const types = { 'text/plain': new Blob([svg], { type: 'text/plain' }) }; if (window.ClipboardItem && ClipboardItem.supports && ClipboardItem.supports('image/svg+xml')) types['image/svg+xml'] = new Blob([svg], { type: 'image/svg+xml' });
+            await navigator.clipboard.write([new ClipboardItem(types)]); SB.toast(`Copied as SVG${out.raster ? ' (some parts as pictures inside it)' : ''}. Paste it in Figma, Illustrator, Inkscape or a code editor.`); }
+          catch (e) { try { await navigator.clipboard.writeText(svg); SB.toast('Copied as SVG.'); } catch (e2) { await SB.exporter.saveFile(name + '.svg', new Blob([svg], { type: 'image/svg+xml' })); SB.toast('The clipboard said no, so the SVG was saved as a file.'); } }
+        }
+      } catch (e) { console.error(e); SB.toast('Could not copy that as a picture.'); }
+    },
+    /** The eye in the layer list: one switch for showing and hiding. A layer with Shown keys (or with Auto key on, past its start)
+        gets a Shown keyframe at the playhead, so it hides or shows from here on; otherwise it just hides (or shows) everywhere. */
+    eye(items, o) {
+      if (o.type === 'audio' || o.isMask) return ops.setHidden(items, !o.hidden);
+      if (o.hidden) return ops.setHidden(items, false);
+      const TR = SB.tracks, lt = SB.tree.localTime(o);
+      if (TR.animated(o, 'vis') || (S.autoKey && lt > TR.tol())) return ops.setShown(items, !TR.shown(o, lt));
+      ops.setHidden(items, true);
+    },
+    /** Shown (keyable): show or hide items from the playhead on with a keyframe (in this action). The first change keys the start too. */
+    setShown(items, on) {
+      const TR = SB.tracks; items.forEach(x => { if (!SB.types.get(x.type).visual || x.type === 'audio') return; const lt = SB.tree.localTime(x), was = TR.shown(x, lt); if (!TR.animated(x, 'vis') && lt > TR.tol()) TR.put(x, 'vis', 0, was, 'hold'); TR.put(x, 'vis', lt, !!on, 'hold'); });
+      SB.commit(); SB.invalidate('timeline', 'inspector');
+    },
     setLocked(items, v) { items.forEach(o => o.locked = v); SB.commit(); },
   };
 

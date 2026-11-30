@@ -22,7 +22,7 @@
     ['Playback', [
       ['play', 'Play or pause', 'Space', null],
       ['prevFrame', 'Back one frame', 'Shift+ArrowLeft', () => SB.time.step(-1)], ['nextFrame', 'Forward one frame', 'Shift+ArrowRight', () => SB.time.step(1)],
-      ['prevDrawing', 'Previous drawing frame', ',', () => SB.frames.act('prev')], ['nextDrawing', 'Next drawing frame', '.', () => SB.frames.act('next')],
+      ['prevDrawing', 'Previous drawing frame', ',', () => SB.frames.act('prev')], ['nextDrawing', 'Next drawing frame', '.', () => SB.frames.act('next')], ['drawAhead', 'Next drawing (Hold: a new frame keyed further on; other modes: a new frame at the end)', 'N', () => SB.frames.ahead()],
       ['home', 'Go to start', 'Home', () => { SB.time.pause(); SB.time.set(0); }], ['end', 'Go to end', 'End', () => { SB.time.pause(); SB.time.set(S.project.duration); }],
       ['record', 'Record motion', 'R', () => SB.record.start()]]],
     ['Tools', [

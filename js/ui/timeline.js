@@ -37,6 +37,8 @@
   const focusSet = () => S.focus && S.multi.size ? new Set(tree.selected().map(o => o.id)) : null;
   /** A time on o's parent clock, as a time on the timeline's clock (through parent groups that were cut or moved). */
   const toDom = (o, t) => { const q = tree.ctx(); for (const a of tree.ancestors(o)) { if (a === q) break; t = tree.parentClock(a, t); } return t; };
+  // the eye follows the playhead on layers with Shown keys (it shuts where they hide the layer)
+  SB.on('time', () => { for (const b of document.querySelectorAll('#tl .tl-head [data-act="vis"]')) { const row = b.closest('[data-id]'), o = row && tree.find(row.dataset.id); if (!o || o.type === 'audio' || o.hidden || !TR.animated(o, 'vis')) continue; const on = TR.shown(o, tree.localTime(o)); if (b.classList.contains('on') === !on) continue; b.classList.toggle('on', !on); b.innerHTML = SB.icon(on ? 'eye' : 'eyeOff'); } });
   /** The pieces of o's clip: its parts, or the whole clip. */
   const pieces = o => o.parts && o.parts.length ? o.parts.map((p, i) => ({ i, a: p.a, d: p.d, off: p.off })) : [{ i: -1, a: o.start, d: o.dur, off: 0 }];
   /** Timeline x (in seconds) of o's local time lt. */
@@ -129,8 +131,8 @@
         const psel = cut && S.selPart && S.selPart.id === o.id && S.selPart.i === pc.i;
         return `<div class="clip${g ? ' group' : ''}${o.seq ? ' shot' : ''}${sel ? ' sel' : ''}${msel ? ' msel' : ''}${o.hidden ? ' hid' : ''}${cut ? ' part' : ''}${psel ? ' psel' : ''}" data-id="${o.id}" data-part="${pc.i}" style="${style}"><span class="h l"${g && !cut ? ' title="Drag to cut the start of the group, or make it start earlier: layers reaching its start grow with it"' : ''}></span>${inner}${keys}${g && !cut && o.seq ? '' : `<span class="h r"${g && !cut ? ' title="Drag to make the group longer or shorter: layers reaching its end grow with it"' : ''}></span>`}</div>`;
       };
-      const vis = o.type === 'audio' ? (o.hidden ? 'mute' : 'spk') : (o.hidden ? 'eyeOff' : 'eye');
-      const visBtn = o.isMask ? `<button class="ib sm lead${o.maskVisible ? '' : ' on'}" data-act="maskvis" title="${o.maskVisible ? 'Mask shape visible (behind). Click to hide it' : 'Mask shape hidden. Click to show it behind the masked layers'}">${SB.icon(o.maskVisible ? 'eye' : 'eyeOff')}</button>` : `<button class="ib sm lead${o.hidden ? ' on' : ''}" data-act="vis" title="${o.type === 'audio' ? (o.hidden ? 'Unmute' : 'Mute') : (o.hidden ? 'Show' : 'Hide')}">${SB.icon(vis)}</button>`;
+      const seen = o.type === 'audio' || !TR.animated(o, 'vis') || TR.shown(o, tree.localTime(o)), vis = o.type === 'audio' ? (o.hidden ? 'mute' : 'spk') : (o.hidden || !seen ? 'eyeOff' : 'eye'); // the eye: hidden, or hidden here by its Shown keys
+      const visBtn = o.isMask ? `<button class="ib sm lead${o.maskVisible ? '' : ' on'}" data-act="maskvis" title="${o.maskVisible ? 'Mask shape visible (behind). Click to hide it' : 'Mask shape hidden. Click to show it behind the masked layers'}">${SB.icon(o.maskVisible ? 'eye' : 'eyeOff')}</button>` : `<button class="ib sm lead${o.hidden || !seen ? ' on' : ''}" data-act="vis" title="${o.type === 'audio' ? (o.hidden ? 'Unmute' : 'Mute') : o.hidden ? 'Hidden. Click to show it' : TR.animated(o, 'vis') ? (seen ? 'Shown here. Click to hide it from the playhead on (a Shown keyframe)' : 'Hidden here by its Shown keys. Click to show it from the playhead on') : 'Click to hide it (with Auto key on, from the playhead on: a Shown keyframe)'}">${SB.icon(vis)}</button>`;
       const badge = o.seq ? `<span class="cl-badge">${o.children.length} layer${o.children.length === 1 ? '' : 's'}</span>${shotBars(o, z)}` : g ? `<span class="cl-badge">${o.children.length} layer${o.children.length > 1 ? 's' : ''}</span>` : def.frames && o.frames.length > 1 ? `<span class="cl-badge">${o.frames.length} frames</span>` : '';
       const extra = (o.kloop ? `<span class="cl-badge" title="Loop keyframes: they start again after the last one">↻ loop</span>` : '') + (o.isMask ? `<span class="cl-badge">mask · ${o.isMask === 'out' ? 'outside' : 'inside'}</span>` : '') + SB.timeline.extraBadges.map(f => f(o) || '').join('');
       const bad = SB.targets ? SB.targets.issues(o) : []; // things this screen's format can't carry: the row is marked red
@@ -518,7 +520,7 @@
         if (b.dataset.act === 'gfold') { const k = o.id + '|' + row.dataset.g; if (e.altKey) { const all = [...inner.querySelectorAll(`.tl-row.subh[data-id="${o.id}"]`)].map(r => o.id + '|' + r.dataset.g), shut = !folds.has(k); all.forEach(x => shut ? folds.add(x) : folds.delete(x)); } else if (folds.has(k)) folds.delete(k); else folds.add(k); return render(); }
         if (b.dataset.act === 'fxon' || b.dataset.act === 'fxset') { const fx = (o.effects || []).find(x => x.id === row.dataset.fx); if (!fx) return; return b.dataset.act === 'fxon' ? SB.fx.setOn(o, fx, fx.on === false) : SB.fx.settings(o, fx, b); }
         if (SB.timeline.acts && SB.timeline.acts[b.dataset.act]) return SB.timeline.acts[b.dataset.act](o, b);
-        if (b.dataset.act === 'vis') SB.ops.setHidden(items, !o.hidden);
+        if (b.dataset.act === 'vis') SB.ops.eye(items, o);
         if (b.dataset.act === 'lock') SB.ops.setLocked(items, !o.locked);
         if (b.dataset.act === 'fold') { o.collapsed = !o.collapsed; SB.commit(); }
         if (b.dataset.act === 'open') tree.enter(o);

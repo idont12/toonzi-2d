@@ -1361,3 +1361,8 @@ body.ts-open .toast { z-index: 930; }
 @keyframes inst-pulse { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, #7B5CFF 25%, transparent); } }
 .inst-lock, .inst-star { opacity: .55; } .inst-step { margin: 6px 0; } .inst-ico { display: inline-grid; vertical-align: middle; }
 .inst-off { margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+
+
+/* brush editor: start / repeat / end pictures */
+.bm-parts { display: grid; gap: 4px; margin: 6px 0; } .bm-slot { width: 64px; height: 40px; border: 1px solid var(--line); border-radius: 8px; background-color: var(--panel-2); display: grid; place-items: center; padding: 2px; cursor: pointer; }
+.bm-slot img { max-width: 100%; max-height: 100%; } .bm-slot span { font-size: 12px; color: var(--ink-2); } .bm-tex.pop { max-width: 360px; padding: 8px; }

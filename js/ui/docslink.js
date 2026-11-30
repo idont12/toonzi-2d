@@ -1,6 +1,5 @@
-/* Documentation from the menus: every right-click (or long-press) menu ends with "Documentation", which opens
-   docs/index.html in a new tab at the part about what you clicked (the timeline, the frames, a rig, a controller…).
-   The logo menu has it too, under Tutorials. SB.docs.open(section) opens a part; section ids are docs/index.html's. */
+/* Documentation: the logo menu's "Documentation" (under Tutorials) opens docs/index.html in a new tab. sectionFor(target)
+   finds the part about what is under the pointer (the timeline, the frames, a rig, a controller…). SB.docs.open(section) opens a part; section ids are docs/index.html's. */
 'use strict';
 (function (SB) {
   const S = SB.state, tree = SB.tree;
@@ -18,18 +17,8 @@
     return S.tool === 'pixel' ? 'pixelart' : 'tools';
   }
   const open = sec => { const url = URL0 + (sec ? '#' + sec : ''); try { window.open(url, '_blank', 'noopener'); } catch (e) { location.href = url; } };
-  const item = sec => ({ label: 'Documentation', icon: 'book', run: () => open(sec) });
 
-  // a right-click (or a long-press menu) marks the next menu that opens: it gets the Documentation item at the end
-  let mark = null; const now = () => performance.now();
-  addEventListener('contextmenu', e => { mark = { at: now(), target: e.target }; }, true);
-  addEventListener('keydown', () => { mark = null; }, true);
-  const wrap = name => { const f = SB.menus[name]; if (f) SB.menus[name] = function (e, ...rest) { if (e && e.target) mark = { at: now(), target: e.target }; return f.call(this, e, ...rest); }; };
-  wrap('stage'); wrap('timeline');
-  const open0 = SB.menu.open;
-  SB.menu.open = (x, y, items, level = 0, anchor, opt) => {
-    if (!level && mark && now() - mark.at < 600 && Array.isArray(items) && items.some(Boolean) && !items.some(it => it && it.label === 'Documentation')) items = items.concat(['-', item(sectionFor(mark.target))]); // the selection is up to date by now
-    if (!level) mark = null; return open0(x, y, items, level, anchor, opt);
-  };
+  // (right-click menus used to end with a Documentation item too; it was taken out in round 98: the logo menu has it, and each
+  // panel's ? buttons open the right part)
   SB.docs = { open, sectionFor, url: URL0 };
 })(window.SB);

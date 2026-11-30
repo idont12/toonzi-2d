@@ -102,6 +102,7 @@ More than one screen (for example screens of different characters, or animations
 | `ax`, `ay` | the pivot (anchor), offset from the center in the layer's own space. A swinging arm: pivot at the shoulder end. |
 | `start`, `dur` | when it appears and for how long (seconds). Default: from 0 to the end of the screen or group. |
 | `hidden` | `true` hides it |
+| `vis` | shown (true by default); key it (`"tracks": { "vis": [{ "t": 0, "v": true, "e": "hold" }, { "t": 1, "v": false }] }`) to make a layer appear and disappear (each action keeps its own keys; Unity and Godot get it as on/off) |
 | `tracks` | keyframes, see below |
 | `effects` | see [Effects](#effects) |
 
@@ -156,8 +157,8 @@ Constraints (`"cons": [{ "type": "follow" | "lookat" | "track" | "copyPos" | "co
 
 `"effects": [{ "type": "popIn", "dur": 0.5 }, { "type": "outline", "color": "#FFFFFF", "size": 8 }]`
 
-- comes in: `fadeIn`, `popIn`, `slideIn` (`dir`), `zoomIn`, `wipeIn`, `blurIn`, `spinIn`, `drawIn` (draws the lines on), `typewriter` (text)
-- goes out (at the layer's end): `fadeOut`, `popOut`, `slideOut`, `zoomOut`, `wipeOut`, `blurOut`, `spinOut`, `drawOut`, `breakOut`
+- comes in: `fadeIn`, `popIn`, `slideIn` (`dir`), `zoomIn`, `wipeIn`, `blurIn`, `spinIn`, `drawIn` (draws the lines on; `"way": "rev"` from their end), `typewriter` (text)
+- goes out (at the layer's end): `fadeOut`, `popOut`, `slideOut`, `zoomOut`, `wipeOut`, `blurOut`, `spinOut`, `drawOut` (`"way": "rev"`: from the start), `breakOut`
 - loops: `shake`, `boil` (hand-drawn wiggle), `wave`, `wobble`, `float`, `pulse`, `jelly`, `spin`, `swing`, `blink`, `rainbow`, `dashFlow`, `drawLoop` (`amt`, `speed`: 1 = normal)
 - looks: `glow` (`amt`, `color`), `blur`, `dirBlur`, `grayscale`, `shadow` (`color`, `opacity` 0–100, `angle`, `distance`, `blur`), `outline` (`color`, `size`), `innerShadow`, `recolor`, `duplicate` (`cols`, `rows`, `dx`, `dy`)
 

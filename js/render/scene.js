@@ -169,6 +169,7 @@
       const o = list[i]; if (skip(o)) continue;
       const u = tree.inner(o, time); let lt = u == null ? NaN : u - o.start; // a cut clip shows nothing between its parts
       if (!(lt >= 0 && lt < o.dur)) { if (!(opt.showSel && opt.showSel.has(o.id))) continue; lt = U.clamp(tree.inner(o, time, true) - o.start, 0, Math.max(0, o.dur - 1e-4)); }
+      if (!TR.shown(o, lt)) continue; // its Shown keys hide it here
       for (const f of scene.before) f(ctx, o, opt, sc);
       if (o.type === 'group') drawGroup(ctx, o, lt, time, M, opt, sc, depth); else drawLeaf(ctx, o, lt, M, opt, sc);
     }
@@ -228,7 +229,7 @@
       t.save(); t.setTransform(Mk);
       if (!iso) { t.globalAlpha = U.clamp(st.opacity, 0, 1); if (st.filters.length) t.filter = st.filters.join(' '); if (st.glow) { t.shadowColor = st.glowColor || glowColor(v); t.shadowBlur = st.glow * sc; } }
       if (st.clip) wipe(t, scene.bounds(v, lt, fi), st.clip);
-      const sopt = Object.assign({ boil: vec ? st.boil : null, prog: st.prog, dash: st.dash, map }, lineMotion(o, v, lt)); // T, amt: animated brushes
+      const sopt = Object.assign({ boil: vec ? st.boil : null, prog: st.prog, progRev: st.progRev, dash: st.dash, map }, lineMotion(o, v, lt)); // T, amt: animated brushes
       if (map && !vec) meshWarp(t, v, fr, st, map, Mk, fi, def, lt);
       else if (fade) { const a0 = t.globalAlpha; t.globalAlpha = a0 * (1 - fade.u); SB.strokes.draw(t, fade.prev, sopt); t.globalAlpha = a0 * fade.u; SB.strokes.draw(t, fr.strokes, sopt); t.globalAlpha = a0; }
       else { if (def.draw) def.draw.call(def, t, v, fr, st, sopt, lt); SB.strokes.draw(t, fr.strokes, sopt); } // lt: the layer's own time (particles)
@@ -339,6 +340,7 @@
     hit(P, list = tree.rootList()) {
       for (const o of list) {
         const def = SB.types.get(o.type); if (!def.visual || def.render === false || o.hidden || o.locked || tree.soloOut(o) || !tree.inRange(o) || (o.isMask && o.id !== S.sel && !o.maskVisible)) continue;
+        if (!TR.shown(o, tree.localTime(o))) continue;
         if (o.type === 'group') { const r = scene.hit(P, o.children); if (r) return r; continue; }
         if (scene.inside(o, P)) return o;
       }

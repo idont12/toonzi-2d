@@ -14,18 +14,6 @@
       h('div.sheet-actions', null, W.btn('Done', () => dlg.close(), { cls: 'primary' }))].filter(Boolean));
   }
   function layerItems(o) { return plain(layerItemsAll(o)); }
-  /** Copy what the current frame shows (or the selected parts) into other frames of the same layer: added on top, or replacing them. */
-  function copyToFrames(o) {
-    const cur = SB.frames.currentIndex(o), fr = o.frames[cur], parts = S.tool === 'points' && S.selStrokes.size ? fr.strokes.filter(s => S.selStrokes.has(s)) : fr.strokes.slice();
-    if (!parts.length) return SB.toast('This frame has nothing drawn yet.');
-    const pick = new Set(), W = SB.w; let replace = false;
-    const list = h('div.ctf-list', null, o.frames.map((f, i) => i === cur ? null : W.check(false, `Frame ${i + 1}${f.name ? ' · ' + f.name : ''}`, v => { if (v) pick.add(i); else pick.delete(i); })));
-    const go = () => { if (!pick.size) return SB.toast('Pick at least one frame.'); pick.forEach(i => { const t = o.frames[i]; const add = parts.map(x => U.deep(x)); t.strokes = replace ? add : t.strokes.concat(add); }); dlg.close(); SB.commit(); SB.toast(`Copied to ${pick.size} frame${pick.size > 1 ? 's' : ''}.`); };
-    const dlg = SB.dialog.sheet([h('h2', null, parts.length < fr.strokes.length ? `Copy ${parts.length} part${parts.length > 1 ? 's' : ''} to frames` : `Copy frame ${cur + 1} to frames`),
-      h('p.hint', null, 'Pick the frames to copy into.'), list,
-      W.row('', W.check(false, 'Replace what those frames have', v => { replace = v; })),
-      h('div.sheet-actions', null, W.btn('Cancel', () => dlg.close(), { cls: 'ghost' }), W.btn('Copy', go, { cls: 'primary' }))]);
-  }
   /** Tween to frame by frame: how long each picture holds, or how many pictures. */
   function tweenToFrames(items) {
     const W = SB.w, fps = S.project.fps; let mode = 'every', every = 2, count = 6;
@@ -65,10 +53,9 @@
       items.some(x => x.tlColor) && { label: 'Remove its color', run: () => { items.forEach(x => delete x.tlColor); SB.commit(); } },
       o.seq && { label: 'Open shot', kbd: 'Double-click', run: () => tree.enter(o) },
       { label: 'Duplicate', kbd: K('dup'), run: () => ops.duplicate() },
-      { label: 'Copy', kbd: K('copy'), run: ops.copy }, S.clip && { label: 'Paste', kbd: K('paste'), run: ops.paste },
+      { label: 'Copy', icon: 'copy', sub: [{ label: 'Copy', kbd: K('copy'), run: ops.copy }, '-', { label: 'Copy as PNG picture', run: () => ops.copyAs(items, 'png') }, { label: 'Copy as SVG', run: () => ops.copyAs(items, 'svg') }] }, S.clip && { label: 'Paste', kbd: K('paste'), run: ops.paste },
       { label: 'Delete', kbd: K('del'), run: () => ops.remove() },
       !many && (o.effects || []).length && { label: 'Remove an effect', icon: 'trash', sub: [...o.effects.map(e => ({ label: (SB.effects.get(e.type) || { label: e.type }).label, run: () => { SB.fx.remove(o, e.id); SB.commit(); } })), '-', { label: 'All effects and transitions', run: () => { o.effects = []; TR.drop(o, 'fx:'); SB.commit(); } }] },
-      !many && def.frames && o.frames && o.frames.length > 1 && { label: S.tool === 'points' && S.selStrokes.size ? 'Copy the selected parts to frames…' : 'Copy this drawing to frames…', icon: 'copy', run: () => copyToFrames(o) },
       items.some(x => Object.keys(x.tracks || {}).some(id => x.tracks[id].length > 1 && TR.type(id) !== 'bool' && TR.type(id) !== 'int')) && { label: 'Tween to frame by frame…', icon: 'frames', run: () => tweenToFrames(items) },
       !many && (SB.frames.bakeable(o) || (o.type === 'shape' && o.frames && o.frames.length > 1 && (o.tracks.frame || []).some(k => k.morph))) && { label: 'Bake into frames…', icon: 'frames', run: () => bakeFrames(o) },
       tree.inRange(o) && !many && { label: 'Cut at the playhead', kbd: K('split'), run: () => ops.split(o) },
@@ -114,8 +101,10 @@
       ...SB.menus.extra.flatMap(f => [].concat(f(o, items))),
       '-',
       { label: S.solo ? 'Show all layers in the timeline' : 'Show only this in the timeline', run: () => { S.solo = S.solo ? null : new Set(items.map(x => x.id)); if (S.solo) { S.multi.forEach(id => { if (tree.soloOut(tree.find(id) || {})) S.multi.delete(id); }); SB.toast('The other layers are locked until you show all layers again.'); } SB.invalidate(); SB.dirty(); } },
-      { label: o.hidden ? (o.type === 'audio' ? 'Unmute' : 'Show') : (o.type === 'audio' ? 'Mute' : 'Hide'), run: () => ops.setHidden(items, !o.hidden) },
+      { label: o.hidden ? (o.type === 'audio' ? 'Unmute' : 'Show') : (o.type === 'audio' ? 'Mute' : 'Hide'), run: () => ops.setHidden(items, !o.hidden) }, // (everywhere, no keyframe)
       { label: o.locked ? 'Unlock' : 'Lock', run: () => ops.setLocked(items, !o.locked) },
+      SB.types.get(o.type).visual && o.type !== 'audio' ? (() => { const TR = SB.tracks, on = TR.shown(o, tree.localTime(o)); return { label: on ? 'Disappear from here (key)' : 'Appear from here (key)', title: 'Keys Shown at the playhead: the layer disappears (or appears) from here on, in this action. Frame by frame with actions: one drawing per pose, shown when it is its turn',
+        run: () => ops.setShown(items, !on) }; })() : null,
     ];
   }
   /** Frame keyframes of a drawing (frame library): morph from this key's frame to the next key's frame, over the time between them. */

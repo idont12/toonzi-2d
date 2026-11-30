@@ -323,7 +323,7 @@
         <li><strong>Snapping and guides:</strong> the magnet in the top bar (or <kbd>;</kbd>). Hold <kbd>Alt</kbd> to switch it for one drag.</li>
         <li><strong>Move around:</strong> hold <kbd>Space</kbd> and drag, use the middle mouse button, or pick the Hand tool.</li>
       </ul>
-      <p>Hover over any button for a tip. The small <strong>?</strong> buttons open help for a panel. Every right-click (or long-press) menu ends with <strong>Documentation</strong>, which opens this page at the part about what you clicked.</p>
+      <p>Hover over any button for a tip. The small <strong>?</strong> buttons open help for a panel. Logo menu › <strong>Documentation</strong> opens this page.</p>
     </section>
 
     <!-- ===================================================== -->
@@ -349,7 +349,7 @@
       <div class="grid">
         <div class="card wide"><h4>Brush <kbd>B</kbd> <span class="id">brush</span></h4>
           <p>Draw freehand on the selected drawing.</p>
-          <ul><li>The <strong>brush chip</strong> picks or edits brushes. Set color and size (<kbd>[</kbd> and <kbd>]</kbd> change the size).</li><li><strong>Detailed</strong> keeps every wiggle; <strong>Simple curve</strong> makes a clean path with a few editable points (close it and Fill colors its inside).</li><li><strong>Smoothing</strong> and <strong>Stabilize</strong> (with a Rope length) steady a shaky hand. <strong>Pressure</strong> shows when you use a pen.</li><li><strong>Mirror</strong> draws everything again across a line; drag its dots to move or turn the line.</li><li>Hold <kbd>Ctrl</kbd> and drag across loose ends to trim them.</li></ul></div>
+          <ul><li>The <strong>brush chip</strong> picks or edits brushes (animated brushes are marked <em>animated</em>). In <em>Edit brushes…</em> every brush is made of settings, in four kinds: <strong>Solid</strong> (Softness from sharp to airbrush; Ends round, square or flat), <strong>Texture</strong> (grain inside the line, or a picture along it: copies on the line or beside it, left and right in turn like leaves on a vine, with a stem, an angle and a color change; stretched; repeating; or <em>Start, repeat, end</em>: a start picture, one that repeats and an end, like Illustrator’s pattern brush, see the Arrow brush), <strong>Bristles</strong> (how many, how dry, the wash under them) and <strong>Broken line</strong> (dashes, or sketchy lines with their roughness). A picture's color can be the line color, the line color with the picture's shading kept (for pictures drawn in grays, like the Rope), or its own colors. Change a brush in <em>Edit brushes…</em> and the lines you drew with it get the new look too (lines whose dashes you changed yourself keep theirs). Set color and size (<kbd>[</kbd> and <kbd>]</kbd> change the size).</li><li><strong>Detailed</strong> keeps every wiggle; <strong>Simple curve</strong> makes a clean path with a few editable points (close it and Fill colors its inside).</li><li><strong>Smoothing</strong> and <strong>Stabilize</strong> (with a Rope length) steady a shaky hand. <strong>Pressure</strong> shows when you use a pen.</li><li><strong>Mirror</strong> draws everything again across a line; drag its dots to move or turn the line.</li><li>Hold <kbd>Ctrl</kbd> and drag across loose ends to trim them.</li></ul></div>
         <div class="card"><h4>Fill brush <kbd>Shift</kbd>+<kbd>G</kbd> <span class="id">fillbrush</span></h4>
           <p>Paint solid shapes with no outline. Draw around an area and it fills with the color. The result is an editable filled path.</p></div>
         <div class="card"><h4>Eraser <kbd>E</kbd> <span class="id">eraser</span></h4>
@@ -438,9 +438,9 @@
       </ul>
 
       <h3>The timeline bar</h3>
-      <p>Buttons, left to right in the default layout: <strong>Go to start</strong>, <strong>Previous key</strong>, <strong>Back one frame</strong>, <strong>Play</strong>, <strong>Next key</strong>, <strong>Forward one frame</strong>, <strong>Loop</strong>, the <strong>Time</strong> display, <strong>Onion skin</strong>, <strong>Frame view</strong>, <strong>Whole frames</strong>, <strong>Record voice</strong>, <strong>Record motion</strong>, <strong>Interactions</strong>, <strong>Add keyframe</strong>, <strong>Blank keyframe</strong>, <strong>Auto key</strong>, and a <strong>Zoom</strong> slider. The <strong>⋯</strong> button lets you choose and order them. Other styles are in <em>Settings › Appearance › Timeline bar</em>.</p>
+      <p>Buttons, left to right in the default layout: <strong>Go to start</strong>, <strong>Previous key</strong>, <strong>Back one frame</strong>, <strong>Play</strong>, <strong>Next key</strong>, <strong>Forward one frame</strong>, <strong>Loop</strong>, the <strong>Time</strong> display, <strong>Onion skin</strong>, <strong>Frame view</strong>, <strong>Record voice</strong>, <strong>Record motion</strong>, <strong>Interactions</strong>, <strong>Add keyframe</strong>, <strong>Blank keyframe</strong>, <strong>Auto key</strong>, and a <strong>Zoom</strong> slider. The <strong>⋯</strong> button lets you choose and order them. Other styles are in <em>Settings › Appearance › Timeline bar</em>.</p>
       <ul>
-        <li><strong>Frame view</strong> counts frames instead of seconds. <strong>Whole frames</strong> keeps the playhead, keys and clips on exact frames.</li>
+        <li><strong>Frame view</strong> counts frames instead of seconds, and keeps the playhead, keys and clips on whole frames (never between two).</li>
         <li><strong>Record voice</strong> records from your microphone as a new audio layer.</li>
         <li>Press <kbd>Space</kbd> to play or pause; <kbd>Home</kbd> and <kbd>End</kbd> go to the start and end.</li>
       </ul>
@@ -463,7 +463,13 @@
         <li><strong>Onion skin</strong> is a button in the timeline bar. Drag its ends on the ruler to show more or fewer frames. <em>Settings › Appearance › Onion skin</em> sets frames before, frames after, their colors and the strength.</li>
         <li>Onion skin works for movement too, not only drawings: select a layer that moves with keyframes, a rig (it shows the layers the rig moves) or a controller (the layers it drives). Ghosts of where it was a few frames before (pink) and will be after (green) show around it; your current pose stays clear. <em>Motion: every</em> in the same settings sets how many frames apart the ghosts are (3 by default). A drawing with several frames that also moves shows both: its next and previous drawings, and where it is a few frames away.</li>
         <li><strong>Blank keyframe</strong> (<kbd>Shift</kbd>+<kbd>K</kbd>) starts an empty frame from the playhead on.</li>
-        <li>Right-click the layer for <em>Tween to frame by frame…</em> (turns smooth motion into held pictures, like drawn animation), <em>Bake into frames…</em> (turns morphs and animated lines into real frames) and <em>Copy this drawing to frames…</em>.</li>
+        <li>With playback set to <em>Hold</em> (a frame library), the frames bar also has the frame-by-frame tools below and the frame switch controller button; other modes keep the bar short. Onion skin's button is in the timeline bar (a layer that isn't shown at the playhead has no onion skin).</li>
+        <li><strong>Straight ahead:</strong> <strong>Next drawing</strong> (<kbd>N</kbd>, in the frames bar on Hold) moves the playhead on and starts a new drawing there with its own keyframe, with onion skin on. In the other modes (Loop, Play once, Ping-pong) <kbd>N</kbd> adds a new frame at the end of the frames and shows it. Choose how long each drawing stays (<em>on 1s</em>, <em>on 2s</em>…) and whether it starts blank or as a copy of the one before (the copy button). <strong>Key poses first:</strong> draw the main drawings on their frames, then put the playhead between two of them and draw: with Auto key on, the in-between gets its own new frame, placed between them in the library.</li>
+        <li><strong>Tidy</strong> (in the frames bar, when needed) puts a frame library in the order the frames play and removes frames nothing shows. Every keyframe, action, controller point and mouth shape keeps its drawing.</li>
+        <li>The previous and next frame buttons grey out at the first and last frame.</li>
+        <li>The <strong>eye</strong> in the layer list shows and hides a layer. On a layer with Shown keys (or with Auto key on, past the layer's start) a click keys <strong>Shown</strong> at the playhead, so the layer disappears or appears from there on, and the eye shuts wherever the keys hide it. Otherwise it simply hides the layer everywhere (right-click › Hide does that too).</li>
+        <li><strong>Frame by frame in actions:</strong> each action keeps its own Frame keyframes, so one drawing layer can show different drawings in Idle, Walk and Jump. Or use one layer per pose and key <strong>Shown</strong> (Properties › Appearance, or right-click › <em>Disappear from here</em>): each action keys which one shows. Shown keys go to Unity and Godot as on and off.</li>
+        <li>Right-click the layer for <em>Tween to frame by frame…</em> (turns smooth motion into held pictures, like drawn animation), <em>Bake into frames…</em> (turns morphs and animated lines into real frames).</li>
         <li>On a Frame keyframe, right-click › <em>Morph to the next keyframe</em> makes the drawing morph between two frames.</li>
       </ul>
     </section>
@@ -480,6 +486,7 @@
         <li><strong>Arrange</strong> (with two or more layers): Align left, centers, right, tops, middles, bottoms; Spread across or down evenly; Bring to front, Bring forward, Send backward, Send to back.</li>
         <li><strong>Combine into one drawing</strong> (<kbd>Ctrl</kbd>+<kbd>E</kbd>) merges drawings; <em>Split back into layers</em> undoes it.</li>
         <li><kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates, <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd> copy, cut and paste, <kbd>Ctrl</kbd>+<kbd>A</kbd> selects all.</li>
+        <li>Right-click layers › <strong>Copy</strong> › <em>Copy as PNG picture</em> or <em>Copy as SVG</em> puts them on the clipboard as a picture (as they look at the playhead, cropped to them) to paste in other apps: Figma, Illustrator, Photoshop, a document. If the browser won't allow the clipboard, the file is saved instead.</li>
         <li><strong>Video and audio:</strong> import a file and it is a clip you trim and cut. Right-click a video › <em>Split sound into its own layer</em>, and <em>Hold this frame</em> to freeze it.</li>
       </ul>
       <h3>Shots</h3>
@@ -521,6 +528,7 @@
           <tr><td>Looks</td><td>Glow, Blur, Directional blur, Black &amp; white, Drop shadow, Outline, Inner shadow, Change color, Duplicate (grid)</td></tr>
         </tbody>
       </table></div>
+      <p><strong>Draw on</strong> and <strong>Draw off</strong> each have their own <em>Direction</em>: from the line's start to its end, or from its end back to its start (the lines draw on in that order too).</p>
       <p><strong>Timing:</strong> open a layer's rows (the triangle by its name) to see <em>Effect timing</em>: drag a transition's bar anywhere on the layer's clip, also onto a piece of a cut clip further along, and drag its ends to change the length. Move the playhead through it to watch its progress (with any tool; while you draw a stroke, effects that move the layer pause so the stroke lands where you draw).</p>
       <h3>Make your own</h3>
       <ul>

@@ -16,6 +16,7 @@
     const rows = U.$$('#framesBar .thumbs[data-oid]'), key = rows.map(r => { const o = tree.find(r.dataset.oid); return o && tree.inRange(o) ? F.index(o, tree.rawLocal(o)) : -1; }).join(',');
     if (key === lastI && !S.frameOverride) return; lastI = key;
     rows.forEach(r => { const o = tree.find(r.dataset.oid), i = o && tree.inRange(o) ? F.index(o, tree.rawLocal(o)) : -1; r.querySelectorAll('.th[data-fi]').forEach(b => b.classList.toggle('on', +b.dataset.fi === i)); });
+    U.$$('#framesBar [data-fb]').forEach(b => { const o = tree.find(b.dataset.oid); if (o) stepState(b, o); });
   }
   /** Frame library: with Auto key on, picking a frame keys it at the playhead.
       Without it, an existing key at the playhead is changed, a layer with no frame keys
@@ -120,6 +121,18 @@
     if (k !== 'c' && k !== 'v' && k !== 'd') return; if (!sel()) return; e.preventDefault(); e.stopPropagation();
     if (k === 'c') copyFrame(); else if (k === 'v') pasteFrame('after'); else dupFrame();
   }, true);
+  /** Straight ahead: Next drawing (N) steps on and starts a new frame; how far (on ones, twos, threes) and blank or a copy.
+      Tidy puts a frame library in timeline order and drops frames nothing shows. */
+  function aheadTools(o) {
+    const nx = W.btn('Next drawing', () => F.ahead(o), { cls: 'sm', icon: 'keyBlank', title: `Next drawing (${SB.keys ? SB.keys.label('drawAhead') : 'N'}): move ${S.fbStep || 2} frame${(S.fbStep || 2) > 1 ? 's' : ''} on and start a new drawing there, with onion skin. For straight-ahead animation; between two drawings it makes an in-between` });
+    const step = W.select(String(S.fbStep || 2), [['1', 'on 1s'], ['2', 'on 2s'], ['3', 'on 3s'], ['4', 'on 4s']], v => { S.fbStep = +v; SB.prefs.save(); SB.invalidate('frames'); }, 'How many frames each drawing stays (on twos: 12 drawings a second at 24 fps)'); step.className = 'mini';
+    const cp = W.iconBtn('copy', S.fbCopy ? 'Next drawing starts as a copy of the one before (click: start blank)' : 'Next drawing starts blank (click: start as a copy of the one before)', () => { S.fbCopy = !S.fbCopy; SB.prefs.save(); SB.invalidate('frames'); }, S.fbCopy ? 'sm on' : 'sm');
+    const plan = F.tidyPlan(o), tidy = plan ? W.btn('Tidy', () => F.tidy(o), { cls: 'sm ghost', icon: 'sort', title: `Tidy the frames: put them in the order they play${plan.drop ? ` and remove ${plan.drop} frame${plan.drop > 1 ? 's' : ''} nothing shows` : ''} (every keyframe keeps its drawing)` }) : null;
+    return [nx, step, cp, tidy];
+  }
+  /** Previous / next frame: greyed out when there is no frame that way (one frame, or at the first or the last). */
+  function stepBtn(o, k) { const b = W.iconBtn(k === 'prev' ? 'left' : 'right', k === 'prev' ? 'Previous frame (,)' : 'Next frame (.)', () => F.act(k), 'sm'); b.dataset.fb = k; b.dataset.oid = o.id; stepState(b, o); return b; }
+  function stepState(b, o) { const n = o.frames.length, i = tree.inRange(o) ? F.currentIndex(o) : 0, off = b.dataset.fb === 'prev' ? i <= 0 : i >= n - 1; b.disabled = off; b.title = off ? (n <= 1 ? 'Only one frame: add frames to step through them' : b.dataset.fb === 'prev' ? 'This is the first frame' : 'This is the last frame') : b.dataset.fb === 'prev' ? 'Previous frame (,)' : 'Next frame (.)'; }
   /** Selected layers that have frames (drawings, pixel art, shapes, text, pictures). */
   const frameLayers = () => tree.selected().filter(o => SB.types.get(o.type).frames && o.frames);
   /** Make o the main selected layer (keeping the others), so the frame buttons act on it. */
@@ -151,14 +164,14 @@
       h('div.fb-label', { title: `${o.name} (${kind})`, onclick: full ? null : () => focusRow(o) }, h('b', null, lib ? 'Frame library' : 'Frames'), h('span', null, o.name)),
       h('div.thumbs', { dataset: { oid: o.id } }, ...thumbs, h('button.th.add', { type: 'button', title: 'Add a blank frame after this one', html: SB.icon('plus'), onclick: () => { focusRow(o); F.act('add'); } })),
       full ? h('div.fb-tools', null,
-        W.iconBtn('left', 'Previous frame (,)', () => F.act('prev'), 'sm'), W.iconBtn('right', 'Next frame (.)', () => F.act('next'), 'sm'),
+        stepBtn(o, 'prev'), stepBtn(o, 'next'),
         W.iconBtn('copy', 'Duplicate this frame', () => F.act('dup'), 'sm'), W.iconBtn('trash', 'Delete this frame', () => F.act('del'), 'sm'),
         h('span.vsep'), mode,
         lib && n > 1 && SB.frameSwitch ? (() => { const fs = SB.tree.all().find(c => c.type === 'null' && c.frameSwitch === o.id);
           return W.iconBtn('ctrl', fs ? `Select its frame switch controller (${fs.name})` : 'Make a frame switch controller: a knob with one point per frame (key it, or let Lip sync key it)', () => fs ? SB.tree.select([fs.id]) : SB.frameSwitch.make(o), 'sm'); })() : null,
-        fps,
-        W.iconBtn('onion', 'Onion skin: see the frames before and after', () => { S.onion = !S.onion; SB.prefs.save(); SB.invalidate('frames', 'timeline'); SB.dirty(); }, S.onion ? 'sm on' : 'sm'),
-        h('span.hint', null, n > 1 ? (lib ? (S.autoKey ? 'Click a frame to key it at the playhead' : 'Click a frame to show it. Auto key or the key button keeps it') : `${U.r2((F.units(o) || n) / o.fps)}s ${o.play === 'loop' ? 'per loop' : 'long'}`) : 'Add frames to animate'))
+        fps, // (onion skin: its button in the timeline bar)
+        lib ? h('span.vsep') : null, ...(lib ? aheadTools(o) : []), // Hold only: drawing frame by frame (next drawing, how long each stays, start as a copy, tidy)
+        n > 1 && !lib ? h('span.hint', null, `${U.r2((F.units(o) || n) / o.fps)}s ${o.play === 'loop' ? 'per loop' : 'long'}`) : n <= 1 ? h('span.hint', null, 'Add frames to animate') : null)
         : h('div.fb-tools', null, mode, fps, h('span.hint', null, kind))];
   }
   SB.panel('frames', () => {

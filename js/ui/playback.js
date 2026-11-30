@@ -5,8 +5,8 @@
   const U = SB.util, S = SB.state, TR = SB.tracks, tree = SB.tree;
 
   const Tm = SB.time = {
-    /** Whole frames only (timeline in frames, with "Only whole frames" on). */
-    locked: () => !!(S.tlFrames && S.frameLock),
+    /** Whole frames only: with the frame view on, the playhead, keyframes and clips stop on frames. */
+    locked: () => !!S.tlFrames,
     q(t) { const f = S.project.fps; return Tm.locked() ? Math.round(t * f + 1e-6) / f : t; },
     /** A layer's local time moved onto the nearest whole frame of the main timeline. */
     qLocal(o, lt) { if (!Tm.locked()) return lt; const m = tree.mainAt(o, lt); return lt + (Tm.q(m) - m); },

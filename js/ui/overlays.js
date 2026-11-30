@@ -81,7 +81,7 @@
   }
   /** Onion skin: neighbouring frames of the selected layer, tinted. */
   function onion(O) {
-    const o = tree.sel(), on = S.onionOpt; if (!S.onion || S.playing || !o || tree.hidden(o)) return;
+    const o = tree.sel(), on = S.onionOpt; if (!S.onion || S.playing || !o || tree.hidden(o) || !SB.tracks.shown(o, tree.localTime(o))) return; // not shown here (its Shown keys): no onion skin either
     motionOnion(O, o); // where it moves (keyframes, a rig, a controller)…
     if (!SB.types.get(o.type).frames || o.frames.length < 2 || !tree.inRange(o)) return; // …and, frame by frame, its next and previous drawings
     const n = o.frames.length, i = SB.frames.index(o, tree.rawLocal(o)), wrap = o.play !== 'once' && o.play !== 'library', seen = new Set([i]), c = O.c;
