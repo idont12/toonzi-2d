@@ -1110,6 +1110,10 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 100 changes
+
+- **No dashed box while you draw.** With a drawing tool (Brush, Eraser, Fill brush, Fill, Pixel brush, Pen, Smooth, Width, Pull, Gradient) the dashed purple box around the selected layer no longer shows, so it doesn't get in the way of your lines. Other tools (Bones, Hand…) still show it.
+
 ## Round 99 changes
 
 - **Draw on and Draw off keep their own direction.** With both on one layer, the Direction of one changed the other too (Draw off's setting won even during Draw on). Now the transition that is drawing the lines at that moment sets their direction.

@@ -12,7 +12,7 @@
       if (S.exporting) return;
       for (const f of OV.under) f(O); // the board: other screens (js/ui/board.js)
       outside(O); onion(O);
-      if (S.tool !== 'select' && S.tool !== 'points') dashedSelection(O);
+      if (S.tool !== 'select' && S.tool !== 'points' && !DRAWING_TOOLS.has(S.tool)) dashedSelection(O); // no box around what you draw on
       for (const f of OV.extra) f(O); // rigs, controllers, physics (js/rig/ui.js)
       const t = SB.tool.cur(); if (t.overlay) t.overlay(O);
       if (S.tool === 'select') SB.motionPath.draw(O);
@@ -67,6 +67,7 @@
       c.restore();
     },
   };
+  const DRAWING_TOOLS = new Set(['brush', 'eraser', 'fillbrush', 'fill', 'pixel', 'pen', 'smooth', 'width', 'pull', 'gradient', 'trim']);
   function dashedSelection(O) {
     const c = O.c; for (const m of tree.selected()) {
       if (!SB.types.get(m.type).visual || SB.types.get(m.type).render === false || tree.hidden(m)) continue; const box = SB.scene.box(m); if (!box) continue;
