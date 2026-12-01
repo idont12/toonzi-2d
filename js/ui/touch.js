@@ -56,7 +56,7 @@
     a.appendChild(h('aside.tui-side', { id: 'tuiSide', 'aria-label': 'Side panel' },
       h('div.tui-side-head', null, cat, W.iconBtn('x', 'Close the panel', () => X.side(false))),
       h('div.tui-side-body', { id: 'tuiSideBody' }, h('div.tui-layers', { id: 'tuiLayers' }))));
-    U.$('#stageWrap').appendChild(h('div.tui-tools', { id: 'tuiTools', role: 'toolbar', 'aria-label': 'Tools' }));
+    U.$('#stageWrap').appendChild(h('div.tui-tools', { id: 'tuiTools', role: 'toolbar', 'aria-label': 'Tools', oncontextmenu: e => { e.preventDefault(); e.stopPropagation(); } }));
     U.$('#stageWrap').appendChild(h('button.tui-unhide', { type: 'button', id: 'tuiUnhide', title: 'Show the tools', 'aria-label': 'Show the tools', html: SB.icon('eye'), onclick: () => X.toggleClean(false) }));
     new ResizeObserver(() => placeBar()).observe(U.$('#stageWrap'));
     // tapping the frame shown again opens its menu (copy, paste, duplicate…), like FlipaClip
@@ -91,7 +91,7 @@
   /** The right-click menu without right-clicking: for the selection (or the picked drawing parts, or the stage). Long-press on the stage opens it too. */
   X.menu = b => { const r = b.getBoundingClientRect(), o = sel(), x = r.left, y = r.top - 6;
     if (o && !(S.tool === 'points' && S.selStrokes.size)) SB.menu.open(x, y, SB.menus.layerItems(o)); else SB.menus.stage({ clientX: x, clientY: y, target: b }); };
-  function holdable(b, onHold) { let t = 0; b.addEventListener('pointerdown', () => { clearTimeout(t); t = setTimeout(() => { b._held = true; onHold(b); }, 450); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => clearTimeout(t))); b.addEventListener('click', e => { if (b._held) { b._held = false; e.stopImmediatePropagation(); } }, true); b.addEventListener('contextmenu', e => { e.preventDefault(); clearTimeout(t); onHold(b); }); return b; }
+  function holdable(b, onHold) { let t = 0; b.addEventListener('pointerdown', () => { clearTimeout(t); t = setTimeout(() => { b._held = true; onHold(b); }, 450); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => clearTimeout(t))); b.addEventListener('click', e => { if (b._held) { b._held = false; e.stopImmediatePropagation(); } }, true); b.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); clearTimeout(t); if (!b._held) onHold(b); }); return b; }
   const big = (icon, label, run, off) => { const b = h('button.tui-act', { type: 'button', title: label, 'aria-label': label, html: SB.icon(icon) + `<span>${label}</span>`, onclick: run }); b.disabled = !!off; return b; };
   function actions(withLabels) {
     const mk = withLabels ? big : (i, l, r, off) => { const b = W.iconBtn(i, l, r); b.disabled = !!off; return b; };
@@ -235,15 +235,15 @@
   const COMPLEX = /effect|transition|mask|bone|rig|constraint|physic|driv|control|warp|interact|keyfram|action|path|sound|lip|export|weight|collision|follow/i;
   function showSide() {
     if (!X.on()) return; const a = app(), cat = U.$('#tuiSide .tui-cat'), ins = U.$('#inspector'), lay = U.$('#tuiLayers'); if (!cat || !ins) return;
-    const simple = X.view() === 'simple', secs = [...ins.querySelectorAll('section.sec')].filter(s => !s.parentElement.closest('section.sec'));
+    const secs = [...ins.querySelectorAll('section.sec')].filter(s => !s.parentElement.closest('section.sec'));
     const opts = [['layers', 'Layers']], keyOf = s => s.dataset.key, title = s => (s.querySelector('h3 .grow') || s.querySelector('h3') || {}).textContent || keyOf(s);
-    secs.forEach(s => { if (!simple || !COMPLEX.test(keyOf(s) + ' ' + title(s))) opts.push([keyOf(s), title(s)]); });
+    secs.forEach(s => opts.push([keyOf(s), title(s)])); // every part of the settings, in both views
     opts.push(['all', 'Every setting']);
     let cur = T().side; if (!opts.some(o => o[0] === cur)) cur = opts[1] ? opts[1][0] : 'layers';
     cat.replaceChildren(...opts.map(([k, v]) => h('option', { value: k, selected: k === cur }, v)));
     a.dataset.tuiside = cur === 'layers' ? 'layers' : 'props';
     if (cur === 'layers') renderLayers();
-    secs.forEach(s => { const show = cur === 'all' ? !(simple && COMPLEX.test(keyOf(s) + ' ' + title(s))) : keyOf(s) === cur; s.hidden = !show; if (show && cur !== 'all') s.classList.remove('closed'); });
+    secs.forEach(s => { const show = cur === 'all' || keyOf(s) === cur; s.hidden = !show; if (show && cur !== 'all') s.classList.remove('closed'); });
     lay.hidden = cur !== 'layers';
   }
   X.showSide = showSide;

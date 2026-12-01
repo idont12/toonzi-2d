@@ -1110,6 +1110,21 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 104 changes
+
+- **Pick the frame rate when you start.** The start dialog (New project) has **Frame rate**: 8, 12, 24, 30, 60 or any number. It sets the screen's frame rate and the speed of new drawings (when they loop, play once or ping-pong). Project settings › Timing has **New drawings** to change that speed later. Files that don't say a drawing's speed still open at 8 fps.
+- **Touch studio: holding a tool button no longer opens the stage's right-click menu**; it only shows the tools inside the button.
+- **Long-press a path with Points to act on it.** With the Points tool, a long-press on a line or path picks it and opens the menu for the picked parts (join, order, boolean, new layer, delete…). Pick several with a drag around them first, then long-press one of them.
+- **Big stage: an onion skin button** next to + Frame.
+- **Big stage: no Edit | Preview switch** on the stage any more (Escape still leaves a preview).
+- **Points bar: no Done and no order buttons.** Bring to front / send back are in the right-click menu (Order).
+- **Touch studio: a simpler rig bar.** Pose | Bones, how a drag poses (turn, move, scale), Key, and ⋯ for weights, controllers, planted feet, mirror posing, lock and always show.
+- **Touch studio: every settings category in the side panel**, in Simple view too: Rig, Effects, Transitions, Physics, Controls, Mask and the rest.
+
+## Round 103 changes
+
+- **A Shown row in the animation rows.** Open a layer's animation rows in the timeline: the Transform group now starts with **Shown**, the layer's show / hide keys. A green bar shows when the layer is on screen, the diamonds are its keys, the box turns it on or off at the playhead (with Auto key, or then press its key button), and the key button adds or removes a key there. The eye on the layer and this row are the same keys.
+
 ## Round 102 changes
 
 - **Touch studio: a Menu button.** The bottom bar (sideways: the top bar) has **Menu**: everything right-click does, for the selected layer (or the stage, or the drawing parts you picked). A long-press on the stage still opens it, and now allows a bit more finger wobble (14 px) before it counts as a drag.

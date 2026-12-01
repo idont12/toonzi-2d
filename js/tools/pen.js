@@ -347,7 +347,7 @@
   }
   SB.tools.add({
     id: 'points', label: 'Points', icon: 'points', key: 'A', tip: 'Edit the points of drawings and paths', cursor: 'default',
-    down: partsDown, move: partsMove, up: partsUp, dbl: partsDbl, cancel: () => { const d = SB.tool.drag; if (d && d.cancel) d.cancel(); else SB.revert(); }, edit: partEdit,
+    down: partsDown, move: partsMove, up: partsUp, dbl: partsDbl, cancel: () => { const d = SB.tool.drag; if (d && d.cancel) d.cancel(); else if (d && (d.kind === 'parts' || d.kind === 'marquee') && !d.moved && !d.P1) SB.tool.drag = null; /* a long-press: keep what it picked, for the menu */ else SB.revert(); }, edit: partEdit,
     leave() { S.selStrokes.clear(); S.selPt = null; S.selPts = []; },
     overlay(O) { SB.overlays.parts(O); SB.framebox.overlay(O); SB.overlays.marquee(O); },
     bar() {
@@ -383,9 +383,9 @@
         W.btn('New layer', e => { const r = e.currentTarget.getBoundingClientRect(); SB.menu.open(r.left, r.bottom + 4, [
           { label: `Copy to a new layer (${SB.keys.label('partsCopy')})`, run: () => SB.ops.partsToLayer(true) },
           { label: `Move to a new layer (${SB.keys.label('partsMove')})`, run: () => SB.ops.partsToLayer(false) }]); }, { cls: 'sm', icon: 'plus', title: 'Put these parts on their own layer: a copy, or moved out' }),
-        h('span.vsep'), W.iconBtn('front', 'Bring to front (in front of the other parts)', () => partEdit('order', 'front'), 'sm'), W.iconBtn('fwd', 'Bring forward', () => partEdit('order', 'fwd'), 'sm'), W.iconBtn('bwd', 'Send backward', () => partEdit('order', 'bwd'), 'sm'), W.iconBtn('sendBack', 'Send to back (behind the other parts)', () => partEdit('order', 'back'), 'sm'), h('span.vsep'),
+        h('span.vsep'), /* the order (front, back…) is in the right-click menu */
         joinable() ? W.btn('Join points', () => joinPts('merge'), { cls: 'sm primary', icon: 'link', title: 'Make the two selected end points one point (two curves become one; a curve’s two ends close it)' }) : null,
-        W.btn('Delete', () => partEdit('delete'), { cls: 'sm ghost' }), W.btn('Done', () => SB.tool.set('select'), { cls: 'sm ghost', title: 'Back to Select (Esc)' })];
+        W.btn('Delete', () => partEdit('delete'), { cls: 'sm ghost' })];
     },
   });
   SB.pathEdit = { nA, handleIdx, pairOf, modeOf, pointMode, nudgePts, deletePts, groupPts, shownHandles, joinable, joinPts };

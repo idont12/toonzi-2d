@@ -987,6 +987,7 @@ label.chk.off { opacity: .5; cursor: not-allowed; }
 .pk-chev svg { width: 16px; height: 16px; color: var(--ink-2); }
 .pk-ic, .sz-shape { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--brand) 10%, var(--panel)); color: var(--brand); }
 .pk-ic svg, .sz-shape svg { width: 19px; height: 19px; } .sz-shape i { display: block; border: 2px solid var(--brand); border-radius: 3px; }
+.pk-ic.pk-num { font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums; }
 .pk-list { display: flex; flex-direction: column; gap: 4px; max-height: min(60vh, 440px); overflow: auto; padding: 2px; width: min(380px, 84vw); }
 .pk-opt { border-color: transparent; } .pk-opt:hover { background: color-mix(in srgb, var(--brand) 6%, var(--panel)); } .pk-opt.on { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, var(--panel)); }
 

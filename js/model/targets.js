@@ -116,14 +116,20 @@
       };
       const sizeOpts = list.map(([k, label]) => { const m = /^(.*?) (\d+ × \d+)(?: \((.*)\))?$/.exec(label); return { v: k, label: m ? m[1] + ' ' + m[2] : label, note: m && m[3] ? m[3] : k === 'custom' ? 'Any width and height' : '', pic: () => shape(k) }; });
       const modeOpts = CHOICES().map(k => ({ v: k, label: LIST[k].label, note: LIST[k].info, pic: () => h('span.pk-ic', { html: SB.icon(LIST[k].icon) }) }));
+      // the frame rate: of the screen and of new drawings (loop, play once, ping-pong)
+      let fps = [8, 12, 24, 30, 60].includes(p.fps) ? p.fps : 'custom';
+      const cf = W.num(p.fps || 24, { min: 1, max: 240, step: 1, label: 'Frames a second' }), customF = W.row('Frames a second', cf); customF.hidden = fps !== 'custom';
+      const fpsOpts = [[8, 'Choppy and retro'], [12, 'Hand-drawn, like FlipaClip'], [24, 'Smooth, like films'], [30, 'Video and the web'], [60, 'Very smooth, games'], ['custom', 'Any number']].map(([v, note]) => ({ v, label: v === 'custom' ? 'Other' : v + ' fps', note, pic: () => h('span.pk-ic.pk-num', null, v === 'custom' ? '#' : String(v)) }));
       const go = () => {
         const [w, hh] = size === 'custom' ? [parseFloat(cw.value), parseFloat(ch.value)] : size.split('x').map(Number);
         if (w > 0 && hh > 0) { p.w = U.clamp(Math.round(w / 2) * 2, 64, 4096); p.h = U.clamp(Math.round(hh / 2) * 2, 64, 4096); }
+        const f = U.clamp(Math.round(fps === 'custom' ? +cf.value || 24 : fps), 1, 240); p.fps = f; p.drawFps = f;
         p.target = mode; dlg.close(); SB.commit(); SB.view.reset(); SB.invalidate(); onPick && onPick(mode);
       };
-      dlg = SB.dialog.sheet([h('div.st-head', null, h('span.wl-logo', { html: SB.icon('logo') }), h('div', null, h('h2', null, 'Start your animation'), h('p.sub', null, 'Pick a size and what it is for. You can change both later.'))),
+      dlg = SB.dialog.sheet([h('div.st-head', null, h('span.wl-logo', { html: SB.icon('logo') }), h('div', null, h('h2', null, 'Start your animation'), h('p.sub', null, 'Pick a size, what it is for and how many frames a second. You can change them later.'))),
         h('div.st-field', null, h('span.st-lbl', null, 'Size'), picker(size, sizeOpts, v => { size = v; custom.hidden = v !== 'custom'; })), custom,
         h('div.st-field', null, h('span.st-lbl', null, 'Made for'), picker(mode, modeOpts, v => { mode = v; })),
+        h('div.st-field', null, h('span.st-lbl', null, 'Frame rate'), picker(fps, fpsOpts, v => { fps = v; customF.hidden = v !== 'custom'; })), customF,
         h('div.sheet-actions', null, W.btn('Start', go, { cls: 'primary', icon: 'play' }))], { size: 'mid' });
       return dlg;
     },

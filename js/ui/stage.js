@@ -138,9 +138,9 @@
     };
     wrap.addEventListener('pointerup', up); wrap.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); if (routed) { routed = false; SB.tool.cancel(); } if (gesture) { clearTimeout(gesture.holdT); clearInterval(gesture.rep); } gesture = null; });
     wrap.addEventListener('pointerleave', e => { if (S.ixPlay) SB.ix.pointer('move', { x: -1e6, y: -1e6 }, e); if (e.pointerType === 'mouse' && !routed) { S.hover = null; SB.dirty(); } });
-    wrap.addEventListener('dblclick', e => { if (!e.target.closest('.ctxbar,.zoombadge')) SB.tool.dbl(V.toProj(e), e); });
+    wrap.addEventListener('dblclick', e => { if (!e.target.closest('.ctxbar,.zoombadge,.tui-tools,.tui-coach,.tui-unhide')) SB.tool.dbl(V.toProj(e), e); });
     wrap.addEventListener('contextmenu', e => {
-      e.preventDefault(); if (e.target.closest('.ctxbar,.zoombadge') || performance.now() - lastMenu < 800) return;
+      e.preventDefault(); if (e.target.closest('.ctxbar,.zoombadge,.tui-tools,.tui-coach,.tui-unhide,.stage-modes,.focusmenu,.pop,.menu') || performance.now() - lastMenu < 800) return;
       clearTimeout(longT); downInfo = null; if (routed) { SB.tool.cancel(); routed = false; } lastMenu = performance.now(); SB.tool.contextMenu(e);
     });
     U.$('#zoomBadge').addEventListener('click', e => { const b = e.target.closest('[data-z]'); if (!b) return; if (b.dataset.z === 'fit') V.reset(); else V.zoomCenter(b.dataset.z === 'in' ? 1.25 : 0.8); });

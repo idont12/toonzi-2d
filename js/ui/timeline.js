@@ -48,7 +48,7 @@
   /** Animatable properties of o, grouped for the animation rows. */
   function propGroups(o) {
     const G = [], P = (id, label) => ({ id, label }), def = SB.types.get(o.type);
-    if (def.visual) G.push({ title: 'Transform', props: [P('x', 'X'), P('y', 'Y'), P('scale', 'Scale %'), P('scx', 'Stretch W %'), P('scy', 'Stretch H %'), P('rot', 'Rotation'), P('opacity', 'Opacity %'), P('ax', 'Origin X'), P('ay', 'Origin Y')] });
+    if (def.visual) G.push({ title: 'Transform', props: [P('vis', 'Shown'), P('x', 'X'), P('y', 'Y'), P('scale', 'Scale %'), P('scx', 'Stretch W %'), P('scy', 'Stretch H %'), P('rot', 'Rotation'), P('opacity', 'Opacity %'), P('ax', 'Origin X'), P('ay', 'Origin Y')] });
     if (def.frames && o.frames.length > 1 && o.play === 'library') G.push({ title: 'Frames', props: [P('frame', 'Frame shown')] });
     const own = def.props ? def.props(o) : []; if (own.length) G.push({ title: def.label, props: own.map(([id, l]) => P(id, l)) });
     for (const e of o.effects || []) { const d = SB.effects.get(e.type); if (!d) continue; G.push({ title: d.label, key: 'fx:' + e.id, props: [P(`fx:${e.id}:on`, 'On')].concat(Object.entries(d.params).filter(([k]) => k !== 'dir').map(([k, p]) => P(`fx:${e.id}:${k}`, p.label))) }); }

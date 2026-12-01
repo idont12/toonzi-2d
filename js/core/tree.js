@@ -162,7 +162,7 @@
         id: U.uid(), type, name: `${def.label} ${T.counters[type]}`,
         start: T.startAt(S.ctx ? Math.max(0, T.dom.now()) : U.clamp(S.time, 0, Math.max(0, p.duration - 0.5))), dur: 4, hidden: false, locked: false,
         x: p.w / 2, y: p.h / 2, scale: 1, scx: 1, scy: 1, rot: 0, opacity: 1, ax: 0, ay: 0,
-        tracks: {}, effects: [], frames: [{ strokes: [] }], fps: 8, play: 'loop', frame: 0, phase: 0,
+        tracks: {}, effects: [], frames: [{ strokes: [] }], fps: p.drawFps || 8, play: 'loop', frame: 0, phase: 0,
       }, def.defaults ? def.defaults(p) : {}, extra);
     },
     /** Make a group around children. convert=true moves children into the group's space. */

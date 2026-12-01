@@ -54,7 +54,7 @@
     const keep = S.project, keyEase = id => { const t = SB.tracks.type(id); return t === 'bool' || t === 'int' || id === 'frame' ? 'hold' : 'smooth'; };
     const fill = (list, P, end) => (list || []).map(o => {
       if (!o || !o.type || !SB.types.get(o.type)) return null; const st = +o.start || 0;
-      const out = Object.assign(tree.make(o.type, { x: P.w / 2, y: P.h / 2 }), { start: st, dur: Math.max(0.05, end - st) }, o);
+      const out = Object.assign(tree.make(o.type, { x: P.w / 2, y: P.h / 2, fps: 8, play: 'loop' }), { start: st, dur: Math.max(0.05, end - st) }, o);
       if (!o.id) out.id = U.uid();
       out.tracks = {}; for (const k in o.tracks || {}) { const arr = Array.isArray(o.tracks[k]) ? o.tracks[k] : []; out.tracks[k] = arr.filter(q => q && q.v !== undefined).map(q => Object.assign({}, q, { t: U.r3(+q.t || 0), e: q.e || keyEase(k) })).sort((a, b) => a.t - b.t); if (!out.tracks[k].length) delete out.tracks[k]; }
       out.effects = (o.effects || []).filter(e => e && SB.effects.get(e.type)).map(e => Object.assign(SB.fx.make(e.type), e, { id: e.id || U.uid() }));

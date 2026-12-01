@@ -1162,10 +1162,28 @@
       if (k === 'weights') { if (!tree.all().some(o => R.bendsWith(o, r))) return SB.toast('No layer bends with this rig yet: select a layer, then Rig › Bend with a rig.'); if (!S.selBone) S.selBone = (r.bones[0] || {}).id; S.wpaint.mode = S.wpaint.mode || 'brush'; return SB.tool.set('weights'); }
     };
     const seg = W.seg(cur, [['bones', 'Bones', 'Draw and adjust the bones'], ['pose', 'Pose', 'Turn, move and scale the bones to pose the rig'], ['weights', 'Weights', 'Paint which parts of the bending layers follow each bone']], go);
-    const ctl = W.btn('Controls', e => { const q = e.currentTarget.getBoundingClientRect(); SB.menu.open(q.left, q.bottom + 4, [{ head: `Controllers for ${r.name}` }, ...driveItems([r]), '-', S.selBone && R.nSegs(R.boneById(r, S.selBone) || {}) ? { label: `Bend controller for ${(R.boneById(r, S.selBone) || {}).name}`, run: () => { const c = bendCtrl(r, R.boneById(r, S.selBone)); if (c) { SB.commit(); tree.select([c.id]); } else SB.toast('It has one already.'); } } : null].filter(Boolean)); }, { cls: 'sm ghost', icon: 'ctrl', title: 'Add a controller that poses the rig (a handle to drag)' });
+    const ctlItems = () => [...driveItems([r]), '-', S.selBone && R.nSegs(R.boneById(r, S.selBone) || {}) ? { label: `Bend controller for ${(R.boneById(r, S.selBone) || {}).name}`, run: () => { const c = bendCtrl(r, R.boneById(r, S.selBone)); if (c) { SB.commit(); tree.select([c.id]); } else SB.toast('It has one already.'); } } : null].filter(Boolean);
+    if (SB.tui && SB.tui.on()) { // touch studio: just Pose and Bones; the rest in ⋯ (rigMore)
+      const seg2 = W.seg(cur === 'weights' ? 'pose' : cur, [['pose', 'Pose', 'Turn, move and scale the bones to pose the rig'], ['bones', 'Bones', 'Draw and adjust the bones']], go);
+      return h('span.rig-steps', null, seg2, h('span.vsep'));
+    }
+    const ctl = W.btn('Controls', e => { const q = e.currentTarget.getBoundingClientRect(); SB.menu.open(q.left, q.bottom + 4, [{ head: `Controllers for ${r.name}` }, ...ctlItems()]); }, { cls: 'sm ghost', icon: 'ctrl', title: 'Add a controller that poses the rig (a handle to drag)' });
     return h('span.rig-steps', null, seg, ctl, h('span.vsep'));
   }
-  SB.bars.rig = o => [rigSteps(o, 'pose'), h('span.lbl', null, h('b', null, o.name)),
+  /** Touch studio: one ⋯ button for everything else of a rig (weights, controllers, planted feet, mirror, lock, always show). */
+  function rigMore(o) {
+    const items = () => [{ head: o.name },
+      { label: 'Paint weights', icon: 'weights', run: () => { if (!tree.all().some(x => R.bendsWith(x, o))) return SB.toast('No layer bends with this rig yet: select a layer, then Rig › Bend with a rig.'); if (!S.selBone) S.selBone = (o.bones[0] || {}).id; S.wpaint.mode = S.wpaint.mode || 'brush'; SB.tool.set('weights'); } },
+      { label: 'Controllers', icon: 'ctrl', sub: [...driveItems([o]), S.selBone && R.nSegs(R.boneById(o, S.selBone) || {}) ? { label: `Bend controller for ${(R.boneById(o, S.selBone) || {}).name}`, run: () => { const c = bendCtrl(o, R.boneById(o, S.selBone)); if (c) { SB.commit(); tree.select([c.id]); } else SB.toast('It has one already.'); } } : null].filter(Boolean) }, '-',
+      o.bones.some(b => b.plant) ? { label: (S.rigPlant !== false ? '✓ ' : '') + 'Feet stay planted', run: () => { S.rigPlant = S.rigPlant === false; SB.invalidate('ctxbar'); } } : null,
+      o.bones.some(b => R.mirrorOf(o, b)) ? { label: (S.rigMirror !== false ? '✓ ' : '') + 'Mirror posing (left and right together)', run: () => { S.rigMirror = S.rigMirror === false; SB.invalidate('ctxbar'); } } : null,
+      { label: (o.setupLock ? '✓ ' : '') + 'Lock the setup (pose only)', run: () => { o.setupLock = !o.setupLock; if (!o.setupLock) delete o.setupLock; if (o.setupLock && S.tool === 'bone') SB.tool.set('select'); SB.commit(); } },
+      { label: (o.showBones ? '✓ ' : '') + 'Always show the bones', run: () => { o.showBones = !o.showBones; SB.commit(); } }].filter(Boolean);
+    return W.iconBtn('more', 'More for this rig: weights, controllers, planted feet, mirror, lock', e => { const q = e.currentTarget.getBoundingClientRect(); SB.menu.open(q.left, q.bottom + 4, items()); }, 'sm');
+  }
+  SB.bars.rig = o => SB.tui && SB.tui.on() ? [rigSteps(o, 'pose'), // touch studio: Pose | Bones, how a drag poses, Key, and ⋯
+    W.seg(S.boneMode || 'turn', [['turn', 'rotate', 'Turn'], ['move', 'move', 'Move'], ['scale', 'scale', 'Scale']], v => { S.boneMode = v; SB.invalidate('ctxbar'); }),
+    W.btn('Key', () => SB.ops.addKey(), { cls: 'sm', icon: 'key', title: 'Keyframe the pose' }), rigMore(o)] : [rigSteps(o, 'pose'), h('span.lbl', null, h('b', null, o.name)),
     W.seg(S.boneMode || 'turn', [['turn', 'rotate', 'Turn: drag a bone to turn it, a tip to pose the chain (IK), the dots of a segmented bone to bend it'], ['move', 'move', 'Move: drag a bone to move it (Shift: straight)'], ['scale', 'scale', 'Scale: drag a bone or its tip to make it longer (Shift: evenly, Alt: only wider)']], v => { S.boneMode = v; SB.invalidate('ctxbar'); }),
     h('span.vsep'),
     o.bones.some(b => b.plant) ? ib('target', S.rigPlant === false ? 'Planted feet are free: they move with the body. Click to keep them in place' : 'Feet stay planted: when you move the body, planted bones keep their place and the legs bend. Click to let them move', () => { S.rigPlant = S.rigPlant === false; SB.invalidate('ctxbar'); }, S.rigPlant !== false, 'Feet stay') : null,

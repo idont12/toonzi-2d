@@ -323,8 +323,7 @@
     let box = U.$('#stageModes'); if (!box) { box = h('div.stage-modes', { id: 'stageModes', role: 'toolbar', 'aria-label': 'Big stage' }); U.$('#stageWrap').appendChild(box); }
     const prev = previewing(); app().classList.toggle('previewing', prev && !!S.focus);
     box.hidden = !S.focus; if (!S.focus) return;
-    box.replaceChildren(
-      W.seg(prev ? 'preview' : 'edit', [['edit', 'Edit'], ['preview', 'Preview']], v => setPreview(v === 'preview')),
+    box.replaceChildren( // (no Edit | Preview switch: it took room and Escape leaves the preview)
       prev ? null : W.iconBtn('select', S.simpleTools ? 'Simple tools are on: show every tool' : 'Simple tools: only select, draw, erase, fill, bones, text and shapes', () => setSimple(!S.simpleTools), 'sm' + (S.simpleTools ? ' on' : '')),
       prev ? null : W.iconBtn('more', 'Menu for the selection (or the stage)', e => { const r = e.currentTarget.getBoundingClientRect(), o = tree.sel(); if (o) SB.menu.open(r.left, r.bottom + 6, SB.menus.layerItems(o)); else SB.menus.stage({ clientX: r.left, clientY: r.bottom + 6 }); }, 'sm'));
   });
@@ -381,7 +380,8 @@
     if (S.focus) { // Big stage: only the basics, and a switch between the sequence timeline and the drawing frames
       const mode = W.seg(S.focusTl || 'seq', [['seq', 'Timeline', 'The timeline of the selected layers'], ['frames', 'Frames', 'The drawing frames (frame library) of the selected layer']], v => L.focusTimeline(v)); mode.classList.add('ftl');
       t.replaceChildren(start, W.iconBtn('left', `Back one frame (${SB.keys.label('prevFrame')})`, () => SB.time.step(-1)), play, W.iconBtn('right', `Forward one frame (${SB.keys.label('nextFrame')})`, () => SB.time.step(1)), tc, h('span.vsep'), nb('key', `Add a keyframe at the playhead (${SB.keys.label('key')})`, () => SB.ops.addKey(), '', 'Keyframe'), autoKeyBtn(), h('span.vsep'), mode,
-        h('button.btn.sm', { type: 'button', title: 'Add a new drawing frame after this one', html: SB.icon('plus') + '<span>Frame</span>', onclick: createFrame }), h('span.spacer'),
+        h('button.btn.sm', { type: 'button', title: 'Add a new drawing frame after this one', html: SB.icon('plus') + '<span>Frame</span>', onclick: createFrame }),
+        nb('onion', S.onion ? 'Onion skin is on: click to turn it off' : 'Onion skin: see the drawing frames before and after', () => { S.onion = !S.onion; SB.prefs.save(); SB.invalidate('frames', 'timeline', 'transport'); SB.dirty(); }, S.onion ? 'on' : '', 'Onion skin'), h('span.spacer'),
         nb('panel', `Properties panel (${SB.keys.label('panel')}): every setting of the selected layer, beside the stage`, () => L.toggleInspector(), app().classList.contains('insp-open') ? 'on' : '', 'Properties'));
       return updateTime();
     }

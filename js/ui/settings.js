@@ -43,6 +43,8 @@
       h('h3', null, 'Timing'),
       W.row('Frame rate', W.seg([12, 24, 25, 30, 60].includes(p.fps) ? p.fps : null, [12, 24, 25, 30, 60].map(f => [f, String(f), f + ' fps']), v => set('fps', +v)),
         W.num(p.fps, { min: 1, max: 240, step: 1, label: 'Frame rate (any number, 1 to 240)', change: v => { const f = U.clamp(Math.round(+v || p.fps), 1, 240); if (f !== p.fps) set('fps', f); } }), h('span.hint', null, 'fps')),
+      W.row('New drawings', W.num(p.drawFps || 8, { min: 1, max: 240, step: 1, label: 'Frame rate of new drawings', change: v => set('drawFps', U.clamp(Math.round(+v || 8), 1, 240)) }), h('span.hint', null, 'fps'), p.drawFps !== p.fps ? W.btn('Same as the screen', () => set('drawFps', p.fps), { cls: 'sm ghost' }) : null),
+      h('p.hint', null, 'How fast a new drawing layer plays its frames when it loops, plays once or ping-pongs (each layer can change its own).'),
       W.row('Length (s)', W.num(p.duration, { min: 0.5, max: 600, step: 0.5, label: 'Length', change: v => { p.fixedLen = true; set('duration', U.clamp(v, 0.5, 600)); } })), h('p.hint', null, 'Layers longer than the screen keep their keyframes; the animation just ends here.'),
       h('h3', null, 'Background'),
       W.row('Color', W.colorBtn(p.bg, { label: 'Background color', input: v => { p.bg = v; SB.dirty(); }, change: () => SB.commit() })),
