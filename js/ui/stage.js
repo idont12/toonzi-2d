@@ -82,17 +82,23 @@
   const pointers = new Map(); let gesture = null, routed = false, longT = 0, downInfo = null, lastMenu = 0;
   function bindPointers() {
     wrap.addEventListener('pointerdown', e => {
-      if (S.exporting || e.target.closest('.zoombadge,.ctxbar,.empty,.txed,.pop,.menu,.focusmenu,.edit-bar,.tmpl-pill,.stage-modes')) return;
+      if (S.exporting || e.target.closest('.zoombadge,.ctxbar,.empty,.txed,.pop,.menu,.focusmenu,.edit-bar,.tmpl-pill,.stage-modes,.tui-tools,.tui-coach,.tui-unhide')) return;
+      const TU = SB.tui; if (e.pointerType === 'pen' && TU) TU.sawPen();
+      if (e.pointerType === 'touch' && [...pointers.values()].some(p => p.type === 'pen')) return; // the pen is drawing: a hand resting on the screen does nothing
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
       try { wrap.setPointerCapture(e.pointerId); } catch (err) {}
       if (pointers.size === 2 && [...pointers.values()].every(p => p.type === 'touch')) { // second finger: start pinch, cancel the one-finger action
         clearTimeout(longT); if (routed) { SB.tool.cancel(); routed = false; }
-        const [a, b] = [...pointers.values()]; gesture = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, t0: performance.now(), moved: 0, fingers: 2 }; return;
+        const [a, b] = [...pointers.values()]; gesture = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, t0: performance.now(), moved: 0, fingers: 2, z: 1 };
+        // hold two fingers still: keep undoing (like Procreate) until they lift
+        const g0 = gesture; g0.holdT = setTimeout(() => { if (gesture !== g0 || pointers.size !== 2 || g0.moved > 14) return; g0.held = true; const go = () => { if (SB.canUndo()) SB.undo(); }; go(); g0.rep = setInterval(go, 240); SB.toast('Undoing… lift your fingers to stop.'); }, 650);
+        return;
       }
-      if (gesture && !gesture.pan && pointers.size >= 3) { gesture.fingers = Math.max(gesture.fingers || 2, pointers.size); return; }
+      if (gesture && !gesture.pan && pointers.size >= 3) { gesture.fingers = Math.max(gesture.fingers || 2, pointers.size); gesture.y3 = null; clearTimeout(gesture.holdT); return; }
       if (pointers.size > 1) return;
       if (e.button === 1 || (e.button === 0 && (SB.keys.space || S.tool === 'hand'))) { e.preventDefault(); gesture = { pan: true, x: e.clientX, y: e.clientY }; wrap.classList.add('panning'); return; }
       if (e.button === 2) return;
+      if (e.pointerType === 'touch' && TU && TU.fingerPans()) { gesture = { pan: true, x: e.clientX, y: e.clientY }; return; } // with a pen, a finger moves the stage
       if (SB.board && SB.board.down(e)) return;
       downInfo = { x: e.clientX, y: e.clientY, t: performance.now(), type: e.pointerType };
       if (e.pointerType === 'touch') { clearTimeout(longT); longT = setTimeout(() => { if (!downInfo) return; if (routed) { SB.tool.cancel(); routed = false; } lastMenu = performance.now(); SB.tool.contextMenu(e); downInfo = null; }, 550); }
@@ -103,7 +109,12 @@
       if (downInfo && Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) > 8) { clearTimeout(longT); downInfo = null; }
       if (gesture) {
         if (gesture.pan) { V.pan(e.clientX - gesture.x, e.clientY - gesture.y); gesture.x = e.clientX; gesture.y = e.clientY; return; }
-        if (pointers.size >= 2) { const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2; gesture.moved = (gesture.moved || 0) + Math.abs(cx - gesture.cx) + Math.abs(cy - gesture.cy) + Math.abs(d - gesture.d); V.pan(cx - gesture.cx, cy - gesture.cy); if (gesture.d > 10) V.zoomAt(d / gesture.d, cx, cy); gesture.d = d; gesture.cx = cx; gesture.cy = cy; }
+        if (pointers.size >= 3) { // three fingers: a swipe down opens cut, copy and paste
+          const ps = [...pointers.values()], x = ps.reduce((q, p) => q + p.x, 0) / ps.length, y = ps.reduce((q, p) => q + p.y, 0) / ps.length;
+          if (gesture.y3 == null) gesture.y3 = y; else { gesture.moved = Math.max(gesture.moved || 0, Math.abs(y - gesture.y3)); if (!gesture.swiped && y - gesture.y3 > 60) { gesture.swiped = true; if (SB.tui) SB.tui.clipMenu(Math.max(8, x - 90), y); } }
+          return;
+        }
+        if (pointers.size >= 2) { const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2; gesture.moved = (gesture.moved || 0) + Math.abs(cx - gesture.cx) + Math.abs(cy - gesture.cy) + Math.abs(d - gesture.d); V.pan(cx - gesture.cx, cy - gesture.cy); if (gesture.d > 10) { V.zoomAt(d / gesture.d, cx, cy); gesture.z = (gesture.z || 1) * d / gesture.d; } gesture.d = d; gesture.cx = cx; gesture.cy = cy; }
         return;
       }
       const P = V.toProj(e); S.hover = P; if (routed) SB.tool.move(P, e); else SB.tool.hover(P, e);
@@ -114,14 +125,18 @@
       if (gesture) {
         if (!pointers.size) {
           // a quick tap with two fingers undoes, with three redoes (pinching or panning doesn't count)
-          const g = gesture; gesture = null; wrap.classList.remove('panning');
-          if (!g.pan && g.t0 && performance.now() - g.t0 < 350 && (g.moved || 0) < 14) { if ((g.fingers || 2) >= 3) { if (SB.canRedo()) { SB.redo(); SB.toast('Redo (three-finger tap)'); } } else if (SB.canUndo()) { SB.undo(); SB.toast('Undo (two-finger tap)'); } }
+          const g = gesture; gesture = null; wrap.classList.remove('panning'); clearTimeout(g.holdT); clearInterval(g.rep); const dt = performance.now() - (g.t0 || 0);
+          if (g.held || g.swiped) return;
+          if (!g.pan && g.t0 && dt < 350 && (g.moved || 0) < 14) { // four fingers: hide the tools (touch studio)
+            if ((g.fingers || 2) >= 4) { if (SB.tui && SB.tui.on()) SB.tui.toggleClean(); }
+            else if ((g.fingers || 2) >= 3) { if (SB.canRedo()) { SB.redo(); SB.toast('Redo (three-finger tap)'); } } else if (SB.canUndo()) { SB.undo(); SB.toast('Undo (two-finger tap)'); }
+          } else if (!g.pan && (g.fingers || 2) === 2 && dt < 450 && (g.z || 1) < 0.6) { V.reset(); SB.toast('Fit to the screen (quick pinch)'); }
         }
         return;
       }
       if (routed) { routed = false; SB.tool.up(V.toProj(e), e); }
     };
-    wrap.addEventListener('pointerup', up); wrap.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); if (routed) { routed = false; SB.tool.cancel(); } gesture = null; });
+    wrap.addEventListener('pointerup', up); wrap.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); if (routed) { routed = false; SB.tool.cancel(); } if (gesture) { clearTimeout(gesture.holdT); clearInterval(gesture.rep); } gesture = null; });
     wrap.addEventListener('pointerleave', e => { if (S.ixPlay) SB.ix.pointer('move', { x: -1e6, y: -1e6 }, e); if (e.pointerType === 'mouse' && !routed) { S.hover = null; SB.dirty(); } });
     wrap.addEventListener('dblclick', e => { if (!e.target.closest('.ctxbar,.zoombadge')) SB.tool.dbl(V.toProj(e), e); });
     wrap.addEventListener('contextmenu', e => {

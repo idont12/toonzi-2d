@@ -214,10 +214,10 @@
     const inner = [...el.querySelectorAll('.bonelist, [data-keep-scroll]')].map((x, i) => [x.className + i, x.scrollTop]);
     const restore = () => { const now = [...el.querySelectorAll('.bonelist, [data-keep-scroll]')]; inner.forEach(([k, t]) => { const x = now.find((y, i) => y.className + i === k); if (x) x.scrollTop = t; }); };
     if (S.ixMode && SB.ix) { el.replaceChildren(...SB.ix.inspector().flat(3).filter(Boolean)); W.tidyHints(el); el.scrollTop = top; restore(); return; } // interactive mode (js/ui/interact.js)
-    if (!o) { el.replaceChildren(project()); W.tidyHints(el); return; }
+    if (!o) { el.replaceChildren(project()); W.tidyHints(el); if (I.after) I.after(); return; }
     const def = SB.types.get(o.type);
     const parts = [header(o), timing(o), ...I.top.map(f => f(o)), ...(I.typeSections[o.type] ? [I.typeSections[o.type](o)] : (def.sections ? def.sections(o) : []).map(s => sec(s.title, s.fields.filter(Boolean).map(f => FL.row(o, f)), { closed: s.closed }))), transform(o), effects(o), transitions(o), ...I.extra.map(f => f(o)), maskSection(o)];
-    el.replaceChildren(...parts.flat(3).filter(Boolean)); W.tidyHints(el); el.scrollTop = top; restore();
+    el.replaceChildren(...parts.flat(3).filter(Boolean)); W.tidyHints(el); el.scrollTop = top; restore(); if (I.after) I.after();
   }
   SB.panel('inspector', render);
   SB.on('time', () => SB.fields.refresh(U.$('#inspector')));

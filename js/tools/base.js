@@ -46,7 +46,7 @@
       if (old.id !== id && old.leave) old.leave();
       S.tool = id; const t = cur(); if (t.enter) t.enter();
       U.$('#stage').style.cursor = t.cursor || 'default'; U.$('#stageWrap').dataset.tool = id;
-      SB.invalidate('rail', 'ctxbar'); SB.dirty();
+      SB.invalidate('rail', 'ctxbar', 'tui'); SB.dirty();
     },
     // while pick mode is on (SB.picker), clicks pick a target instead of going to the tool
     // while the interactive player plays, the stage is the thing you click and hover (js/ui/interact.js)

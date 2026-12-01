@@ -178,7 +178,8 @@
     // one row: the frames of the selected layer (or, with several selected, the first one that has frames). Nothing with
     // frames selected: the bar hides (data-empty), so the layer list gets its room; the big stage's Frames view keeps a hint.
     const fb = U.$('#framesBar'), o = tree.sel(), list = frameLayers(), main = o && list.includes(o) ? o : list[0]; lastI = ''; fb.dataset.empty = main ? '0' : '1';
-    if (!main) { fb.replaceChildren(h('div.fb-hint', null, !o ? 'Select a layer to see its frames. Draw a frame, add the next one, and they play in a loop.' : o.type === 'group' ? 'Groups have no frames. Select a layer inside.' : 'This layer has no frames. Drawings, pixel art, shapes and text have frames.')); return; }
+    if (!main) { const tui = SB.tui && SB.tui.on(); fb.replaceChildren(...[h('div.fb-hint', null, !o ? (tui ? 'Pick a drawing in Layers, or start a new one.' : 'Select a layer to see its frames. Draw a frame, add the next one, and they play in a loop.') : o.type === 'group' ? 'Groups have no frames. Select a layer inside.' : 'This layer has no frames. Drawings, pixel art, shapes and text have frames.'),
+      tui ? W.btn('New drawing', () => SB.add.drawing(), { cls: 'sm primary', icon: 'plus' }) : null].filter(Boolean)); return; }
     fb.replaceChildren(...row(main, true));
     highlight();
   });

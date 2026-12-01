@@ -1110,6 +1110,20 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 101 changes
+
+- **Touch studio, for phones and drawing tablets (like FlipaClip).** It turns on by itself on touch screens; Settings › Appearance › Touch studio (On for touch screens, Always on, Off) or Logo menu › Touch studio switches it anywhere (`?touch=1` in the address tries it on a computer).
+  - **Upright:** the top bar (menu, Simple / Complex view, Layers and settings, Settings), the stage, the frames of the selected layer, and a bottom bar with Undo, Redo, Copy and Paste. **Sideways:** Undo, Redo, Copy and Paste move into the top bar so the drawing gets the height.
+  - **A floating tool bar with five buttons:** Brushes (brush, fill brush, pixel brush, pen), Eraser, Fill (fill, gradient), Smooth / Width / Pull, and Select (select, points). Tap one to use it; tap it again or hold it to pick the tool inside (it remembers your pick; on a pixel art layer Brushes is the pixel brush). Drag its grip: by the left or right side it stands up, at the top or bottom it lies down; it stays where you leave it (upright and sideways separately). On a short screen it makes two columns.
+  - **⋯ All tools:** every tool and action by category (Draw, Select and edit, Add, Animate, View). Tap to use; **+** pins it to the tool bar, ✓ takes it off.
+  - **Frames:** big thumbnails of the selected layer's frames, with play, previous / next frame, the frame number, onion skin and + Frame. Tap the frame shown again for its menu (copy, paste, duplicate…); ⋯ shows the frame tools (how they play, next drawing…). **Frames | Timeline** switches to the full timeline in one tap (drag its top edge to make it taller).
+  - **Simple and Complex view:** Simple is for drawing (frames, layers, onion skin). Complex adds keyframes, Auto key, actions, and the animation settings in the side panel. Everything stays in ⋯ in both.
+  - **Side panel** (the layers button): a drop-down picks what it shows: **Layers** (tap to select, eye, ⋯ menu, + Drawing, + Pixel art), one part of the layer's settings, or Every setting.
+  - **Copy and Paste:** with a drawing tool they copy the drawing of this frame and paste it into the frame shown (go to the next frame and paste); otherwise the selected layers, keyframes or parts. Hold Copy for Cut, Duplicate, Delete and Select all.
+  - **Gestures (like Procreate):** two-finger tap undoes, **hold two fingers to keep undoing**; three-finger tap redoes; **three-finger swipe down** opens cut, copy and paste; **four-finger tap** hides everything but the drawing (tap the eye or four fingers again to bring it back; `F` does it too); a **quick pinch in** fits the drawing to the screen.
+  - **Pen:** once you draw with a pen, fingers move and zoom the stage and only the pen draws, and a hand resting on the screen is ignored while the pen draws (Settings › Appearance › Pen: also Only the pen draws, or Fingers draw too).
+  - The first time, a small card shows the gestures (⋯ › Gestures shows it again).
+
 ## Round 100 changes
 
 - **No dashed box while you draw.** With a drawing tool (Brush, Eraser, Fill brush, Fill, Pixel brush, Pen, Smooth, Width, Pull, Gradient) the dashed purple box around the selected layer no longer shows, so it doesn't get in the way of your lines. Other tools (Bones, Hand…) still show it.

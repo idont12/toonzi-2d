@@ -49,7 +49,7 @@ addEventListener('message', e => {
 
 ## Run or copy the app yourself
 
-The person can also install it as a desktop app: Logo menu › Desktop app (Chrome, Edge show their own install box; it is the web app in its own window, nothing to download).
+On a phone or a drawing tablet the editor opens in its **touch studio** (tools on the stage, frames below, gestures like Procreate); add `?touch=1` to try it on a computer, `?touch=0` to turn it off. The person can also install it as a desktop app: Logo menu › Desktop app (Chrome, Edge show their own install box; it is the web app in its own window, nothing to download).
 
 The app is static files. Anything that serves a folder works:
 
