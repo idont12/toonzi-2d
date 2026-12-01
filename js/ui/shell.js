@@ -333,7 +333,7 @@
 
   // ---------- adding things
   SB.add = {
-    drawing() { const o = tree.make('draw'); o._fresh = true; tree.add(o); SB.tool.set('brush'); },
+    drawing() { const o = tree.make('draw'); o._fresh = true; if (SB.tui && SB.tui.on()) o.play = 'once'; /* touch studio: a new drawing plays once */ tree.add(o); SB.tool.set('brush'); },
     /** A new Pixel art layer on top (several are fine: each is its own layer), then the Pixel brush. */
     pixels() { if (!SB.pixel || !SB.pixel.addLayer) return; SB.pixel.addLayer(); SB.commit(); SB.tool.set('pixel'); },
     text() { const o = tree.add(tree.make('text')); SB.tool.set('select'); setTimeout(() => SB.textEdit.start(o), 40); },

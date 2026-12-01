@@ -1110,6 +1110,13 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 102 changes
+
+- **Touch studio: a Menu button.** The bottom bar (sideways: the top bar) has **Menu**: everything right-click does, for the selected layer (or the stage, or the drawing parts you picked). A long-press on the stage still opens it, and now allows a bit more finger wobble (14 px) before it counts as a drag.
+- **Touch studio: new drawings play once.** A drawing made in the touch studio (+ Drawing, or drawing on an empty stage) starts in Play once instead of Loop.
+- **Touch studio: the arrows follow the view.** In the Timeline view the arrows step one frame of time (Back one frame, Forward one frame); in the Frames view they go to the previous and next drawing of the layer.
+- **Touch studio: drawing mode, Key and Auto key always at hand.** The frames bar now has the drawing's mode (Hold, Loop, Play once, Ping-pong), **Key** (a keyframe at the playhead) and **Auto key**, in Simple and in Complex view. On a phone they get a row of their own under the play controls.
+
 ## Round 101 changes
 
 - **Touch studio, for phones and drawing tablets (like FlipaClip).** It turns on by itself on touch screens; Settings › Appearance › Touch studio (On for touch screens, Always on, Off) or Logo menu › Touch studio switches it anywhere (`?touch=1` in the address tries it on a computer).

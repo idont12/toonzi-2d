@@ -125,3 +125,14 @@ select.tui-cat { flex: 1; min-width: 0; height: 42px; font-weight: 600; font-siz
 .app.tui.tui-clean .tui-unhide { display: grid; position: absolute; right: 10px; top: calc(10px + env(safe-area-inset-top)); width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 80%, transparent); place-items: center; z-index: 6; color: var(--ink-2); cursor: pointer; }
 .app.tui.previewing .tui-tools { display: none; }
 .app.tui .transport .seg.ftl { position: sticky; right: -8px; z-index: 2; box-shadow: -8px 0 8px var(--panel); }
+
+/* the second part of the bar: how the drawing plays, Key, Auto key (a row of its own on a phone) */
+.tui-anim { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.tui-anim select.tui-pm { height: 34px; font-size: 12.5px; border-radius: 9px; padding: 0 26px 0 8px; max-width: 130px; }
+.tui-anim .btn.sm { min-height: 34px; }
+@media (max-width: 560px) {
+  .app.tui .transport { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
+  .app.tui .tui-anim { order: 5; flex: 1 0 100%; overflow-x: auto; scrollbar-width: none; }
+  .app.tui .tui-tp { position: static; }
+  .app.tui .transport .seg.ftl { position: static; box-shadow: none; }
+}

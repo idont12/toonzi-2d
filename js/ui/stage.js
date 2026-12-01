@@ -106,7 +106,7 @@
     });
     wrap.addEventListener('pointermove', e => {
       const p = pointers.get(e.pointerId); if (p) { p.x = e.clientX; p.y = e.clientY; }
-      if (downInfo && Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) > 8) { clearTimeout(longT); downInfo = null; }
+      if (downInfo && Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) > (downInfo.type === 'touch' ? 14 : 8)) { clearTimeout(longT); downInfo = null; }
       if (gesture) {
         if (gesture.pan) { V.pan(e.clientX - gesture.x, e.clientY - gesture.y); gesture.x = e.clientX; gesture.y = e.clientY; return; }
         if (pointers.size >= 3) { // three fingers: a swipe down opens cut, copy and paste

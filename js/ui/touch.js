@@ -88,13 +88,17 @@
     '-', { label: 'Duplicate', run: () => SB.ops.duplicate(), disabled: !tree.selected().length }, { label: 'Delete', icon: 'trash', run: () => SB.ops.remove(), disabled: !tree.selected().length },
     { label: 'Select all', run: () => tree.select(tree.rootList().map(o => o.id)) }]);
   X.copy = copy; X.paste = paste;
+  /** The right-click menu without right-clicking: for the selection (or the picked drawing parts, or the stage). Long-press on the stage opens it too. */
+  X.menu = b => { const r = b.getBoundingClientRect(), o = sel(), x = r.left, y = r.top - 6;
+    if (o && !(S.tool === 'points' && S.selStrokes.size)) SB.menu.open(x, y, SB.menus.layerItems(o)); else SB.menus.stage({ clientX: x, clientY: y, target: b }); };
   function holdable(b, onHold) { let t = 0; b.addEventListener('pointerdown', () => { clearTimeout(t); t = setTimeout(() => { b._held = true; onHold(b); }, 450); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => clearTimeout(t))); b.addEventListener('click', e => { if (b._held) { b._held = false; e.stopImmediatePropagation(); } }, true); b.addEventListener('contextmenu', e => { e.preventDefault(); clearTimeout(t); onHold(b); }); return b; }
   const big = (icon, label, run, off) => { const b = h('button.tui-act', { type: 'button', title: label, 'aria-label': label, html: SB.icon(icon) + `<span>${label}</span>`, onclick: run }); b.disabled = !!off; return b; };
   function actions(withLabels) {
     const mk = withLabels ? big : (i, l, r, off) => { const b = W.iconBtn(i, l, r); b.disabled = !!off; return b; };
     const c = mk('copy', 'Copy', copy), p = mk('paste', 'Paste', paste, !S.clip && !S.frameClip);
     holdable(c, b => { const r = b.getBoundingClientRect(); X.clipMenu(r.left, r.top - 8); });
-    return [mk('undo', 'Undo', SB.undo, !SB.canUndo()), mk('redo', 'Redo', SB.redo, !SB.canRedo()), c, p];
+    const m = mk('more', 'Menu', e => X.menu(e.currentTarget)); m.title = 'Menu: everything right-click does, for the selected layer (long-press on the stage opens it too)';
+    return [mk('undo', 'Undo', SB.undo, !SB.canUndo()), mk('redo', 'Redo', SB.redo, !SB.canRedo()), c, p, m];
   }
 
   // ---------- top bar
@@ -108,18 +112,21 @@
   // ---------- timeline bar: play, frames, onion skin, + frame, and the switch between the frame strip and the timeline
   X.transport = t => {
     const o = sel(), fr = hasFrames(o), cx = X.view() === 'complex', A = SB.actions;
-    const step = d => () => { if (fr && o.frames.length > 1 && tree.inRange(o)) SB.frames.act(d < 0 ? 'prev' : 'next'); else SB.time.step(d); };
+    const tlv = T().tl === 'tl'; // the timeline: the arrows step one frame of time; the frames: one drawing of the layer
+    const step = d => () => { if (!tlv && fr && o.frames.length > 1 && tree.inRange(o)) SB.frames.act(d < 0 ? 'prev' : 'next'); else SB.time.step(d); };
     const play = h('button.play', { type: 'button', id: 'btnPlay', title: 'Play / pause (Space)', 'aria-label': S.playing ? 'Pause' : 'Play', html: SB.icon(S.playing ? 'pause' : 'play'), onclick: SB.time.toggle });
     const tc = h('span.tc', { id: 'tc', title: 'Length and frame rate: tap to change', onclick: () => SB.settings.open('project') });
     const onion = W.iconBtn('onion', S.onion ? 'Onion skin is on' : 'Onion skin: see the frames before and after', () => { S.onion = !S.onion; SB.prefs.save(); SB.invalidate('frames', 'timeline', 'transport'); SB.dirty(); }, S.onion ? 'on' : '');
     const add = h('button.btn.sm.tui-add', { type: 'button', title: fr ? 'Add a new frame after this one' : 'New drawing layer', html: SB.icon('plus') + `<span>${fr ? 'Frame' : 'Drawing'}</span>`, onclick: () => fr ? SB.frames.act('add') : SB.add.drawing() });
     const narrow = t.clientWidth < 560 || innerWidth < 560;
     const mode = W.seg(T().tl, [['frames', narrow ? 'frames' : 'Frames', 'Frames: the drawings of the selected layer'], ['tl', narrow ? 'rows' : 'Timeline', 'Timeline: every layer, keyframes and clips']], v => { T().tl = v; SB.prefs.save(); app().dataset.tuitl = v; SB.invalidate('transport', 'frames', 'timeline'); requestAnimationFrame(() => SB.view.fit()); }); mode.classList.add('ftl');
+    const pm = fr ? W.select(o.play || 'loop', SB.PLAY_MODES, v => { o.play = v; if (v === 'library') o.frame = SB.frames.currentIndex(o); SB.commit(); }, 'How the drawing’s frames play: Hold (a Frame key picks each one), Loop, Play once or Ping-pong') : null; if (pm) pm.classList.add('tui-pm');
     const ftools = fr && T().tl === 'frames' ? W.iconBtn('more', 'Frame tools: how the frames play, duplicate, delete, next drawing', () => { app().classList.toggle('tui-fbtools'); SB.invalidate('transport'); requestAnimationFrame(() => SB.view.fit()); }, app().classList.contains('tui-fbtools') ? 'on' : '') : null;
-    const key = cx ? W.iconBtn('key', `Add a keyframe at the playhead (${SB.keys.label('key')})`, () => SB.ops.addKey()) : null;
-    const auto = cx ? W.iconBtn('autokey', S.autoKey ? 'Auto key is on: every change adds a keyframe' : 'Auto key is off', () => { S.autoKey = !S.autoKey; SB.invalidate('transport'); }, S.autoKey ? 'on' : '') : null;
+    const key = W.btn('Key', () => SB.ops.addKey(), { cls: 'sm', icon: 'key', title: `Add a keyframe at the playhead for the selected layer (${SB.keys.label('key')})` });
+    const auto = W.btn('Auto key', () => { S.autoKey = !S.autoKey; SB.invalidate('transport', 'frames'); SB.toast(S.autoKey ? 'Auto key on: moving, turning or sizing a layer adds a keyframe at the playhead.' : 'Auto key off.'); }, { cls: 'sm' + (S.autoKey ? ' on' : ''), icon: 'autokey', title: S.autoKey ? 'Auto key is on: every change adds a keyframe' : 'Auto key is off: tap so every change adds a keyframe' });
     const act = cx && A && A.inView && A.inView() ? (() => { const ow = A.inView(), c = A.current(ow), b = h('button.btn.sm', { type: 'button', title: 'Actions: idle, walk, jump…', html: SB.icon('rig') + `<span>${U.esc(c ? c.name : 'Actions')}</span>` }); b.onclick = () => { const q = b.getBoundingClientRect(); SB.menu.open(q.left, q.top - 4, A.menuItems(ow)); }; return b; })() : null;
-    t.replaceChildren(...[h('span.tui-tp', null, play, W.iconBtn('left', 'Previous frame', step(-1)), W.iconBtn('right', 'Next frame', step(1)), tc), h('span.vsep'), onion, add, ftools, key, auto, act, h('span.spacer'), mode].filter(Boolean));
+    const back = W.iconBtn('left', tlv || !fr ? 'Back one frame' : 'Previous drawing', step(-1)), fwd = W.iconBtn('right', tlv || !fr ? 'Forward one frame' : 'Next drawing', step(1));
+    t.replaceChildren(...[h('span.tui-tp', null, play, back, fwd, tc), h('span.vsep'), onion, add, h('span.tui-anim', null, ...[pm, key, auto, act, ftools].filter(Boolean)), h('span.spacer'), mode].filter(Boolean));
   };
 
   // ---------- the floating tool bar

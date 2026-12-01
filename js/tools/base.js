@@ -67,7 +67,7 @@
       // a new drawing layer: in the selected group, else in the shot that is open (or the main timeline), at the screen's middle
       const sel = o && o.type === 'group' && !tree.locked(o) ? o : null, parent = sel || tree.ctx();
       const mid = parent ? SB.xf.world(parent).inverse().transformPoint(U.pt(S.project.w / 2, S.project.h / 2)) : null;
-      o = tree.make('draw', mid ? { x: U.r1(mid.x), y: U.r1(mid.y) } : {}); o._fresh = true;
+      o = tree.make('draw', mid ? { x: U.r1(mid.x), y: U.r1(mid.y) } : {}); o._fresh = true; if (SB.tui && SB.tui.on()) o.play = 'once';
       (parent ? parent.children : S.objects).unshift(o); tree.reindex(); tree.select([o.id]);
       return o;
     },
