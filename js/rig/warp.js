@@ -7,6 +7,9 @@
      layer.warp        the id of the grid a layer bends with
    On the stage: select the grid and drag its points (Soft moves the points around too). The grid itself never shows in
    videos or exports. Game engines: an attached layer whose grid moves goes frame by frame (marked yellow).
+   How it bends (o.bend): 'smooth' (the default: curves through the points), 'straight' (each cell bends on its own,
+     its edges stay straight lines) or 'perspective' (the four corners tilt it like a card seen at an angle: straight lines
+     stay straight and the far side gets smaller; the inner points add their own straight bends on top).
    Sphere (o.mode = 'sphere'): the attached layers sit on a ball (an oval when w ≠ h) and turn with it, as if drawn on it.
      'turnX', 'turnY'  how far it is turned left–right and up–down (degrees, -89…89): keyable, and a controller can drive them.
      Unturned it changes nothing; turned, what is drawn near the edge wraps round it (parts that go behind stay at the edge).
@@ -34,6 +37,7 @@
       { k: 'turnY', label: 'Turn up–down', type: 'range', min: -89, max: 89, step: 1, anim: true },
       { k: 'w', label: 'Width', type: 'num', min: 10, max: 8000, step: 1 }, { k: 'h', label: 'Height', type: 'num', min: 10, max: 8000, step: 1, help: 'Make it the size of the round thing the layers are drawn on (a head, a ball, a planet).' },
       { type: 'buttons', items: [{ label: 'Attach layers…', icon: 'link', primary: !attached(o).length, run: g => pickLayers(g) }, { label: 'Face the front', run: g => { TR.setMany(g, { turnX: 0, turnY: 0 }); SB.commit(); } }] }] : [
+      { k: 'bend', label: 'Bend', type: 'select', get: g => g.bend || 'smooth', options: BENDS, help: 'Smooth: soft curves through the points. Straight: each cell bends on its own and its edges stay straight. Perspective: move the corners to tilt it like a card seen at an angle (straight lines stay straight, the far side gets smaller); the inner points add straight bends on top.' },
       { type: 'buttons', items: [{ label: 'Attach layers…', icon: 'link', primary: !attached(o).length, run: g => pickLayers(g) }, { label: 'Reset the shape here', run: g => { TR.set(g, 'warp', new Array(N(g) * 2).fill(0)); SB.commit(); } }] },
       { k: 'cols', label: 'Columns', type: 'num', min: 1, max: 12, step: 1, help: 'Cells across. Changing it straightens the grid.', set: (g, v) => resize(g, Math.round(v), g.rows || 3) },
       { k: 'rows', label: 'Rows', type: 'num', min: 1, max: 12, step: 1, set: (g, v) => resize(g, g.cols || 3, Math.round(v)) },
@@ -60,15 +64,38 @@
   const moves = o => { const g = o && o.warp && tree.find(o.warp); if (!g) return false; if (g.mode === 'sphere') return TR.animated(g, 'turnX') || TR.animated(g, 'turnY') || (g.drv || []).length > 0 || !!(g.turnX || g.turnY);
     return TR.animated(g, 'warp') || (g.drv || []).length > 0 || offsets(g, 0).some(v => Math.abs(v) > 0.01); };
 
-  // ---------- the bend: Catmull-Rom across the grid's offsets (smooth, and exactly through each point)
+  // ---------- the bend: Catmull-Rom across the grid's offsets (smooth, and exactly through each point), or straight
+  // (bilinear in each cell), or perspective (one projective map from the four corners, plus the inner points' straight bends)
   const cr = (p0, p1, p2, p3, t) => 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+  /** The projective map that takes the unit square's corners (0,0) (1,0) (1,1) (0,1) to q = [[x, y] ×4] (Heckbert). */
+  function squareToQuad(q) {
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3;
+    let a, b, c, d, e, f, g = 0, h = 0;
+    if (Math.abs(sx) < 1e-9 && Math.abs(sy) < 1e-9) { a = x1 - x0; b = x2 - x1; c = x0; d = y1 - y0; e = y2 - y1; f = y0; }
+    else {
+      const dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, den = dx1 * dy2 - dx2 * dy1 || 1e-9;
+      g = (sx * dy2 - dx2 * sy) / den; h = (dx1 * sy - sx * dy1) / den;
+      a = x1 - x0 + g * x1; b = x3 - x0 + h * x3; c = x0; d = y1 - y0 + g * y1; e = y3 - y0 + h * y3; f = y0;
+    }
+    return (u, v) => { const w = g * u + h * v + 1 || 1e-9; return [(a * u + b * v + c) / w, (d * u + e * v + f) / w]; };
+  }
+  const BENDS = [['smooth', 'Smooth (curves)'], ['straight', 'Straight (cell by cell)'], ['perspective', 'Perspective (tilt)']];
   function field(g, d) {
-    const c = g.cols || 3, r = g.rows || 3, at = (ix, iy, k) => d[(U.clamp(iy, 0, r) * (c + 1) + U.clamp(ix, 0, c)) * 2 + k];
+    const c = g.cols || 3, r = g.rows || 3, at = (ix, iy, k) => d[(U.clamp(iy, 0, r) * (c + 1) + U.clamp(ix, 0, c)) * 2 + k], bend = g.bend || 'smooth';
+    let persp = null, resid = null;
+    if (bend === 'perspective') { // the corners make the tilt; what the inner points add is bent straight on top
+      const corner = (ix, iy) => { const [x, y] = restPt(g, iy * (c + 1) + ix); return [x + at(ix, iy, 0), y + at(ix, iy, 1)]; };
+      persp = squareToQuad([corner(0, 0), corner(c, 0), corner(c, r), corner(0, r)]);
+      resid = (ix, iy, k) => { const [x, y] = restPt(g, iy * (c + 1) + ix), m = persp(ix / c, iy / r); return (k ? y + at(ix, iy, 1) - m[1] : x + at(ix, iy, 0) - m[0]); };
+    }
     return (gx, gy) => {
       let fu = (gx + g.w / 2) / g.w * c, fv = (gy + g.h / 2) / g.h * r, fade = 1;
       const ou = fu < 0 ? -fu : fu > c ? fu - c : 0, ov = fv < 0 ? -fv : fv > r ? fv - r : 0; // outside: the edge's offset, fading out over one cell
       if (ou || ov) { fade = Math.max(0, 1 - Math.hypot(ou, ov)); if (!fade) return [0, 0]; fu = U.clamp(fu, 0, c); fv = U.clamp(fv, 0, r); }
       const i = Math.min(c - 1, Math.floor(fu)), j = Math.min(r - 1, Math.floor(fv)), tu = fu - i, tv = fv - j, out = [0, 0];
+      const lin = (fn, k) => (fn(i, j, k) * (1 - tu) + fn(i + 1, j, k) * tu) * (1 - tv) + (fn(i, j + 1, k) * (1 - tu) + fn(i + 1, j + 1, k) * tu) * tv;
+      if (persp) { const m = persp(fu / c, fv / r); out[0] = (m[0] + lin(resid, 0) - (-g.w / 2 + g.w * fu / c)) * fade; out[1] = (m[1] + lin(resid, 1) - (-g.h / 2 + g.h * fv / r)) * fade; return out; }
+      if (bend === 'straight') { out[0] = lin(at, 0) * fade; out[1] = lin(at, 1) * fade; return out; }
       for (let k = 0; k < 2; k++) { const row = q => cr(at(i - 1, q, k), at(i, q, k), at(i + 1, q, k), at(i + 2, q, k), tu); out[k] = cr(row(j - 1), row(j), row(j + 1), row(j + 2), tv) * fade; }
       return out;
     };
@@ -129,8 +156,11 @@
       if (g.mode === 'sphere') { drawBall(O, g, g === sel()); continue; }
       const on = g === sel(), P = ptsNow(g), cols = g.cols || 3, rows = g.rows || 3, at = (ix, iy) => O.P(P[iy * (cols + 1) + ix].x, P[iy * (cols + 1) + ix].y);
       c.strokeStyle = on ? COL : 'rgba(123,92,255,.35)'; c.lineWidth = (on ? 1.5 : 1) * dp; c.setLineDash(on ? [] : [4 * dp, 4 * dp]);
-      for (let iy = 0; iy <= rows; iy++) { c.beginPath(); for (let ix = 0; ix <= cols; ix++) { const [x, y] = at(ix, iy); ix ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); }
-      for (let ix = 0; ix <= cols; ix++) { c.beginPath(); for (let iy = 0; iy <= rows; iy++) { const [x, y] = at(ix, iy); iy ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); }
+      // the lines follow the bend (curved when it is Smooth), so the grid looks the way the layers bend
+      const d = offsets(g, tree.localTime(g)), f = field(g, d), M = X.world(g), SUB = (g.bend || 'smooth') === 'smooth' ? 8 : 1;
+      const on2 = (gx, gy) => { const v = f(gx, gy), q = M.transformPoint(U.pt(gx + v[0], gy + v[1])); return O.P(q.x, q.y); };
+      for (let iy = 0; iy <= rows; iy++) { c.beginPath(); const gy = -g.h / 2 + g.h * iy / rows; for (let k = 0; k <= cols * SUB; k++) { const [x, y] = on2(-g.w / 2 + g.w * k / (cols * SUB), gy); k ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); }
+      for (let ix = 0; ix <= cols; ix++) { c.beginPath(); const gx = -g.w / 2 + g.w * ix / cols; for (let k = 0; k <= rows * SUB; k++) { const [x, y] = on2(gx, -g.h / 2 + g.h * k / (rows * SUB)); k ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); }
       c.setLineDash([]);
       if (on) { const ps = picked(g); for (let i = 0; i < P.length; i++) { const [x, y] = O.P(P[i].x, P[i].y), hot = S.warpHot === i, pk = ps.has(i); c.fillStyle = pk || hot ? COL : '#fff'; c.strokeStyle = pk ? '#fff' : COL; c.lineWidth = 2 * dp; c.beginPath(); c.arc(x, y, (pk || hot ? 6 : 5) * dp, 0, Math.PI * 2); c.fill(); c.stroke(); if (pk) { c.strokeStyle = COL; c.lineWidth = 1.5 * dp; c.beginPath(); c.arc(x, y, 8.5 * dp, 0, Math.PI * 2); c.stroke(); } } }
     }

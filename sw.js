@@ -5,7 +5,7 @@
      it saves an 'offline-ready' mark (the Desktop app note shows it).
    - Always asks the network first (updates arrive at once) and uses the copy when it's offline.
    Raise VERSION with each round (as the ?v= in index.html) to start a fresh copy. */
-const VERSION = 'toonzi-112';
+const VERSION = 'toonzi-113';
 const FONTS = /fonts\.(googleapis|gstatic)\.com$/;
 
 /** Put each URL in the cache (one that fails doesn't stop the others); returns how many failed. */

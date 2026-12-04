@@ -1110,6 +1110,14 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 113 changes
+
+- **Warp grid: how it bends.** A **Bend** setting in the grid's panel:
+  - **Smooth** (curves through the points, as before: a 1×1 grid bows its sides),
+  - **Straight** (each cell bends on its own, bilinear: its edges stay straight lines),
+  - **Perspective** (one projective map from the four corners, like tilting a card: straight lines stay straight and the far side gets smaller; inner points add straight bends on top). Move a 1×1 grid's top corners inward and the picture leans back in true perspective.
+  - The grid on the stage now draws its lines the way the layers bend (curved when Smooth). `o.bend` on the warp layer.
+
 ## Round 112 changes
 
 - **A fill and its outline, really one thing.** The outline is now every line that touches the fill's edge (before, a line that went past the fill, like a tail drawn in the same stroke, was left out, so the fill moved alone). The Fill tool keeps that outline with the fill (`f.ol`, the lines' ids); older fills work it out when you click them.
