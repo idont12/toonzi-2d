@@ -95,6 +95,7 @@
     if (performance.now() - dragged < 300) return; const s = (o.aseq || [])[+b.dataset.k]; if (!s) return; const r = b.getBoundingClientRect(), k = +b.dataset.k;
     SB.menu.open(r.left, r.bottom + 4, [{ head: `Strip at ${U.r2(s.t)}s` }, ...listOf(o).map(x => ({ label: (x.id === s.act ? '✓ ' : '') + x.name, run: () => AS.set(o, s, 'act', x.id) })), '-',
       k ? { label: 'Blend', sub: [0, 0.25, 0.5, 1].map(v => ({ label: (Math.abs((s.blend || 0) - v) < 1e-3 ? '✓ ' : '') + (v ? `${v}s` : 'None: a cut'), run: () => AS.set(o, s, 'blend', v) })).concat({ label: 'Other…', run: async () => { const v = await SB.dialog.prompt('Blend', 'Seconds to go over from the action before (0: a cut).', String(s.blend || 0)); if (v != null) AS.set(o, s, 'blend', v); } }) } : null,
+      { label: `Edit the action ${(actOf(o, s.act) || {}).name || ''}`, icon: 'edit', run: () => AS.editAction(s.act) }, // its keyframes alone (the strips wait)
       { label: 'Remove this strip', icon: 'trash', run: () => AS.remove(o, s) }].filter(Boolean));
   };
   SB.timeline.acts.aseqb = () => {};
@@ -107,4 +108,58 @@
     const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); if (!moved) return; dragged = performance.now(); sort(o); SB.commit(); };
     addEventListener('pointermove', mv); addEventListener('pointerup', up);
   }, true);
+
+  // ---------- which mode you are in: playing the strips (the sequence) or editing one action (like Figma's purple frame
+  // around a component you edit, or Blender's tweak mode). A bar above the timeline says it and switches; the stage gets a
+  // colored frame with a label, so you always see whether a change goes into the sequence or into an action.
+  const C = () => SB.controls;
+  function mode() {
+    const ed = S.project.ctlEdit, c = ed && tree.find(ed.cid); if (ed) return { kind: 'ctl', c };
+    if (!A() || !SB.rig) return null; const rigs = SB.rig.rigs().filter(r => r.aseq && r.aseq.length && src(r));
+    const playing = rigs.filter(r => !r.aseqOff), muted = rigs.filter(r => r.aseqOff), ow = A().inView(), cur = A().current(ow);
+    if (playing.length) return { kind: 'seq', rigs: playing, ow: src(playing[0]), cur: A().current(src(playing[0])) };
+    if (cur) return { kind: cur.main && !muted.length ? 'main' : 'edit', ow, cur, muted };
+    return null;
+  }
+  AS.mode = mode;
+  /** Edit one action: the strips stop playing (they stay where they are) and that action shows alone. */
+  AS.editAction = (id, m = mode()) => { if (!m) return; (m.rigs || []).forEach(r => { r.aseqOff = true; }); if (id && m.ow) A().switchTo(m.ow, id, true); SB.commit(); SB.invalidate(); const c = A().current(m.ow); SB.toast(`Editing the action ${c ? c.name : ''}.${m.rigs ? ' Done (above the timeline) plays the strips again.' : ' Main timeline (above the timeline) goes back.'}`); };
+  /** Done editing: the strips play again. */
+  AS.playStrips = (m = mode()) => { (m && m.muted || []).forEach(r => { delete r.aseqOff; }); SB.commit(); SB.invalidate(); SB.toast('The action strips play again.'); };
+  const KINDS = ['seq', 'edit', 'main', 'ctl'];
+  SB.panel('actmode', () => {
+    const dock = U.$('#dock'); if (!dock) return; let bar = U.$('#actMode');
+    if (!bar) { bar = h('div.actmode', { id: 'actMode', role: 'status' }); dock.insertBefore(bar, U.$('#transport')); }
+    const m = mode(), wrap = U.$('#stageWrap'); bar.hidden = !m;
+    const many = m && m.ow ? (A().of(m.ow) || { list: [] }).list.length : 0, frame = m && (m.kind === 'seq' || m.kind === 'ctl' || (m.kind === 'edit' && (m.muted.length > 0 || many > 1)));
+    KINDS.forEach(k => { dock.classList.toggle('am-' + k, !!m && m.kind === k); wrap.classList.toggle('am-' + k, !!m && m.kind === k && frame); });
+    if (!m) { delete wrap.dataset.am; return; }
+    const menuAt = (b, items) => { const r = b.getBoundingClientRect(); SB.menu.open(r.left, r.top - 4, items); };
+    const scr = m.ow && A().isScr(m.ow), others = () => (A().of(m.ow) || { list: [] }).list.filter(x => !x.main);
+    const pickAct = b => menuAt(b, [{ head: 'Edit which action?' }, ...others().map(x => ({ label: (x.id === (m.cur || {}).id ? '✓ ' : '') + x.name, run: () => x.id === (m.cur || {}).id ? null : A().switchTo(m.ow, x.id) })), '-',
+      { label: 'New action…', icon: 'plus', run: async () => { const n = await SB.dialog.prompt('New action', 'It starts from the first pose of this one.', ''); if (n !== null) A().add(m.ow, 'empty', n || undefined); } }]);
+    if (m.kind === 'ctl') { // a controller's own timeline is open (amber)
+      const c = m.c, end = c && C() && C().motion(c) === 'y' ? ['top', 'bottom'] : ['left', 'right'];
+      wrap.dataset.am = `${c ? c.name : 'Controller'} timeline`;
+      bar.replaceChildren(h('span.am-ic', { html: SB.icon('ctrl') }), h('span.am-txt', null, h('b', null, 'Controller timeline'), h('span', null, ` ${c ? c.name : ''}`), h('small', null, `  0 s = knob at the ${end[0]}, ${U.r2(S.project.duration)} s = at the ${end[1]}`)),
+        W.btn('Done', () => C().tlDone(), { cls: 'sm primary am-done', icon: 'check', title: 'Back to the normal timeline: the controller plays these keys as you drag it' }));
+    } else if (m.kind === 'seq') {
+      const names = m.rigs.map(r => `${r.name}: ${r.aseq.map(x => (actOf(r, x.act) || {}).name || '?').join(' → ')}`).join(' · ');
+      wrap.dataset.am = 'Action strips play';
+      bar.replaceChildren(h('span.am-ic', { html: SB.icon('shot') }), h('span.am-txt', null, h('b', null, 'Sequence'), h('span', null, ' Action strips play: ' + names + '. To change how an action moves, edit it.')),
+        W.btn('Edit an action', e => menuAt(e.currentTarget, [{ head: 'Edit which action?' }, ...listOf(m.rigs[0]).map(x => ({ label: x.name, run: () => AS.editAction(x.id, m) }))]), { cls: 'sm am-go', icon: 'edit' }));
+    } else if (m.kind === 'main') { // the screen's own animation (neutral)
+      delete wrap.dataset.am; const n = others().length;
+      bar.replaceChildren(h('span.am-ic', { html: SB.icon('frames') }), h('span.am-txt', null, h('b', null, 'Main timeline'), h('small', null, `  ${A().nameOf(m.ow)} · ${n ? (n > 1 ? `${n} actions keep their own keys` : '1 action keeps its own keys') : 'no actions yet'}`)),
+        W.btn(n ? 'Edit an action' : 'New action', e => n ? pickAct(e.currentTarget) : A().add(m.ow, 'empty'), { cls: 'sm am-go', icon: n ? 'edit' : 'plus', title: 'Actions: other animations of this screen (idle, walk, jump…), each with its own keys' }));
+    } else {
+      const strips = m.muted.length > 0;
+      wrap.dataset.am = `Editing action: ${m.cur.name}`;
+      bar.replaceChildren(...[h('span.am-ic', { html: SB.icon('rig') }), h('span.am-txt', null, h('b', null, 'Editing action'), h('span', null, ` ${m.cur.name}`), h('small', null, `  ${A().nameOf(m.ow)}${many > 1 ? ` · ${many} in all` : ''}${strips ? ' · the strips wait' : ''}`)),
+        W.btn('Switch', e => scr ? pickAct(e.currentTarget) : menuAt(e.currentTarget, A().menuItems(m.ow)), { cls: 'sm ghost', icon: 'down', title: 'Edit another action, or add one' }),
+        strips ? W.btn('Done', () => AS.playStrips(m), { cls: 'sm primary am-done', icon: 'check', title: 'Back to the sequence: the action strips play again' })
+          : scr ? W.btn('Main timeline', () => A().toMain(m.ow), { cls: 'sm primary am-done', icon: 'back', title: 'Leave this action: back to the screen’s own timeline' }) : null].filter(Boolean));
+    }
+  });
+  SB.on('commit', () => SB.invalidate('actmode')); SB.on('select', () => SB.invalidate('actmode'));
 })(window.SB);

@@ -126,7 +126,7 @@
     if (!quiet) SB.toast('Tutorial closed. Its practice screen stays: delete it on the board (zoom out) when you are done.');
   }
   function next() {
-    if (!run) return; if (run.edit && run.i >= run.def.steps.length - 1) return; run.i++; run.T.keys.clear(); run.done = false; run.didIt = false; run.t0 = performance.now(); run.hinted = false; run.keyNudged = false; run.shows = 0; run.emph = 0; run.doitEl = null;
+    if (!run) return; if (run.edit && run.i >= run.def.steps.length - 1) return; run.i++; run.T.keys.clear(); run.done = false; run.didIt = false; run.t0 = performance.now(); run.hinted = false; run.keyNudged = false; run.via = null; run.viaSaid = null; run.shows = 0; run.emph = 0; run.doitEl = null;
     const st = run.def.steps[run.i]; if (!st) return finish();
     if (!run.edit) { try { st.enter && st.enter(run.T); } catch (e) { console.error(e); } }
     placeFor(st); say(st, null, moodOf(st)); SB.dirty(); if (run.onStep) run.onStep(run.i);
@@ -181,7 +181,7 @@
     say(st, extra, 'point'); SB.dirty();
   }
   /** A step where you draw or drag on the stage (it waits for you to finish). */
-  const isDraw = st => st.draw || (st.mouse === 'drag' && (st.allow || []).includes('stage'));
+  const isDraw = st => st.draw ?? (st.mouse === 'drag' && (st.allow || []).includes('stage')); // (draw: false: a drag that is not a drawing, like aiming an arrow)
   let lastEdit = 0; SB.on('commit', () => { lastEdit = performance.now(); });
   SB.on('commit', () => tick()); SB.on('time', () => tick()); SB.on('select', () => tick());
   const keyText = id => (SB.keys.binding(id) || []).map(c => SB.keys.pretty ? SB.keys.pretty(c) : c).join(' or ') || '?';
@@ -240,10 +240,10 @@
       h('div.tg-head', null, h('span.tg-step', null, `${run.def.title} · ${i + 1} / ${n}`), h('span.tg-prog', null, h('i', { style: { width: Math.round((i + (done ? 1 : 0)) / n * 100) + '%' } })), W.iconBtn('x', run.edit ? 'Close the preview' : 'Close the tutorial', () => run.edit && TS.studio ? TS.studio.close() : stop(), 'sm')),
       st.tip ? h('div.tg-tip', { html: SB.icon('bulb') + '<b>Tip</b>' }) : null,
       st.practice && !done ? h('div.tg-tip.tg-task', { html: SB.icon('task') + '<b>Task</b>' }) : null,
-      h('p.tg-say' + (done ? '.done' : ''), null, done ? h('span.tg-ok', { html: SB.icon('check') }) : null, val(st.say)),
+      h('p.tg-say' + (done ? '.done' : ''), null, done ? h('span.tg-ok', { html: SB.icon('check') }) : null, touchWords(val(st.say))),
       st.img ? h('img.tg-img', { src: val(st.img), alt: '' }) : null,
       st.key ? h('div.tg-keyrow', null, h('span', null, st.keyLabel || (st.show ? 'Click it, or press' : 'Press')), keyCaps(st.key)) : null,
-      extra ? h('p.tg-reply' + (done ? '.ok' : ''), null, extra) : null,
+      extra ? h('p.tg-reply' + (done ? '.ok' : ''), null, touchWords(extra)) : null,
       run.edit ? h('div.tg-btns', null, W.btn('Back', back, { cls: 'sm ghost' }), h('span.hint', null, 'Drag me to place me for this step'), W.btn('Next', next, { cls: 'sm primary' })) :
       h('div.tg-btns', null, i > 0 ? W.btn('Back', back, { cls: 'sm ghost' }) : h('span'),
         st.practice && !done && hintOf(st) ? W.btn('Hint', () => say(st, hintOf(st), 'idea'), { cls: 'sm ghost', icon: 'bulb', title: 'A little help' }) : null,
@@ -251,6 +251,12 @@
         !st.task || done || st.practice ? W.btn(i === n - 1 ? 'Finish' : st.practice && !done ? 'Done' : 'Next', next, { cls: 'sm primary' }) : null),
       run.edit || !st.task || done || st.practice ? null : h('div.tg-doitrow', null, run.doitEl = h('a.tg-doit', { href: '#', role: 'button', hidden: !helpOpen(), title: 'The guide does this step. You learn more when you try it yourself.', onclick: e => { e.preventDefault(); skip(); } }, st.task.doIt ? 'Do it for me' : 'Skip this step'))].filter(Boolean));
     fit(); layout();
+  }
+  /** On a touch screen the guide says tap, long-press and double-tap. */
+  function touchWords(t) {
+    if (typeof t !== 'string' || document.documentElement.dataset.touch !== '1') return t;
+    return t.replace(/\bRight-click(ing)?\b/g, (m, g) => g ? 'Long-pressing' : 'Long-press').replace(/\bright-click(ing)?\b/g, (m, g) => g ? 'long-pressing' : 'long-press')
+      .replace(/\bDouble-click\b/g, 'Double-tap').replace(/\bdouble-click\b/g, 'double-tap').replace(/\bClick(ing)?\b/g, (m, g) => g ? 'Tapping' : 'Tap').replace(/\bclick(ing)?\b/g, (m, g) => g ? 'tapping' : 'tap').replace(/\bclicks\b/g, 'taps');
   }
   function finish() {
     const def = run.def; mood('cheer'); shade(null); mouse(null); const txt = def.outro || 'Your animation is on the practice screen. Keep playing with it, or try another tutorial.';
@@ -261,15 +267,29 @@
   }
 
   // ================= pointing: a dimmed screen with holes where you may click, a ring, a mouse picture, stage guides
-  const elOf = t => { if (!t || !run) return null; if (t === 'stage') return document.getElementById('stageWrap'); try { const e = typeof t === 'function' ? t(run.T) : typeof t === 'string' ? document.querySelector(t) : t; return e && e.getBoundingClientRect ? e : null; } catch (e) { return null; } };
+  const tui = () => !!(SB.tui && SB.tui.on());
+  const ALIAS = { '#rail': '#tuiTools' }; // the touch studio keeps its tools on the stage
+  const elOf = t => { if (!t || !run) return null; if (t === 'stage') return document.getElementById('stageWrap'); if (typeof t === 'string' && tui() && ALIAS[t]) t = ALIAS[t]; try { const e = typeof t === 'function' ? t(run.T) : typeof t === 'string' ? document.querySelector(t) : t; return e && e.getBoundingClientRect ? e : null; } catch (e) { return null; } };
   const visible = r => r && r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
   /** Where stage point [x, y] (practice-screen pixels) is in the window. */
   const client = p => { const r = document.getElementById('stageDoc').getBoundingClientRect(); return { x: r.left + p[0] / S.project.w * r.width, y: r.top + p[1] / S.project.h * r.height }; };
   let shadeEl = null, ringEl = null, mouseEl = null;
   function layout() {
     if (!run) return; const st = run.def.steps[run.i]; if (!st || run.done) { shade(null); mouse(null); return; }
-    const showEl = elOf(st.show), holes = [showEl, ...(st.allow || []).map(elOf)].filter(Boolean).map(e => e.getBoundingClientRect()).filter(visible);
-    if (showEl && showEl.scrollIntoView && run.scrolled !== run.i && !visible(showEl.getBoundingClientRect())) { run.scrolled = run.i; try { showEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {} }
+    const showEl = elOf(st.show);
+    if (!run.edit && tui()) { // touch studio: open the panel or the timeline it is in (or close the panel over the stage); a button it doesn't show: Complex view and the timeline
+      const tgt = showEl ? (showEl.closest ? showEl : showEl._in ? document.querySelector(showEl._in) : null) : st.at && !st.show ? document.getElementById('stageWrap') : null;
+      const fixed = typeof st.show === 'string' || (st.show && st.show._static); // a button of the app's bars (not a menu item that shows after a click)
+      if (tgt) { SB.tui.reveal(tgt); run.missT = 0; } else if (fixed && run.fullAt !== run.i) { run.missT = run.missT || performance.now(); if (performance.now() - run.missT > 500) { run.fullAt = run.i; run.missT = 0; SB.tui.full(); } }
+    } // touch studio: open the panel or the timeline it is in (or close the panel over the stage)
+    const holes = [showEl, ...(st.allow || []).map(elOf)].filter(Boolean).map(e => e.getBoundingClientRect()).filter(visible);
+    if (showEl && showEl.scrollIntoView && run.scrolled !== run.i && (!visible(showEl.getBoundingClientRect()) || clipped(showEl))) {
+      run.scrolled = run.i; try { showEl.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
+      const bar = showEl.closest && showEl.closest('#rail, #transport, .ctx-in, #tuiTools, .framesbar'); if (bar && !run.edit) run.via = { k: run.i + '|scroll', text: 'This bar scrolls: swipe it (or use the mouse wheel) to see more buttons. I scrolled it for you.' };
+    }
+    // the tool is not on the bar as it is: say how to get to it (inside a group, in ⋯ All tools, hidden by Simple tools)
+    if (showEl && showEl._via && !run.edit) { const k = run.i + '|' + showEl._via + showEl._viaFor; if (!run.via || run.via.k !== k) run.via = { k, text: viaText(showEl._via, showEl._viaFor) }; }
+    if (run.via && run.via.k !== run.viaSaid && String(run.via.k).startsWith(run.i + '|')) { run.viaSaid = run.via.k; say(st, run.via.text, 'point'); }
     const lost = (st.show && (!showEl || !visible(showEl.getBoundingClientRect()))) || ((st.allow || []).length && !holes.length); // what it points at isn't on screen: don't lock you out
     if (run.edit) { shade(null); ringOnly(showEl && visible(showEl.getBoundingClientRect()) ? showEl.getBoundingClientRect() : null); } else
     shade(st.free || lost ? null : { holes, ring: showEl && visible(showEl.getBoundingClientRect()) ? showEl.getBoundingClientRect() : null });
@@ -278,9 +298,26 @@
     const atv = typeof st.at === 'function' ? (() => { try { return st.at(run.T); } catch (e) { return null; } })() : st.at;
     const route = (val(st.route) || []).map(winPt).filter(Boolean);
     const at = route.length ? route[0] : atv ? winPt(atv) : showEl ? (() => { const r = showEl.getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 60), y: r.top + r.height / 2 }; })() : null;
-    const mk = typeof st.mouse === 'function' ? st.mouse(run.T) : st.mouse;
+    let mk = typeof st.mouse === 'function' ? st.mouse(run.T) : st.mouse; if (mk && showEl && showEl._via === 'group') mk = 'right'; // inside a group: right-click or hold it
     const where = at || (run.edit && mk ? { x: innerWidth / 2, y: innerHeight / 2 } : null); // in the maker it shows even with nothing to point at, so you can drag it there
     mouse(mk && where ? { kind: mk, x: where.x, y: where.y, route: mk === 'drag' && route.length > 1 ? route : null } : null);
+  }
+  /** How to get to a tool that is not on the bar as it is (see SB.shell.findTool and SB.tui.findTool). */
+  /** Is element el cut off by a bar that scrolls (the tool bar when the window is short)? */
+  function clipped(el) {
+    if (!el.closest) return false; const r = el.getBoundingClientRect();
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const cs = getComputedStyle(p); if (/(auto|scroll|hidden)/.test(cs.overflow + cs.overflowX + cs.overflowY)) { const q = p.getBoundingClientRect(); if (r.top < q.top - 1 || r.bottom > q.bottom + 1 || r.left < q.left - 1 || r.right > q.right + 1) return true; } }
+    return false;
+  }
+  /** Is a button whose title starts with `start` one of the timeline bar's (the touch studio puts most of them in ⋯)? */
+  const tlMoreHas = start => SB.tui && SB.tui.tlHas ? SB.tui.tlHas(start) : SB.shell && SB.shell.barButton && ['split', 'interactive', 'prevkey', 'nextkey', 'blankkey', 'loop', 'rec', 'shot', 'rows', 'filter', 'keysnap', 'zoom'].some(id => { try { const b = SB.shell.barButton(id), t = b && (b.getAttribute('title') || b.dataset.tip || ''); return !!t && t.startsWith(start); } catch (e) { return false; } });
+  function viaText(via, label) {
+    const touch = tui() || matchMedia('(pointer: coarse)').matches;
+    return via === 'group' ? `${label} is inside the ringed button: ${touch ? 'hold it (or tap it twice)' : 'right-click it (or hold it)'}, then pick ${label}.`
+      : via === 'tlmore' ? `${label} is in the timeline bar’s ⋯: tap ⋯ (at its right end), then ${label}.`
+      : via === 'more' ? `${label} isn’t on the tool bar: tap ⋯ (All tools) at its end, then ${label}. (Its + pins it to the bar for next time.)`
+      : via === 'all' ? `${label} is hidden because Simple tools is on: click All at the end of the tool bar to show every tool.`
+      : via === 'hidden' ? `${label} is not on your tool bar: click Edit at its end and turn it on.` : '';
   }
   /** A step's point in the window: stage pixels [x, y], window fractions { x, y }, or the middle of an element. */
   function winPt(v) { if (!v) return null; if (v.x != null && !v.getBoundingClientRect) return { x: v.x * innerWidth, y: v.y * innerHeight }; if (Array.isArray(v)) return client(v); const e = elOf(v), r = e && e.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; }
@@ -347,7 +384,7 @@
       mouseEl.innerHTML = `<svg viewBox="0 0 40 56"><rect x="4" y="4" width="32" height="48" rx="16" fill="#fff" stroke="#24213F" stroke-width="2.5"/><path d="M20 4v18M4 22h32" stroke="#24213F" stroke-width="2"/>`
         + `<path class="btn${L ? ' on' : ''}" d="M20 5.5A14.5 14.5 0 0 0 5.5 20v.8H19.2V5.5z"/><path class="btn${R ? ' on' : ''}" d="M20.8 5.5A14.5 14.5 0 0 1 34.5 20v.8H20.8z"/>`
         + `<rect class="wheel${m.kind === 'scroll' ? ' on' : ''}" x="17.5" y="9" width="5" height="9" rx="2.5"/></svg>`
-        + `<span class="tm-label">${{ left: 'Click', right: 'Right-click', double: 'Double-click', drag: 'Drag', scroll: 'Scroll' }[m.kind] || ''}</span>`;
+        + `<span class="tm-label">${(document.documentElement.dataset.touch === '1' ? { left: 'Tap', right: 'Hold', double: 'Double-tap', drag: 'Drag', scroll: 'Swipe' } : { left: 'Click', right: 'Right-click', double: 'Double-click', drag: 'Drag', scroll: 'Scroll' })[m.kind] || ''}</span>`;
     }
     mouseEl.hidden = false; if (run && run.mouseDrag) return; mouseEl.style.left = Math.round(m.x + 10) + 'px'; mouseEl.style.top = Math.round(m.y + 6) + 'px';
     // a drag route: the picture travels along its points, rests at the end, and starts over
@@ -389,10 +426,19 @@
   // ================= helpers for tutorials (what to point at)
   TS.at = {
     /** A tool's button on the tool bar (or the button of its group, when another tool of the group shows: labels after the first are tried in turn). */
-    tool: (...labels) => () => { for (const l of labels) { const b = document.querySelector(`#rail button[aria-label="${l}"]`); if (b) return b; } return null; },
+    tool: (...labels) => () => {
+      const where = l => (tui() ? SB.tui.findTool(l) : SB.shell && SB.shell.findTool ? SB.shell.findTool(l) : null);
+      const f = where(labels[0]) || labels.slice(1).map(where).find(Boolean);
+      if (!f) { for (const l of labels) { const b = document.querySelector(`#rail button[aria-label="${l}"]`); if (b) return b; } return null; }
+      f.el._via = f.via || null; f.el._viaFor = labels[0]; return f.el; // _via: how to get to it from here (the guide says it)
+    },
     /* the app moves a button's title to data-tip while the mouse is over it, so look at both */
-    title: start => () => [...document.querySelectorAll('button[title],button[data-tip]')].find(b => (b.getAttribute('title') || b.dataset.tip || '').startsWith(start) && b.offsetParent),
-    sel: css => () => document.querySelector(css),
+    title: start => Object.assign(() => {
+      const b = [...document.querySelectorAll('button[title],button[data-tip]')].find(x => (x.getAttribute('title') || x.dataset.tip || '').startsWith(start) && x.offsetParent); if (b || !tui()) return b || null;
+      const m = document.querySelector('#transport .tui-tlmore'); if (!m || !m.offsetParent || !tlMoreHas(start)) return null; // the touch studio keeps it in the timeline bar's ⋯
+      m._via = 'tlmore'; m._viaFor = start.replace(/[:(].*$/, '').trim(); return m;
+    }, { _static: true }), // _static: always on a bar (the touch studio shows its Complex view when it is not there)
+    sel: css => Object.assign(() => document.querySelector(css), { _static: true }),
     /** A layer's row in the timeline (its name). */
     row: name => T => { const o = T.o(name); return o && document.querySelector(`#tl .tl-row[data-id="${o.id}"] .tl-head`); },
     /** A layer's keyframe diamond at time t on its timeline row. */
@@ -400,15 +446,17 @@
     ruler: () => document.querySelector('#tl .tl-row.ruler'),
     /** The spot on the ruler at time t (seconds): what to click to move the playhead there. */
     rulerAt: t => () => { const row = document.querySelector('#tl .tl-row.ruler'), inner = document.getElementById('tlInner'), head = row && row.querySelector('.tl-head'); if (!row || !inner || !head) return null;
-      const rr = row.getBoundingClientRect(), x = inner.getBoundingClientRect().left + head.offsetWidth + t * S.zoom; return { getBoundingClientRect: () => ({ left: x - 14, right: x + 14, top: rr.top, bottom: rr.bottom, width: 28, height: rr.height }) }; },
+      const rr = row.getBoundingClientRect(), tl = document.getElementById('tl'), tr = tl.getBoundingClientRect(), x0 = inner.getBoundingClientRect().left + head.offsetWidth + t * S.zoom;
+      if (tr.width && (x0 > tr.right - 24 || x0 < tr.left + head.offsetWidth + 8)) tl.scrollLeft += x0 - (tr.left + head.offsetWidth + (tr.width - head.offsetWidth) * 0.5); // off to the side (a narrow screen): scroll the timeline there
+      const x = inner.getBoundingClientRect().left + head.offsetWidth + t * S.zoom; return { _in: '#tl', getBoundingClientRect: () => ({ left: x - 14, right: x + 14, top: rr.top, bottom: rr.bottom, width: 28, height: rr.height }) }; },
     /** A tool (it may sit inside a group, whose button shows one tool: right-click or hold it for the rest): its own button when it shows,
         else its group's button, and once the group's list is open, the tool in that list. */
-    toolIn: (label, ...heads) => () => { const it = [...document.querySelectorAll('.pop-list.toolgrp button')].find(b => b.textContent.trim().startsWith(label)); return it || TS.at.tool(label, ...TS.at.kin(label), ...heads)(); },
+    toolIn: (label, ...heads) => () => { const it = [...document.querySelectorAll('.pop-list.toolgrp button')].find(b => b.offsetParent && b.textContent.trim().startsWith(label)); return it || TS.at.tool(label, ...heads)(); },
     /** The other tools of a tool's group (they share one button in the tool bar). */
     kin: label => ((TS.at.GROUPS.find(g => g.includes(label)) || []).filter(x => x !== label)),
-    GROUPS: [['Brush', 'Fill brush'], ['Fill', 'Gradient'], ['Smooth', 'Width', 'Pull'], ['Pen', 'Points']],
+    GROUPS: [['Brush', 'Fill brush', 'Pixel brush', 'Pen'], ['Fill', 'Gradient'], ['Smooth', 'Width', 'Pull'], ['Select', 'Points']],
     /** The mouse picture for toolIn: a click when the tool's button shows or its group's list is open, else a right-click on the group's button. */
-    toolHow: label => () => document.querySelector(`#rail button[aria-label="${label}"]`) || document.querySelector('.pop-list.toolgrp') || !TS.at.kin(label).some(k => document.querySelector(`#rail button[aria-label="${k}"]`)) ? 'left' : 'right',
+    toolHow: label => () => { const el = TS.at.tool(label)(); return el && el._via === 'group' ? 'right' : 'left'; },
     menu: () => document.querySelector('.menu:not([hidden])'),
     /** An item of the open menus: the first of the texts found (the deepest step first, e.g. 'Bend with a rig', 'Rig'). */
     item: (...texts) => () => { const bs = [...document.querySelectorAll('.menu:not([hidden]) button')]; for (const t of texts) { const b = bs.reverse().find(x => x.textContent.trim().replace(/^✓\s*/, '').startsWith(t)); bs.reverse(); if (b) return b; } return document.querySelector('.menu:not([hidden])'); },

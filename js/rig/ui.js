@@ -720,10 +720,18 @@
       t !== 'y' ? FL.row(o, { label: 'Width px', type: 'range', min: 10, max: 600, single: true, get: x => C.RX(x), set: (x, v) => x.rw = v }) : null,
       t !== 'x' ? FL.row(o, { label: 'Height px', type: 'range', min: 10, max: 600, single: true, get: x => C.RY(x), set: (x, v) => x.rh = v }) : null,
       note(`Value ${t !== 'y' ? 'x ' + U.r2(u) : ''}${t !== 'x' && t !== 'y' ? ', ' : ''}${t !== 'x' ? 'y ' + U.r2(v) : ''}`),
-      ctlLayers(o), (() => { const f = users.filter(x => !(x.drv || []).some(l => l.ctrl === o.id)); return f.length ? h('div.row.btns', null, h('span.hint', null, 'Follow it: '), ...f.map(x => btn(x.name, () => tree.select([x.id]), 'ghost'))) : null; })(),
+      tlBlock(o), ctlLayers(o), (() => { const f = users.filter(x => !(x.drv || []).some(l => l.ctrl === o.id)); return f.length ? h('div.row.btns', null, h('span.hint', null, 'Follow it: '), ...f.map(x => btn(x.name, () => tree.select([x.id]), 'ghost'))) : null; })(),
       row(btn('Set rest here', () => { const k = TR.keyed(o, tree.localTime(o)); o.rx = U.r1(k.x); o.ry = U.r1(k.y); SB.commit(); }), btn('Back to rest', () => { TR.setMany(o, { x: o.rx ?? o.x, y: o.ry ?? o.y }); SB.commit(); }, 'ghost')),
       tree.selected().filter(x => x.type === 'null').length > 1 ? row(h('span.hint', null, 'Line them up: '), btn('In a row', () => arrangeCtrls(tree.selected().filter(x => x.type === 'null'), 'row'), 'ghost'), btn('In a column', () => arrangeCtrls(tree.selected().filter(x => x.type === 'null'), 'column'), 'ghost')) : null,
     ], { key: 'ctrl' });
+  }
+  /** The controller's own timeline: anything keyed there plays as its knob goes from one end to the other. */
+  function tlBlock(c) {
+    if (c.toggle || c.frameSwitch) return null; const users = C.tlUsers(c), open = S.project.ctlEdit && S.project.ctlEdit.cid === c.id, line = C.motion(c) === 'x' || C.motion(c) === 'y';
+    return h('div.fxitem.ctl-tl', null, h('div.hd', null, h('b', null, 'Timeline'), c.tlDur ? h('small', null, `  ${U.r2(c.tlDur)} s · ${users.length} layer${users.length === 1 ? '' : 's'}`) : null),
+      open ? row(btn('Done', () => C.tlDone(), 'primary', 'check'), h('span.hint', null, 'The timeline shows its keys now.'))
+        : row(btn(c.tlDur ? 'Edit its timeline' : 'Animate on its timeline', () => C.tlEdit(c), '', 'frames'), W.info([`Opens a timeline of its own (${c.tlDur ? U.r2(c.tlDur) : 1} s, change it like any length). Key anything there: moves, bones, colors, frames, several layers at once.`, `Then dragging the knob from the ${C.motion(c) === 'y' ? 'top' : 'left'} (0 %) to the ${C.motion(c) === 'y' ? 'bottom' : 'right'} (100 %) plays it, on top of the layers' own animation. Key the knob to run it in your animation.`, line ? '' : 'It moves left–right once it has a timeline.'].filter(Boolean), 'Timeline controller')),
+      users.length && !open ? row(...users.slice(0, 6).map(x => btn(x.name, () => tree.select([x.id]), 'ghost')), btn('Clear', () => { users.forEach(x => { x.drv = x.drv.filter(L => !(L.tl && L.ctrl === c.id)); if (!x.drv.length) delete x.drv; }); delete c.tlDur; SB.commit(); }, 'ghost', 'trash')) : null);
   }
   // ---------- the layers a controller moves: see them, pick them, take them out; add and edit several at once at one point
   /** The controller's points as a small map: the point being edited is big, recorded ones are filled. Clicking one picks it. */
@@ -1123,6 +1131,7 @@
   function driveItems(items) {
     const others = tree.all().some(x => x.type === 'null' && !items.includes(x));
     return [...Object.entries(C.CTYPES).filter(([k]) => k !== 'free' && k !== 'custom').map(([k, v]) => ({ label: 'New controller: ' + v.toLowerCase(), run: () => C.driveWithNew(items, k) })), { label: 'Design a controller…', run: () => SB.ctrlDesigner.open(null, items) },
+      { label: 'New timeline controller', title: 'Animate these layers on the controller’s own timeline; its knob plays it', run: () => { C.makeTl(items[0]); tree.select(items.map(x => x.id)); } },
       items[0].type !== 'rig' ? { label: 'Eyes follow a controller…', run: () => pickEyeRadius(items) } : null,
       others ? '-' : null, others ? { label: 'Pick a controller on the stage…', run: () => pickController(items, c => driveBy(items, c)) } : null];
   }

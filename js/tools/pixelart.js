@@ -6,8 +6,12 @@
    The Pixel brush (tool 'pixel', Shift+B) paints the squares of a Pixel art layer (type 'pixels'):
      frames[i].px = { 'x,y': color }   one entry per painted square, frame by frame like a drawing
      o.cs                              the size of a square in the layer's own units (the screen's pixel size when made)
-   Modes: Draw, Erase, Fill. On a pixel art screen Fill (and the Fill tool, G) fills the joined pixels of one color as the
-   screen shows them, so lines drawn with any tool hold it in; elsewhere it fills the layer's own squares.
+   Modes: Draw, Erase, Fill. Shift (or the Straight switch on touch screens) keeps a stroke level or upright.
+   Fill (and the Fill tool, G, and the Gradient tool) fills the joined squares of one color of the selected layer, up to the
+   edges of the screen: on an empty layer that is the whole screen. "All layers" fills what the screen shows instead
+   (every layer: lines drawn with any tool hold it in).
+   On a pixel art screen the Shape tool draws its shapes square by square on a Pixel art layer (Filled or Outline):
+   PX.shapeCells(kind, a, b, { even, outline }).
    Alt-click picks a color. The Eraser tool erases squares too.
    The Gradient tool fills pixel art with an editable gradient (Normal, Dithering or Halftone; see below). */
 'use strict';
@@ -69,10 +73,18 @@
   /** Square under stage point P in o's grid. */
   const cellAt = (o, P) => { const l = o.warp ? SB.tool.space(o).toLocal(P) : X.world(o).inverse().transformPoint(U.pt(P.x, P.y)), cs = o.cs || 1; return [Math.floor(l.x / cs), Math.floor(l.y / cs)]; };
   const brush = () => U.clamp(Math.round(S.pxSize || 1), 1, 32);
+  /** Mirror: the matrix that takes a point of o's own space to its mirror image (null when the mirror is off). */
+  const mirrorOf = o => { if (!SB.mirror || !SB.mirror.active()) return null; const Wm = X.world(o); return Wm.inverse().multiply(SB.mirror.stageMatrix()).multiply(Wm); };
+  let MX = null, MO = null; // while painting: the mirror matrix and the layer's square size
+  /** The square that mirrors square (x, y): its middle, mirrored. */
+  const twin = (x, y) => { const cs = MO || 1, q = MX.transformPoint(U.pt((x + 0.5) * cs, (y + 0.5) * cs)); return [Math.floor(q.x / cs), Math.floor(q.y / cs)]; };
   function stamp(fr, i, j, erase, col) {
     const n = brush(), a = Math.floor((n - 1) / 2), px = fr.px || (fr.px = {});
-    for (let y = j - a; y < j - a + n; y++) for (let x = i - a; x < i - a + n; x++) { const k = x + ',' + y; if (erase) delete px[k]; else px[k] = col; }
+    const put = (x, y) => { const k = x + ',' + y; if (erase) delete px[k]; else px[k] = col; };
+    for (let y = j - a; y < j - a + n; y++) for (let x = i - a; x < i - a + n; x++) { put(x, y); if (MX) put(...twin(x, y)); }
   }
+  /** With the mirror on, a line on the pixel grid stays symmetric: snap the mirror line to the edges and middles of the squares. */
+  function snapMirror(o) { const m = SB.mirror.state, cs = (o && o.cs) || PX.size().cs, half = cs / 2; m.x = Math.round(m.x / half) * half; m.y = Math.round(m.y / half) * half; }
   /** Every square from (i0, j0) to (i1, j1), so a quick stroke has no gaps. */
   function line(fr, i0, j0, i1, j1, erase, col) {
     let dx = Math.abs(i1 - i0), dy = -Math.abs(j1 - j0), sx = i0 < i1 ? 1 : -1, sy = j0 < j1 ? 1 : -1, err = dx + dy, n = 0;
@@ -103,16 +115,79 @@
     }
     return n;
   }
+  /** Fill at stage point P on layer o: its own joined squares (the default), or what the screen shows (All layers). */
+  const fillHere = (o, fr, P, col, keys) => PX.on() && S.pxFillAll ? screenFill(o, fr, P, col, keys) : (flood(o, fr, ...cellAt(o, P), col, keys), keys ? keys.length : 1);
+  PX.fillAllCheck = () => W.check(!!S.pxFillAll, 'All layers', v => { S.pxFillAll = v; SB.invalidate('ctxbar'); }, { title: 'Fill what the screen shows (every layer holds it in), not only the selected layer\'s own squares' });
   function down(P, e, eraseTool) {
     const mode = eraseTool ? 'erase' : S.pxMode || 'draw', o = target(P, mode !== 'erase'); if (!o) return SB.toast('Select a Pixel art layer to erase on.');
     const [i, j] = cellAt(o, P);
     if (e && e.altKey && !eraseTool) { const fr = SB.frames.current(o), c = fr && fr.px && fr.px[i + ',' + j]; if (c) { S.brush.color = c; SB.invalidate('ctxbar'); SB.toast('Color picked.'); } return; }
     if (mode !== 'erase') SB.frames.autoFrame(o); const fr = SB.frames.current(o); if (!fr) return;
-    if (mode === 'fill') { if (PX.on()) screenFill(o, fr, P, S.brush.color); else flood(o, fr, i, j, S.brush.color); SB.commit(); return; } // a pixel art screen: fill what the screen shows; else this layer's own squares
-    stamp(fr, i, j, mode === 'erase', S.brush.color); SB.tool.drag = { kind: 'pixel', o, fr, erase: mode === 'erase', last: [i, j] }; SB.bump();
+    const mx = mirrorOf(o);
+    if (mode === 'fill') { // a pixel art screen: fill what the screen shows; else this layer's own squares (with the mirror: its mirror image too)
+      const fillAt = Q => fillHere(o, fr, Q, S.brush.color);
+      fillAt(P); if (mx) { const sm = SB.mirror.stageMatrix().transformPoint(U.pt(P.x, P.y)); fillAt({ x: sm.x, y: sm.y }); } SB.commit(); return;
+    }
+    MX = mx; MO = o.cs || 1; stamp(fr, i, j, mode === 'erase', S.brush.color); MX = null;
+    SB.tool.drag = { kind: 'pixel', o, fr, erase: mode === 'erase', last: [i, j], start: [i, j], mx }; SB.bump();
   }
-  function move(P) { const d = SB.tool.drag; if (!d || d.kind !== 'pixel') return; const [i, j] = cellAt(d.o, P); if (i === d.last[0] && j === d.last[1]) return; line(d.fr, d.last[0], d.last[1], i, j, d.erase, S.brush.color); d.last = [i, j]; SB.bump(); }
-  function up() { const d = SB.tool.drag; if (d && d.kind === 'pixel') SB.commit(); }
+  function move(P, e) {
+    const d = SB.tool.drag; if (d && d.kind === 'mirror') { SB.mirror.move(P, e); return snapMirror(tree.sel()); }
+    if (!d || d.kind !== 'pixel') return; let [i, j] = cellAt(d.o, P);
+    if ((e && e.shiftKey) || S.straightLock) { const dx = i - d.start[0], dy = j - d.start[1]; if (Math.abs(dx) >= Math.abs(dy)) j = d.start[1]; else i = d.start[0]; } // Shift: level or upright, from where the stroke began
+    if (i === d.last[0] && j === d.last[1]) return;
+    MX = d.mx; MO = d.o.cs || 1; line(d.fr, d.last[0], d.last[1], i, j, d.erase, S.brush.color); MX = null; d.last = [i, j]; SB.bump();
+  }
+  function up() { const d = SB.tool.drag; if (d && d.kind === 'mirror') return SB.mirror.up(); if (d && d.kind === 'pixel') SB.commit(); }
+
+  // ---------- shapes on a pixel art screen: the Shape tool draws them square by square, so they are crisp pixel art
+  // (a rectangle with straight edges, a circle with an even stair-step) instead of a smooth shape the screen blurs into pixels.
+  /** The squares of a shape from square a to square b (inclusive). even: a square box (a line: level, upright or 45°);
+      outline: only its edge, one square thick. */
+  PX.shapeCells = (kind, a, b, opt = {}) => {
+    const out = new Set();
+    if (kind === 'line') {
+      let [x0, y0] = a, [x1, y1] = b; const n = Math.max(1, opt.size || 1), h0 = Math.floor((n - 1) / 2);
+      if (opt.even) { const dx = x1 - x0, dy = y1 - y0, ax = Math.abs(dx), ay = Math.abs(dy); if (ax > 2 * ay) y1 = y0; else if (ay > 2 * ax) x1 = x0; else { const m = Math.max(ax, ay); x1 = x0 + Math.sign(dx || 1) * m; y1 = y0 + Math.sign(dy || 1) * m; } }
+      let dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy, k = 0;
+      for (;;) { for (let y = y0 - h0; y < y0 - h0 + n; y++) for (let x = x0 - h0; x < x0 - h0 + n; x++) out.add(x + ',' + y); if ((x0 === x1 && y0 === y1) || ++k > 4000) break; const e2 = 2 * err; if (e2 >= dy) { err += dy; x0 += sx; } if (e2 <= dx) { err += dx; y0 += sy; } }
+      return [...out];
+    }
+    let [i0, j0] = a, [i1, j1] = b;
+    if (opt.even) { const m = Math.max(Math.abs(i1 - i0), Math.abs(j1 - j0)); i1 = i0 + Math.sign(i1 - i0 || 1) * m; j1 = j0 + Math.sign(j1 - j0 || 1) * m; }
+    const x0 = Math.min(i0, i1), y0 = Math.min(j0, j1), Wd = Math.abs(i1 - i0) + 1, Ht = Math.abs(j1 - j0) + 1;
+    if (Wd * Ht > 250000) return []; // too many squares (a layer scaled far down): nothing, rather than a frozen page
+    const pth = new Path2D(); SB.paths.trace(pth, SB.paths.shape(kind, Wd, Ht, Math.max(1, Math.min(Wd, Ht) * 0.22), kind === 'star' ? 5 : 3));
+    const c = U.measureCtx; c.setTransform(1, 0, 0, 1, 0, 0); const cx = x0 + Wd / 2, cy = y0 + Ht / 2;
+    for (let y = y0; y < y0 + Ht; y++) for (let x = x0; x < x0 + Wd; x++) if (kind === 'rect' || c.isPointInPath(pth, x + 0.5 - cx, y + 0.5 - cy)) out.add(x + ',' + y);
+    if (!opt.outline) return [...out];
+    return [...out].filter(k => { const [x, y] = cellsOf(k); return !(out.has((x + 1) + ',' + y) && out.has((x - 1) + ',' + y) && out.has(x + ',' + (y + 1)) && out.has(x + ',' + (y - 1))); });
+  };
+  /** The layer a shape goes on: the selected Pixel art layer, else the screen's, else none yet (it is made on release). */
+  const shapeLayer = () => { const s = tree.sel(); return ok(s) ? s : tree.all(tree.rootList()).find(x => ok(x) && tree.inRange(x)) || null; };
+  const gridOf = o => o ? { M: X.world(o), cs: o.cs || 1 } : { M: new DOMMatrix(), cs: PX.size().cs };
+  const cellIn = (g, P) => { const l = g.M.inverse().transformPoint(U.pt(P.x, P.y)); return [Math.floor(l.x / g.cs), Math.floor(l.y / g.cs)]; };
+  PX.shapes = {
+    /** Shapes draw as pixels on a pixel art screen (the switch in the Shape tool's bar turns it off). */
+    on: () => PX.on() && S.pxShapes !== false,
+    keys(kind, A, B, e, o) {
+      const g = gridOf(o); let a = cellIn(g, A), b = cellIn(g, B);
+      if (a[0] === b[0] && a[1] === b[1]) { const n = kind === 'line' ? 12 : 6; b = kind === 'line' ? [a[0] + n, a[1]] : [a[0] + n - 1, a[1] + n - 1]; a = kind === 'line' ? a : [a[0] - n, a[1] - n]; } // a click: the usual size
+      return PX.shapeCells(kind, a, b, { even: !!(e && e.shiftKey) || !!S.straightLock, outline: S.pxShapeMode === 'outline' && kind !== 'line', size: brush() });
+    },
+    preview(O, kind, A, B, e) {
+      const o = shapeLayer(), g = gridOf(o), ks = PX.shapes.keys(kind, A, B, e, o), c = O.c, cs = g.cs; c.save(); c.beginPath();
+      for (const k of ks) { const [i, j] = cellsOf(k); [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].forEach(([x, y], n) => { const q = g.M.transformPoint(U.pt(x * cs, y * cs)), [px, py] = O.P(q.x, q.y); n ? c.lineTo(px, py) : c.moveTo(px, py); }); c.closePath(); }
+      c.globalAlpha = 0.75; c.fillStyle = S.brush.color; c.fill(); c.restore();
+    },
+    /** Draw it on the Pixel art layer (made when there is none). Returns the layer. */
+    put(kind, A, B, e) {
+      const o = shapeLayer() || PX.addLayer(); SB.frames.autoFrame(o); const fr = SB.frames.current(o); if (!fr) return o; const px = fr.px || (fr.px = {});
+      for (const k of PX.shapes.keys(kind, A, B, e, o)) px[k] = S.brush.color; SB.commit(); return o;
+    },
+    bar: () => [W.colorBtn(S.brush.color, { label: 'Color', paint: true, input: c => { S.brush.color = c; } }),
+      W.seg(S.pxShapeMode || 'fill', [['fill', 'Filled', 'A solid shape'], ['outline', 'Outline', 'Only its edge, one pixel thick']], v => { S.pxShapeMode = v; SB.invalidate('ctxbar'); })],
+  };
 
   // ---------- the grid and the brush square on the stage
   function grid(O) {
@@ -141,13 +216,14 @@
   }
   SB.tools.add({
     id: 'pixel', label: 'Pixel brush', icon: 'pixel', key: 'Shift+B', tip: 'Pixel art: paints squares on the pixel grid (Alt-click picks a color)', cursor: 'crosshair',
-    down: (P, e) => down(P, e, false), move: P => move(P), up, cancel: () => SB.revert(),
-    overlay(O) { cursor(O, (S.pxMode || 'draw') === 'erase'); },
+    down: (P, e) => { if (SB.mirror.down(P)) return; down(P, e, false); }, move: (P, e) => move(P, e), up, cancel: () => SB.revert(),
+    overlay(O) { cursor(O, (S.pxMode || 'draw') === 'erase'); SB.mirror.overlay(O); },
     bar() {
       return [W.colorBtn(S.brush.color, { label: 'Color', paint: true, input: c => { S.brush.color = c; } }), h('span.vsep'),
         W.popSlider('Size', brush(), { min: 1, max: 32, unit: ' px', title: 'Brush size in pixels of the grid', input: v => { S.pxSize = v; SB.dirty(); } }),
-        W.seg(S.pxMode || 'draw', [['draw', 'Draw', 'Paint squares'], ['erase', 'Erase', 'Remove squares'], ['fill', 'Fill', 'Fill the joined squares of one color (or an empty area)']], v => { S.pxMode = v; SB.invalidate('ctxbar'); }),
-        h('span.vsep'), W.check(PX.on(), 'Pixel art screen', v => PX.set({ on: v })), PX.on() ? sizeSelect() : null,
+        W.seg(S.pxMode || 'draw', [['draw', 'Draw', 'Paint squares (Shift: a level or upright line)'], ['erase', 'Erase', 'Remove squares'], ['fill', 'Fill', 'Fill the joined squares of one color (or an empty area)']], v => { S.pxMode = v; SB.invalidate('ctxbar'); }),
+        (S.pxMode || 'draw') === 'fill' ? (PX.on() ? PX.fillAllCheck() : null) : SB.straightSwitch ? SB.straightSwitch() : null,
+        h('span.vsep'), ...SB.mirror.bar(), h('span.vsep'), W.check(PX.on(), 'Pixel art screen', v => PX.set({ on: v })), PX.on() ? sizeSelect() : null,
         ok(tree.sel()) ? W.btn('To vector', () => PX.toVector(tree.sel()), { cls: 'sm ghost', icon: 'pen', title: 'Turn this Pixel art layer into a vector drawing you can edit (one shape per color, every frame)' }) : null,
         W.info(['Paints squares on the screen\'s pixel grid, on a Pixel art layer (made for you when you start). Frame by frame works like a drawing.', 'Pixel art screen: everything on this screen, shapes, text and drawings too, turns into pixels of this size, on the stage and in exports.', 'Alt-click picks a color. The Eraser tool erases squares too.'], 'Pixel brush')];
     },
@@ -155,7 +231,7 @@
   // the Eraser on a Pixel art layer erases squares
   const er = SB.tools.get('eraser');
   if (er) { const d0 = er.down, m0 = er.move, u0 = er.up, o0 = er.overlay;
-    er.down = (P, e) => { const o = tree.sel(); if (ok(o)) { const n0 = S.pxSize; S.pxSize = Math.max(1, Math.round(S.eraser / (o.cs || 1) / 2)); down(P, e, true); S.pxSize = n0; if (SB.tool.drag) SB.tool.drag.n = Math.max(1, Math.round(S.eraser / (o.cs || 1) / 2)); return; } return d0(P, e); };
+    er.down = (P, e) => { const o = tree.sel(); if (ok(o)) { if (SB.mirror.down(P)) return; const n0 = S.pxSize; S.pxSize = Math.max(1, Math.round(S.eraser / (o.cs || 1) / 2)); down(P, e, true); S.pxSize = n0; if (SB.tool.drag) SB.tool.drag.n = Math.max(1, Math.round(S.eraser / (o.cs || 1) / 2)); return; } return d0(P, e); };
     er.move = (P, e) => { const d = SB.tool.drag; if (d && d.kind === 'pixel') { const n0 = S.pxSize; S.pxSize = d.n; move(P); S.pxSize = n0; return; } return m0(P, e); };
     er.up = (P, e) => { const d = SB.tool.drag; if (d && d.kind === 'pixel') return up(); return u0(P, e); };
     er.overlay = O => { const o = tree.sel(); if (ok(o)) { const n0 = S.pxSize; S.pxSize = Math.max(1, Math.round(S.eraser / (o.cs || 1) / 2)); cursor(O, true); S.pxSize = n0; return; } return o0(O); };
@@ -166,9 +242,11 @@
   if (fl) { const d0 = fl.down; fl.down = function (P, e) {
     if (!PX.on() && !ok(tree.sel())) return d0.call(this, P, e);
     const o = target(P, true); if (!o) return; SB.frames.autoFrame(o); const fr = SB.frames.current(o); if (!fr) return;
-    const n = PX.on() ? screenFill(o, fr, P, S.brush.color) : (flood(o, fr, ...cellAt(o, P), S.brush.color), 1);
+    const n = fillHere(o, fr, P, S.brush.color);
     if (n) SB.commit(); else SB.toast('Click inside the screen to fill.');
-  }; }
+  };
+    const b0 = fl.bar; fl.bar = function () { const r = b0.call(this); return PX.on() || ok(tree.sel()) ? [...r.slice(0, -2), PX.on() ? PX.fillAllCheck() : null, h('span.lbl', null, 'Click to fill the joined squares of one color on the selected Pixel art layer, up to the edges of the screen.')] : r; };
+  }
 
   // ---------- the Gradient tool on pixel art: drag across an area, and its pixels get the colors in bands (Steps), as
   // Normal bands, Dithering (a 4 × 4 checker pattern between bands, like old games) or Halftone (dots that grow from one
@@ -318,7 +396,7 @@
       SB.frames.autoFrame(o); const fr = SB.frames.current(o); if (!fr) return;
       const Mi = X.world(o).inverse(), a = Mi.transformPoint(U.pt(d.A.x, d.A.y)), b = Mi.transformPoint(U.pt(d.B.x, d.B.y));
       const g = Object.assign(defaults(), { id: U.uid(), a: [U.r2(a.x), U.r2(a.y)], b: [U.r2(b.x), U.r2(b.y)], cells: [] }), col = colorFn(g, o.cs || 1);
-      if (PX.on()) screenFill(o, fr, d.A, col, g.cells); else flood(o, fr, ...cellAt(o, d.A), col, g.cells);
+      fillHere(o, fr, d.A, col, g.cells);
       if (!g.cells.length) return SB.toast('Drag across an area of the screen to fill it.');
       g.cells = [...new Set(g.cells)]; // the newest on top: an older gradient lets go of the squares this one took
       for (const x of fr.pg || []) { const mine = new Set(g.cells); x.cells = x.cells.filter(k => !mine.has(k)); }
@@ -361,7 +439,8 @@
         g ? h('span.vsep') : null,
         g ? W.btn('To vector', e => { const r = e.currentTarget.getBoundingClientRect(); SB.menu.open(r.left, r.bottom + 4, [{ head: 'Make it editable vector art' }, { label: 'A vector gradient (smooth, edit it with the Gradient tool)', icon: 'gradient', run: () => toVector('grad') }, { label: 'Vector shapes (the same pixels, one shape per color)', icon: 'pen', run: () => toVector('colors') }]); }, { cls: 'sm', title: 'Turn this gradient into a vector drawing you can edit' }) : null,
         g ? W.btn('Done', () => { S.pxGradSel = null; S.pxStop = null; SB.invalidate('ctxbar'); SB.dirty(); }, { cls: 'sm ghost' }) : null,
-        W.info(['Pixel art: drag across an area. Its pixels (the joined ones of one color, as the screen shows them) get the colors, from where you press to where you let go. Shift: level or upright.',
+        PX.on() ? PX.fillAllCheck() : null,
+        W.info(['Pixel art: drag across an area. Its pixels (the joined squares of one color of the selected layer, up to the screen\'s edges; with All layers, as the screen shows them) get the colors, from where you press to where you let go. Shift: level or upright.',
           'Then change it: drag the ends or the line on the stage, slide the color dots, double-click the line for another color. Click a gradient you made to edit it again.',
           'Normal: plain bands (Steps). Dithering: a checker pattern between the bands, like old games. Halftone: dots that grow from one color into the next (Dot size).',
           'To vector turns it into a vector drawing: a smooth gradient you can keep editing, or one shape per color.'], 'Pixel gradient')];

@@ -136,3 +136,48 @@ select.tui-cat { flex: 1; min-width: 0; height: 42px; font-weight: 600; font-siz
   .app.tui .tui-tp { position: static; }
   .app.tui .transport .seg.ftl { position: static; box-shadow: none; }
 }
+@media (max-width: 430px) { /* the start button fits in the first row too */
+  .app.tui .transport { gap: 2px; padding-left: 6px; padding-right: 6px; }
+  .app.tui .transport .ib { width: 32px; }
+  .app.tui .transport .play { width: 40px; }
+  .app.tui .tui-add { padding: 4px 6px; min-width: 0; }
+  .app.tui .transport .seg.ftl button { padding: 4px 8px; }
+}
+.tui-anim .seg.tui-unit button { min-height: 34px; padding: 4px 10px; }
+
+/* the timeline: two fingers zoom it (js/ui/timeline.js), not the page */
+.app.tui #tl { touch-action: pan-x pan-y; }
+/* the phone: the bar above the timeline says it; the label would sit under the floating tools */
+.app.tui .stage-area.am-edit::before, .app.tui .stage-area.am-seq::before, .app.tui .stage-area.am-ctl::before { display: none; }
+.app.tui .actmode { margin: 4px 8px 2px; }
+/* the timeline bar's ⋯: its other tools, each with its name (js/ui/touch.js tlMore) */
+.pop-list.tui-tlm { display: flex; flex-direction: column; align-items: stretch; gap: 0; width: min(320px, 92vw); max-height: 62vh; overflow: auto; padding: 6px; }
+.tlm-row { display: flex; align-items: center; gap: 10px; padding: 3px 6px; border-radius: 9px; cursor: pointer; min-height: 44px; }
+.tlm-row:active { background: var(--hover, rgba(91,61,245,.08)); }
+.tlm-row.tlm-wide { justify-content: space-between; cursor: default; }
+.tlm-row .tlm-lbl { flex: 1; font-size: 14px; line-height: 1.25; }
+.tlm-row.tlm-own > *:not(.tlm-pin) { flex: 1; justify-content: flex-start; flex-direction: row; gap: 14px; padding-left: 9px; font-size: 14px; color: inherit; }
+.tlm-row > .btn:not(.tlm-pin), .tlm-row > button:not(.tlm-pin) { flex: none; }
+.tui-tlm .seg button { min-height: 36px; padding: 4px 10px; }
+.tlm-row .tlm-pin { flex: none; margin-left: auto; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; border: 1px solid var(--line, rgba(0,0,0,.12)); background: transparent; color: var(--ink2, #6b6880); }
+.tlm-row .tlm-pin.on { background: var(--accent, #5B3DF5); border-color: var(--accent, #5B3DF5); color: #fff; }
+.tlm-row .tlm-pin svg { width: 16px; height: 16px; }
+.tlm-row.tlm-wide > .seg, .tlm-row.tlm-wide > select, .tlm-row.tlm-wide > .sel { margin-left: auto; }
+.tlm-row.tlm-wide .tlm-pin { margin-left: 8px; }
+.tui-tlm .tlm-hint { margin: 0 6px 4px; font-size: 12.5px; }
+.tui-tlm .row.btns { padding: 6px 4px 2px; }
+/* Keys: Shift, Alt, Ctrl without a keyboard (js/ui/touch.js keysBtn) */
+.tui-act.tui-keys.on, .tui-keys.on { color: var(--accent, #5B3DF5); }
+.tui-act.tui-keys.on span { font-weight: 700; font-size: 11px; white-space: nowrap; }
+.tui-keyspop { display: flex; flex-direction: column; gap: 6px; padding: 8px; width: min(300px, 90vw); }
+.tui-key { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 12px; border: 1.5px solid var(--line, rgba(0,0,0,.12)); background: var(--panel, #fff); text-align: left; min-height: 56px; cursor: pointer; }
+.tui-key .k-sym { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; font-size: 22px; font-weight: 700; background: var(--panel2, #f2f1f8); flex: none; }
+.tui-key .k-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tui-key .k-txt small { opacity: .7; font-size: 12px; line-height: 1.25; }
+.tui-key.on { border-color: var(--accent, #5B3DF5); background: color-mix(in srgb, var(--accent, #5B3DF5) 10%, var(--panel, #fff)); }
+.tui-key.on .k-sym { background: var(--accent, #5B3DF5); color: #fff; }
+.tui-key.lock .k-sym { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #5B3DF5) 35%, transparent); }
+.tui-keyspop .hint { margin: 2px 4px 0; font-size: 12px; }
+.tui-keychip { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); z-index: 6; padding: 6px 14px; border-radius: 999px; border: none; background: var(--accent, #5B3DF5); color: #fff; font-weight: 700; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.tui-keychip[hidden] { display: none; }
+.tui-tlm .tlm-row button.tlm-pin { width: 34px; height: 34px; min-height: 0; min-width: 0; padding: 0; flex: none; }

@@ -6,6 +6,8 @@
    the rig and everything that moves with it, and the screen's actions leave those layers to them (A.toScreen moves them over).
    The current action lives in the layers themselves (o.tracks) and has no `tracks`; the others keep theirs in the list,
    by layer key (o.link || o.id, so copies made from templates and saved objects match).
+   The screen's first action is its Main timeline (main: true): what the screen did before it had actions. The bar above
+   the timeline says whether you are on it or editing an action, and takes you back to it (A.toMain).
    An owner is the screen (S.project, id '@screen') or a rig. Exports: Unity and Godot make one animation per action
    (next to one per screen, so both ways work), Blender one FBX per action. SB.actions.during() puts an action on for a
    moment while exporting. */
@@ -54,7 +56,15 @@
     /** The owner the timeline bar and the menus show: such a rig, else the screen. */
     inView: () => A.rigInView() || S.project,
     /** Start an action list: what the screen (or rig) does now becomes the first action. */
-    start(ow, name) { ow = A.owner(ow); if (A.of(ow)) return A.current(ow); const act = { id: 'ac' + U.uid(), name: name || 'Action 1', dur: S.project.duration }; ow.actions = { cur: act.id, list: [act] }; return act; },
+    start(ow, name) { ow = A.owner(ow); if (A.of(ow)) return A.current(ow); const scr = isScr(ow), act = { id: 'ac' + U.uid(), name: name || (scr ? 'Main timeline' : 'Action 1'), dur: S.project.duration }; if (scr && !name) act.main = true; ow.actions = { cur: act.id, list: [act] }; return act; },
+    /** The screen's Main timeline (null when it has none: older projects). */
+    main: ow => { const a = A.of(ow); return a ? a.list.find(x => x.main) || null : null; },
+    /** Back to the Main timeline (made as a copy of the action you are on, when an older project has none). */
+    toMain(ow) {
+      ow = A.owner(ow); const a = A.of(ow); if (!a || !isScr(ow)) return; let m = A.main(ow);
+      if (!m) { const cur = A.current(ow); A.add(ow, 'copy', 'Main timeline', true); m = A.current(ow); m.main = true; a.list.splice(a.list.indexOf(m), 1); a.list.unshift(m); SB.commit(); SB.toast(`This screen had no Main timeline: it starts as a copy of ${cur.name}. The actions keep their own keyframes.`); SB.invalidate(); return; }
+      if (a.cur !== m.id) A.switchTo(ow, m.id, true); SB.toast('Main timeline: the screen’s own animation. The actions keep theirs (Edit an action, above the timeline).');
+    },
     /** Keep the live keyframes (and, for the screen, clip times) in the current action (before switching away from it). */
     store(ow) {
       ow = A.owner(ow); const a = A.current(ow); if (!a) return; a.tracks = {}; const scr = isScr(ow); if (scr) a.clips = {};
@@ -67,6 +77,7 @@
     },
     /** Show and edit another action. */
     switchTo(ow, id, quiet) {
+      if (S.project.ctlEdit && SB.controls) SB.controls.tlDone(true); // a controller's timeline is open: close it first (its keys are not an action's)
       ow = A.owner(ow); const a = A.of(ow); if (!a) return; const next = a.list.find(x => x.id === id); if (!next || a.cur === id) return;
       SB.tracks.dropPending && SB.tracks.dropPending(); A.store(ow); a.cur = id; A.load(ow, next); delete next.tracks; delete next.clips; setLen(ow, next.dur);
       S.selKeys.clear(); tree.reindex(); SB.time.set(0); SB.commit(); SB.invalidate();
@@ -79,12 +90,12 @@
       return out;
     },
     /** A new action: empty (the screen holds the first pose of the current action; a rig stands at rest) or a copy of the current one. */
-    add(ow, mode = 'empty', name) {
-      ow = A.owner(ow); if (!A.of(ow)) A.start(ow, 'Action 1'); const a = ow.actions, cur = A.current(ow), scr = isScr(ow);
+    add(ow, mode = 'empty', name, quiet) {
+      ow = A.owner(ow); if (!A.of(ow)) A.start(ow); const a = ow.actions, cur = A.current(ow), scr = isScr(ow);
       A.store(ow); const act = { id: 'ac' + U.uid(), name: name || `Action ${a.list.length + 1}`, dur: cur ? cur.dur : S.project.duration,
         tracks: mode === 'copy' ? U.deep(cur.tracks || {}) : scr ? A.poseAtStart(ow) : {} };
       if (scr && cur && cur.clips) act.clips = U.deep(cur.clips);
-      a.list.push(act); A.switchTo(ow, act.id, true);
+      a.list.push(act); A.switchTo(ow, act.id, true); if (quiet) return act;
       SB.toast(`${act.name} added to ${A.nameOf(ow)}${mode === 'copy' ? ' as a copy of ' + cur.name : scr ? ', starting from the first pose of ' + cur.name : ''}. Animate it here; switch actions in the timeline bar or the panel.`);
       return act;
     },
@@ -133,7 +144,8 @@
     /** A menu of the actions: switch, add, rename, duplicate, delete. */
     menuItems(ow) {
       ow = A.owner(ow); const a = A.of(ow), cur = A.current(ow), scr = isScr(ow), ask = (t, v) => SB.dialog.prompt(t, 'A short name, like Idle, Walk or Jump.', v);
-      return [{ head: `${A.nameOf(ow)}: actions` }, ...(a ? a.list.map(x => ({ label: (x.id === a.cur ? '✓ ' : '') + `${x.name}  ·  ${U.r2(x.id === a.cur ? S.project.duration : x.dur)}s`, run: () => A.switchTo(ow, x.id) })) : [{ label: 'No actions yet', disabled: true }]),
+      return [{ head: `${A.nameOf(ow)}: actions` }, ...(a ? a.list.map(x => ({ label: (x.id === a.cur ? '✓ ' : '') + `${x.name}  ·  ${U.r2(x.id === a.cur ? S.project.duration : x.dur)}s`, icon: x.main ? 'back' : undefined, run: () => x.main ? A.toMain(ow) : A.switchTo(ow, x.id) })) : [{ label: 'No actions yet', disabled: true }]),
+        a && scr && !A.main(ow) ? { label: 'Main timeline (the screen’s own)', icon: 'back', run: () => A.toMain(ow) } : null,
         '-', { label: a ? (scr ? 'New action (from the first pose)…' : 'New empty action…') : 'Make actions…', icon: 'plus', run: async () => { const n = await ask(a ? 'New action' : 'Name the new action', ''); if (n !== null) A.add(ow, 'empty', n || undefined); } },
         cur && { label: `New action from ${cur.name}…`, icon: 'copy', run: async () => { const n = await ask('New action', cur.name + ' 2'); if (n !== null) A.add(ow, 'copy', n || undefined); } },
         cur && { label: `Rename ${cur.name}…`, icon: 'edit', run: async () => { const n = await ask('Rename action', cur.name); if (n) A.rename(ow, cur.id, n); } },
@@ -147,7 +159,7 @@
     const a = A.of(ow), scr = isScr(ow);
     const rows = a ? a.list.map((x, i) => { const on = x.id === a.cur;
       return h('div.act-row' + (on ? '.on' : ''), null,
-        h('button.act-name', { type: 'button', title: on ? 'The action you are editing' : 'Edit this action', onclick: () => A.switchTo(ow, x.id) }, h('span.act-dot'), h('span', null, x.name), h('small', null, `${U.r2(on ? S.project.duration : x.dur)}s`)),
+        h('button.act-name' + (x.main ? '.act-main' : ''), { type: 'button', title: x.main ? 'The screen’s own animation (not an action)' : on ? 'The action you are editing' : 'Edit this action', onclick: () => A.switchTo(ow, x.id) }, h('span.act-dot'), h('span', null, x.name), h('small', null, `${U.r2(on ? S.project.duration : x.dur)}s`)),
         scr && a.list.length > 1 ? (i ? W.iconBtn('up', 'Move up', () => A.move(ow, x.id, -1), 'sm') : h('span.act-gap')) : null,
         W.iconBtn('edit', 'Rename', async () => { const n = await SB.dialog.prompt('Rename action', '', x.name); if (n) A.rename(ow, x.id, n); }, 'sm'),
         W.iconBtn('copy', 'Duplicate', () => A.duplicate(ow, x.id), 'sm'), W.iconBtn('trash', 'Delete', () => A.remove(ow, x.id), 'sm')); }) : [];

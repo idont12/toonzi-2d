@@ -174,7 +174,7 @@
             const o = info.o, key = K(o), def = SB.types.get(o.type);
             if (info.parent && under.has(info.parent.id)) { under.add(o.id); return; }
             if (o.type === 'video' || o.type === 'audio') { warnings.add('Video and sound'); return; }
-            const still = opt.stillFx && fxStill(o), bake = !still && opt.bakeFx && !o.isMask && o.type !== 'particles' && fxBad(o).length > 0;
+            const tk = SB.text.keyed(o), still = !tk && opt.stillFx && fxStill(o), bake = !still && !o.isMask && o.type !== 'particles' && ((opt.bakeFx && fxBad(o).length > 0) || tk); // text whose words or number change: frame by frame
             if (o.type === 'group') { gm.set(o.id, { M: info.M, t: o.seq ? info.lt + (o.inPoint || 0) : o.start + info.lt }); if (bake) under.add(o.id); }
             let nd = byKey.get(key);
             if (!nd) {
@@ -184,7 +184,7 @@
               if (still && !nd.baked) { nd.still = fxBad(o); stilled.add(`${o.name} (${nd.still.join(', ')})`); }
               const bk = bodies.get(o.id); if (bk && !nd.baked && (nd.kind === 'layer' || nd.kind === 'group') && !nd.mask) { // a body or surface the engine simulates: its collision shape and settings
                 const p = Object.assign(PH.DEFAULT(), o.phys); nd.body = { mode: bk.mode, moving: !!bk.moving, poly: (PH.hull(o, info.lt) || []).slice(), weight: p.weight, bounce: p.bounce, friction: p.friction, drag: p.drag, vx: p.vx || 0, vy: p.vy || 0, spin: p.spin || 0 }; physics.keys.add(key); }
-              if (nd.baked) { nd.prevLeaf = prev; baked.add(`${o.name} (${fxBad(o).join(', ')})`); }
+              if (nd.baked) { nd.prevLeaf = prev; baked.add(`${o.name} (${fxBad(o).concat(tk ? ['text that changes'] : []).join(', ')})`); }
               else if (nd.kind === 'layer') {
                 if (o.isMask) nd.mask = { mode: o.isMask, visible: !!o.maskVisible };
                 if (o.bind && o.bind.mode === 'follow' && o.bind.rig) { const r = tree.find(o.bind.rig); if (r) nd.follow = `${K(r)}/${o.bind.bone}/0`; }

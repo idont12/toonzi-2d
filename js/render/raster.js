@@ -37,14 +37,16 @@
     c.globalCompositeOperation = 'source-over';
   }
 
-  /** Flood fill at point l inside a frame's lines. Returns { loops } or { err: 'open'|'line'|'empty' }. */
-  function fillAt(fr, l, gap, res = 900) {
+  /** Flood fill at point l inside a frame's lines. Returns { loops } or { err: 'open'|'line'|'empty' }.
+      edge: a closed outline [x0, y0, x1, y1, …] that holds the fill in too (the screen's edges: a background fill). */
+  function fillAt(fr, l, gap, res = 900, edge = null) {
     const lines = fr.strokes.filter(s => !s.f && !s.er);
-    const b = G.bounds(lines); if (!U.boxOk(b)) return { err: 'empty' };
+    const b = G.bounds(lines); if (edge) for (let i = 0; i < edge.length; i += 2) U.growBox(b, edge[i], edge[i + 1]); if (!U.boxOk(b)) return { err: 'empty' };
     U.growBox(b, l.x, l.y); const pad = 30 + gap * 2; b.x0 -= pad; b.y0 -= pad; b.x1 += pad; b.y1 += pad;
     const bw = b.x1 - b.x0, bh = b.y1 - b.y0, k = Math.min(2, res / Math.max(bw, bh)), W = Math.ceil(bw * k) + 2, H = Math.ceil(bh * k) + 2;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d', { willReadFrequently: true });
     c.setTransform(k, 0, 0, k, -b.x0 * k + 1, -b.y0 * k + 1); paintLines(c, fr.strokes, gap, 'look');
+    if (edge) { c.strokeStyle = '#000'; c.lineWidth = 2 / k; c.beginPath(); for (let i = 0; i < edge.length; i += 2) i ? c.lineTo(edge[i], edge[i + 1]) : c.moveTo(edge[i], edge[i + 1]); c.closePath(); c.stroke(); }
     const N = W * H, vis = new Uint8Array(N), bar = new Uint8Array(N); { const d = c.getImageData(0, 0, W, H).data; for (let i = 0; i < N; i++) vis[i] = d[i * 4 + 3] > 60 ? 1 : 0; } // the lines as you see them
     paintLines(c, fr.strokes, gap, 'gap'); { const d = c.getImageData(0, 0, W, H).data; for (let i = 0; i < N; i++) bar[i] = d[i * 4 + 3] > 60 ? 1 : 0; } // plus the gaps closed
     const sx = Math.round((l.x - b.x0) * k + 1), sy = Math.round((l.y - b.y0) * k + 1);
@@ -105,7 +107,7 @@
     const ids = new Set([...changed].map(s => s.id).filter(Boolean)); if (!ids.size) return 0; let n = 0;
     for (const f of fr.strokes) {
       if (!f.f || !f.seed || !f.links || changed.has(f) || !f.links.some(id => ids.has(id))) continue;
-      const r = fillAt(fr, { x: f.seed[0], y: f.seed[1] }, f.gap ?? SB.state.fillGap, quick ? 360 : 900);
+      const r = fillAt(fr, { x: f.seed[0], y: f.seed[1] }, f.gap ?? SB.state.fillGap, f.edge ? (quick ? 500 : 1400) : quick ? 360 : 900, f.edge || null);
       if (r.loops) { f.loops = r.loops; G.touch(f); n++; if (!quick) linkFill(fr, f); }
     }
     return n;

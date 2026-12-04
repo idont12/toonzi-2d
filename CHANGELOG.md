@@ -1110,6 +1110,73 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 112 changes
+
+- **A fill and its outline, really one thing.** The outline is now every line that touches the fill's edge (before, a line that went past the fill, like a tail drawn in the same stroke, was left out, so the fill moved alone). The Fill tool keeps that outline with the fill (`f.ol`, the lines' ids); older fills work it out when you click them.
+  - Click the fill or its outline: both are picked. They move, turn, scale, copy (Alt-drag), recolor (Line color and Fill color in the bar) and delete together.
+  - **Smooth** and **Fewer points** on the pair change the outline, and the fill is filled again from the new outline (before, the fill was smoothed on its own and no longer matched).
+  - **Separate** in the bar makes them two things (`f.sep`); pick a fill and some lines and press **Join** to make them one. Ctrl-click still picks one part alone.
+  - The "Fill + outline together" check is gone. A background filled up to the screen's edges stays on its own (it would otherwise take every outline it touches).
+
+## Round 111 changes
+
+- **A fill and its outline are one thing** (like an Illustrator shape's fill and stroke). In the Points tool, clicking a fill picks the lines around it too, and clicking an outline picks its fill: they move, turn, scale, copy (Alt-drag) and delete together, and the bar shows a Line color and a Fill color. Ctrl-click picks one part alone; **Fill + outline together** in the bar turns it off (remembered). The outline is the lines the fill is linked to that lie around it, not long lines passing by.
+- **Main timeline.** A screen's first action is now its **Main timeline** (what it did before it had actions). On it, the bar above the timeline is plain: "Main timeline · 2 actions keep their own keys" with *Edit an action*. While you edit an action (purple), **Main timeline** in that bar takes you back. An older project without one gets it on the first click, as a copy of the action you are on. The actions tutorial says Main timeline.
+- **Timeline controller.** A controller with a timeline of its own: right-click the stage › *Timeline controller*, Controller › *New timeline controller* on layers, or the controller's panel › **Timeline** › *Animate on its timeline*. It opens like an action (amber bar and stage frame, the timeline zoomed to its length, 1 s to start, the knob following the playhead): key anything on any layers. **Done** puts the layers' own keyframes back; now dragging the knob from left (0 %) to right (100 %) (or top to bottom) plays that timeline on top of their own animation. A value keyed only later starts from the layer as it is. `drv: [{ ctrl, tl: true, tracks }]`, `tlDur` on the controller.
+- **Phone timeline bar: your own buttons.** Every row in ⋯ has ✓ (in the bar: tap to take it out) or + (put it in). *Usual bar* goes back. The guide points at ⋯ for a button you took out.
+- **Phone tool bar: Select first, and tools you can take off.** In ⋯ All tools, the bar's own tools show ✓: tap to take one off (an empty group goes). *Back to the usual tools* resets.
+- **Keys: Shift, Alt and Ctrl on a touch screen.** One **Keys** button at the bottom. Tap it for three big keys with what each does: tap a key for your next move (it lets go by itself), tap it twice to lock it (tap again to let go). Hold the Keys button with a thumb for Shift while you draw with the other hand. A chip on the stage shows what is on (tap it to let go). Every pointer event (stage, timeline, layers) reads as if the key were held.
+
+## Round 110 changes
+
+- **Shape › Line.** The Shape button's list has Line again (drag from one end to the other; Shift turns it in 15° steps). A new line takes the shape's color as its outline.
+- **Pixel art: crisp shapes.** On a pixel art screen the Shape tool draws its shapes square by square on the Pixel art layer (made for you when there is none), instead of a smooth shape the screen blurs into pixels: a rectangle with straight edges, a circle with an even stair step, a triangle (Polygon), a star, an arrow, a line (Bresenham; Shift: level, upright or 45°; as thick as the Pixel brush). The bar has the color, **Filled | Outline** (one pixel thick) and **As pixels** (off: a smooth shape as before). `SB.pixel.shapeCells(kind, a, b, { even, outline })`.
+- **Pixel brush: Shift draws straight.** Hold Shift while you drag: the line stays level or upright from where it began. On touch screens the **Straight** switch does the same.
+- **Fill and Gradient on pixel art fill the selected layer.** The Fill tool, the Pixel brush's Fill and the Gradient tool fill the joined squares of one color of the selected Pixel art layer, up to the edges of the screen. On an empty layer (a sky behind a house) that is the whole screen, so a background takes one click or one drag. **All layers** in the bar fills what the screen shows instead (the way it worked before).
+- **Vector Fill: a background in one click.** Clicking an open area, or a drawing with no lines yet, fills up to the screen's edges around whatever closes the area in (the fill remembers the edges, so it still follows its lines when you edit them). With nothing selected and a click on empty stage, it makes a **Background** drawing at the back.
+- **Gradient tool: fills an empty area too.** Drag across an empty spot of a drawing (or of the empty stage) and it is filled first, like the Fill tool, then gets the gradient you drag. **Close gaps** is in its bar.
+- **Pixel art tutorial, rebuilt.** The house is built from pixel shapes: an outlined square (Shift for a cube from the front), a filled triangle roof, then the Fill tool inside the walls. A sky layer behind it gets a halftone gradient right away (no fill first), and a new **Window** layer blinks: frame 1 lit, + for frame 2 dark, Play. Tip on Shift for straight lines.
+- **Phone timeline bar: ⋯.** The bar keeps Go to start, Play, the arrows, the frame counter, onion skin, + Frame, Key, Auto key, the action picker and Frames | rows. Everything else is in **⋯** at its end, each with its name: Seconds | Frames, how a drawing's frames play, frame tools, Cut, Interactions, keyframe arrows, Loop, Record, Shot, Rows, Filter, Snap keys, Zoom. The tutorials point at ⋯ when a step needs one of them.
+- **Phone: no Simple / Complex switch.** The touch studio has one view with everything.
+- **Tutorials scroll a cut-off button into view** (a short window hides the end of the tool bar).
+
+## Round 109 changes
+
+- **Pixel art tutorial: a layer for the background.** New steps: add a second Pixel art layer (the tutorial names the layers House and Sky), right-click (on a phone, long-press) the Sky row in the timeline, Order › Send to back, then fill the sky on it, behind the house. Works with clicks and taps; on a phone the guide shows the way through ⋯ when Pixel art is not on the tool bar.
+- **Points tool: Shift keeps it straight.** Hold Shift while dragging points or a handle and they move only across or only up and down. Shift on a point that was already picked no longer takes it out when you drag (a Shift-click without a drag still does). On touch screens a **Straight** switch in the Points and Pen bars does the same as holding Shift.
+- **Phone timeline: Seconds | Frames.** In the rows view the transport has a Seconds | Frames switch (also in the Complex catalog as "Timeline in frames").
+- **Phone timeline: pinch to zoom.** Two fingers on the timeline zoom it; the time between your fingers stays under them. (The rows redraw while you zoom, so the gesture follows the fingers' own elements.)
+- **Actions: you always see which mode you are in** (like Figma's purple frame when you edit a component). A bar above the timeline and a colored frame and label on the stage:
+  - **Purple, Editing action Walk**: the keyframes you change go into that action. *Switch* edits another action or adds one; **Done** (when the rig has strips) plays the strips again.
+  - **Teal, Sequence**: the rig's action strips play. The bar lists them; *Edit an action* stops the strips and opens the action you pick. A strip's right-click menu has *Edit the action …* too.
+  - On a phone the bar shows without the stage label (the floating tools would cover it).
+
+## Round 108 changes
+
+- **Tutorials work on phones and tablets.** In the touch studio every tutorial finds what it points at: the side panel opens on the right part of the settings, the frame strip or the timeline shows, the frame tools open, and a step that needs a button only Complex view has switches to it. The guide says tap, long-press and double-tap on a touch screen (the mouse picture says Tap, Hold, Double-tap). Every step of the 26 tutorials was checked on a phone, a tablet and a computer.
+- **The guide shows the way to a tool that isn't on the bar.** When a tutorial asks for a tool:
+  - inside another tool's button (Fill brush under the Brush): the ring goes on that button, the mouse picture says right-click (or hold), and the guide says so;
+  - hidden by Simple tools: the ring goes on **All**;
+  - in the touch studio's ⋯ (Particles, Text, Shape…): the ring goes on ⋯, then on the tool in All tools;
+  - off the end of a bar that scrolls: the bar scrolls to it and the guide says the bar scrolls.
+- **Particles tutorial, step 6:** the orange arrow can be dragged now (the stage was dimmed and locked), and the step goes on by itself once the flames lean.
+- **Effects tutorial:** new steps teach changing an effect: Glow › Amount (how strong) and Color, a transition's Length (Pop in over one second), the ▶ that previews one transition, and Spin › Speed. The last tip explains turning effects off, keying them, and timing them as blocks in the timeline.
+- **Touch studio:** a Go to start button by Play; Complex view has every button of the timeline bar (previous and next key, blank keyframe, loop, record motion, shot, rows, animated only, snap to keys, the Cut tool, Interactions, Actions, and zoom in the timeline) and the Made for chip in the top bar. Things opened from All tools (Shape, Particles, Import…) now open next to ⋯.
+
+## Round 107 changes
+
+- **New example: Gem hop.** Logo menu › Examples › **Gem hop**: a side-scrolling game loop. A rigged mascot hops with squash and stretch (its eyes follow a Look controller), gems burst into sparkles and a +1 when picked, and one **World** controller scrolls every background layer at its own speed (parallax: far hills, mid hills, near hills, ground, foreground leaves). A warp grid sways the grass, particles make fireflies, stars and landing dust, and a HUD sits on top. It is also in `ai/examples/gem-hop.json` for AI assistants.
+
+## Round 106 changes
+
+- **Keyframe the words of a text.** The Text box in the panel has a keyframe diamond: key the text, move the playhead, type new words, and the text switches to them there (each key holds until the next one). With Auto key on, typing (in the panel or on the stage) keys it by itself. A keyed text gets a **Text** row in its animation rows, with a box to change the words at the playhead.
+- **Numbers that count up or down.** Text › **Count: A number that counts** shows a number where you write `{n}` (for example "Score: {n}" or "{n}%"). Set **From**, **To**, how long (**In**, seconds) and how it moves (slows down at the end, steady, smooth, speeds up), then **Count from the playhead**: two keyframes on the **Number** row do the rest. **Decimals** and **1,000** (thousands separators) set how it looks. Key the Number yourself for anything else (count up, pause, count down…).
+- Exports: video, GIF and the rest show it as it plays. Unity, Godot and Blender get a text whose words or number change frame by frame (it is listed with the layers drawn frame by frame); Lottie gets a picture for each different text.
+
+## Round 105 changes
+
+- **Mirror for pixel art.** The Pixel brush has **Mirror** in its bar, like the Brush: what you paint, erase or fill is done again on the other side of the mirror line (Upright, Level or any angle; drag the line's dots on the stage). On the pixel grid the line snaps to the edges and middles of the squares, so both sides match square for square. The Eraser on a Pixel art layer mirrors too.
+
 ## Round 104 changes
 
 - **Pick the frame rate when you start.** The start dialog (New project) has **Frame rate**: 8, 12, 24, 30, 60 or any number. It sets the screen's frame rate and the speed of new drawings (when they loop, play once or ping-pong). Project settings › Timing has **New drawings** to change that speed later. Files that don't say a drawing's speed still open at 8 fps.

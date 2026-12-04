@@ -1,4 +1,4 @@
-/* Mirror drawing: what you draw with the Brush, the Fill brush or the Eraser is drawn again, mirrored across a line.
+/* Mirror drawing: what you draw with the Brush, the Fill brush, the Pixel brush or the Eraser is drawn again, mirrored across a line.
    S.mirror = { on, x, y, a }: the line goes through stage point (x, y) at angle a (degrees; 90 = upright).
    On the stage: drag the middle dot to move the line, the end dot to turn it (Shift: 15° steps).
    The drawing tools (js/tools/draw.js) ask SB.mirror.down(P) first (a handle?), and SB.mirror.local(sp) for the
@@ -7,7 +7,7 @@
 (function (SB) {
   const U = SB.util, S = SB.state, h = U.h, W = SB.w;
   const M = () => { if (!S.mirror) S.mirror = { on: false, x: S.project.w / 2, y: S.project.h / 2, a: 90 }; return S.mirror; };
-  const TOOLS = new Set(['brush', 'fillbrush', 'eraser', 'pull', 'width', 'smooth']);
+  const TOOLS = new Set(['brush', 'fillbrush', 'eraser', 'pull', 'width', 'smooth', 'pixel']); // pixel: the Pixel brush (js/tools/pixelart.js) paints the mirrored squares too
   const active = () => M().on && TOOLS.has(S.tool);
   const ARM = 90; // the turn dot: this many screen pixels from the middle
   /** The mirror as a matrix on the stage: reflection across the line. */

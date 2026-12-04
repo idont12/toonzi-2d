@@ -284,7 +284,7 @@
       const members = [it, ...items.filter(x => g[x.id] === it.id && !railHidden(x.id))];
       const shown = members.find(m => m.on && m.on()) || members.find(m => m.id === ((S.railActive || (S.rail && S.rail.active) || {})[it.id])) || it, on = shown.on && shown.on();
       const many = members.length > 1;
-      const b = h('button.tool' + (on ? '.on' : '') + (many ? '.grp' : '') + (shown.off ? '.off' : ''), { type: 'button', title: shown.tip + (many ? ' · right-click or hold for more' : ''), 'aria-label': shown.label, 'aria-pressed': shown.on ? String(on) : null, html: SB.icon(shown.icon) + `<span class="tl-name">${shown.label}</span>` });
+      const b = h('button.tool' + (on ? '.on' : '') + (many ? '.grp' : '') + (shown.off ? '.off' : ''), { type: 'button', title: shown.tip + (many ? ' · right-click or hold for more' : ''), 'aria-label': shown.label, 'aria-pressed': shown.on ? String(on) : null, 'data-ids': members.map(m => m.id).join(' '), html: SB.icon(shown.icon) + `<span class="tl-name">${shown.label}</span>` });
       let held = false, t = 0;
       b.onclick = e => { if (held) { held = false; return; } shown.run(e.currentTarget); };
       if (many) {
@@ -339,7 +339,7 @@
     shape(kind) {
       const p = S.project, base = Math.min(p.w, p.h), dims = { ellipse: [0.32, 0.32], star: [0.36, 0.36], arrow: [0.42, 0.2], bubble: [0.5, 0.36], line: [0.4, 0.02], triangle: [0.34, 0.3] }[kind] || [0.42, 0.28];
       const fills = ['#7B5CFF', '#FF4F8B', '#1FB57A', '#2F7FF0', '#F4C430', '#FF8A3D'], fill = kind === 'bubble' ? '#FFFFFF' : fills[tree.all().filter(o => o.type === 'shape').length % fills.length];
-      tree.add(tree.make('shape', { name: SB.SHAPES[kind], shape: kind, w: Math.round(base * dims[0]), h: Math.round(base * dims[1]), fill, strokeW: kind === 'bubble' ? 6 : kind === 'line' ? 8 : 0 })); SB.tool.set('select');
+      tree.add(tree.make('shape', Object.assign({ name: SB.SHAPES[kind], shape: kind, w: Math.round(base * dims[0]), h: Math.round(base * dims[1]), fill, strokeW: kind === 'bubble' ? 6 : kind === 'line' ? 8 : 0 }, kind === 'line' ? { stroke: fill } : {}))); SB.tool.set('select');
     },
     shapeMenu(btn) { SB.popover(btn, h('div.pop-grid', null, Object.entries(SB.SHAPES).map(([k, v]) => h('button', { type: 'button', title: v, 'aria-label': v, html: SB.icon(SB.SHAPE_ICONS[k]), onclick: () => { SB.popover.close(); SB.place ? SB.place.shape(k) : SB.add.shape(k); } }))), { side: L.current === 'phone' ? 'top' : 'right' }); },
     importMenu(btn) {
@@ -522,7 +522,25 @@
   document.addEventListener('pointerout', e => { if (tipFor && !(e.relatedTarget && tipFor.contains(e.relatedTarget))) hideTip(); });
   document.addEventListener('pointerdown', hideTip, true);
 
+  /** Where a tool (or an Add button) is in the tool bar, by its name: { el } when its button shows; { el, via: 'group' } when it sits
+      inside another tool's button (right-click or hold it); 'all' when Simple tools hides it; 'hidden' when the bar's layout leaves it out.
+      The tutorials use it (js/tours/tours.js) to point at the right button and say how to get there. */
+  function findTool(label) {
+    const it = railItems().find(x => x.label === label); if (!it) return null;
+    const pop = [...document.querySelectorAll('.pop-list.toolgrp button')].find(b => b.offsetParent && b.textContent.trim().startsWith(label)); if (pop) return { el: pop };
+    const btn = [...document.querySelectorAll('#rail button.tool')].find(b => (b.dataset.ids || '').split(' ').includes(it.id));
+    if (btn) return btn.getAttribute('aria-label') === label ? { el: btn } : { el: btn, via: 'group' };
+    if (simpleOff(it.id)) { const m = U.$('#rail .simple-more'); if (m) return { el: m, via: 'all' }; }
+    const cfg = U.$('#rail .railcfg-btn'); return cfg ? { el: cfg, via: 'hidden' } : null;
+  }
+  /** One button of the timeline bar by its id ('start', 'split', 'interactive', 'loop'…): the touch studio's bar borrows them. */
+  function barButton(id) {
+    const it = barItems().find(x => x.id === id); if (!it) return null;
+    const start = W.iconBtn('start', 'Go to start (Home)', () => { SB.time.pause(); SB.time.set(SB.time.range()[0]); });
+    return it.make({ start, play: null, tc: null, phone: L.current === 'phone' });
+  }
   SB.shell = {
+    findTool, barButton,
     init() {
       document.body.appendChild(tip); bindGrip(); bindInspGrip();
       U.$('#projName').addEventListener('input', e => { S.project.name = e.target.value; });

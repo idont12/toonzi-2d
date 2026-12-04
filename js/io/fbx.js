@@ -78,7 +78,7 @@
       const under = new Set(), gm = new Map(); // opt.bakeFx: a layer with effects FBX can't carry is drawn frame by frame (SB.engines.bakeLayer)
       B.walk(T, info => {
         const o = info.o; if (info.parent && under.has(info.parent.id)) { under.add(o.id); return; }
-        const bake = opt.bakeFx && E && !o.isMask && o.type !== 'particles' && o.type !== 'video' && o.type !== 'audio' && E.fxBad(o, 'blender').length > 0;
+        const bake = E && !o.isMask && o.type !== 'particles' && o.type !== 'video' && o.type !== 'audio' && ((opt.bakeFx && E.fxBad(o, 'blender').length > 0) || SB.text.keyed(o)); // (text whose words or number change: frame by frame)
         if (o.type === 'group') { gm.set(o.id, { M: info.M, t: o.seq ? info.lt + (o.inPoint || 0) : o.start + info.lt }); if (bake) under.add(o.id); }
         let nd = nodes.get(o.id); if (!nd) { nodes.set(o.id, nd = { o, parent: info.parent, order: order++, M: [], a: [], fi: [], first: null, baked: bake, pics: [] }); if (bake) baked.add(`${o.name} (${E.fxBad(o, 'blender').join(', ')})`); }
         if (nd.baked) {

@@ -2,6 +2,7 @@
    you drag on the stage (the box you drag becomes the shape; Shift keeps it even, Alt grows it from the middle; a line
    follows the drag) or click (the usual size, centered there). Text: click where it goes (it grows with what you type),
    or drag a box (a text box: lines break to fit it, like Figma), then type. Afterwards it's back to Select. Esc or Done cancels.
+   On a pixel art screen a shape is drawn square by square on a Pixel art layer instead (SB.pixel.shapes, js/tools/pixelart.js).
    SB.place.shape(kind), SB.place.text(), SB.place.kind() ('shape' | 'text' | null) */
 'use strict';
 (function (SB) {
@@ -17,7 +18,7 @@
   function makeShape(a, b, e) {
     const k = arm.shape, p = S.project, base = Math.min(p.w, p.h), dm = DIMS[k] || [0.42, 0.28];
     const fill = k === 'bubble' ? '#FFFFFF' : FILLS[tree.all().filter(o => o.type === 'shape').length % FILLS.length];
-    const o = tree.make('shape', { name: SB.SHAPES[k] || 'Shape', shape: k, w: Math.round(base * dm[0]), h: Math.round(base * dm[1]), fill, strokeW: k === 'bubble' ? 6 : k === 'line' ? 8 : 0 });
+    const o = tree.make('shape', { name: SB.SHAPES[k] || 'Shape', shape: k, w: Math.round(base * dm[0]), h: Math.round(base * dm[1]), fill, strokeW: k === 'bubble' ? 6 : k === 'line' ? 8 : 0 }); if (k === 'line') o.stroke = fill; // a line is all outline: in the shape's color
     const A = toParent(a); o.x = U.r1(A.x); o.y = U.r1(A.y);
     if (b) fit(o, a, b, e);
     return o;
@@ -40,17 +41,20 @@
     down(P) {
       if (!arm) return SB.tool.set('select');
       if (arm.kind === 'text') { SB.tool.drag = { kind: 'place', a: P, b: P }; return; }
+      if (SB.pixel && SB.pixel.shapes && SB.pixel.shapes.on()) { SB.tool.drag = { kind: 'pxshape', a: P, b: P, e: { shiftKey: false } }; return; } // pixel art: square by square
       const o = makeShape(P, null); o.w = o.h = 1; if (o.shape === 'line') o.w = 1;
       tree.rootList().unshift(o); tree.reindex(); tree.select([o.id]);
       SB.tool.drag = { kind: 'place', a: P, b: P, o, moved: false }; SB.dirty();
     },
     move(P, e) {
-      const d = SB.tool.drag; if (!d || d.kind !== 'place') return; d.b = P;
+      const d = SB.tool.drag; if (d && d.kind === 'pxshape') { d.b = P; d.e = { shiftKey: !!(e && e.shiftKey) }; SB.dirty(); return; }
+      if (!d || d.kind !== 'place') return; d.b = P;
       if (Math.hypot(P.x - d.a.x, P.y - d.a.y) > 3 * px()) d.moved = true;
       if (d.o) { if (d.moved) fit(d.o, d.a, P, e); SB.bump ? SB.bump() : SB.dirty(); } else SB.dirty();
     },
     up(P, e) {
-      const d = SB.tool.drag; SB.tool.drag = null; if (!d || d.kind !== 'place') return;
+      const d = SB.tool.drag; SB.tool.drag = null; if (d && d.kind === 'pxshape') { const o = SB.pixel.shapes.put(arm.shape, d.a, P, e); return done(o); }
+      if (!d || d.kind !== 'place') return;
       if (arm && arm.kind === 'text') {
         const o = tree.make('text'), A = toParent(d.a), B = toParent(P), drag = Math.hypot(B.x - A.x, B.y - A.y) > 6 * px();
         o.x = U.r1(drag ? (A.x + B.x) / 2 : A.x); o.y = U.r1(drag ? (A.y + B.y) / 2 : A.y);
@@ -64,13 +68,17 @@
     },
     cancel() { const d = SB.tool.drag; SB.tool.drag = null; if (d && d.o) { const L = tree.listOf(d.o), i = L.indexOf(d.o); if (i >= 0) L.splice(i, 1); tree.reindex(); tree.select([]); SB.dirty(); } },
     overlay(O) {
+      const dp0 = SB.tool.drag; if (dp0 && dp0.kind === 'pxshape' && arm) return SB.pixel.shapes.preview(O, arm.shape, dp0.a, dp0.b, dp0.e);
       const d = SB.tool.drag; if (!d || d.kind !== 'place' || d.o || !d.moved && Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y) < 3 * px()) return;
       const c = O.c, dp = O.dpr, [x0, y0] = O.P(d.a.x, d.a.y), [x1, y1] = O.P(d.b.x, d.b.y);
       c.save(); c.strokeStyle = '#7B5CFF'; c.lineWidth = 1.5 * dp; c.setLineDash([6 * dp, 4 * dp]); c.strokeRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0)); c.restore();
     },
-    leave() { if (SB.tool.drag && SB.tool.drag.kind === 'place') SB.tool.drag = null; arm = null; SB.invalidate('rail'); },
+    leave() { if (SB.tool.drag && (SB.tool.drag.kind === 'place' || SB.tool.drag.kind === 'pxshape')) SB.tool.drag = null; arm = null; SB.invalidate('rail'); },
     bar() {
-      const W = SB.w, txt = arm && arm.kind === 'text';
+      const W = SB.w, txt = arm && arm.kind === 'text', PXS = !txt && SB.pixel && SB.pixel.on() ? SB.pixel.shapes : null;
+      if (PXS) return [h('span.lbl', null, h('b', null, SB.SHAPES[arm && arm.shape] || 'Shape')), W.check(PXS.on(), 'As pixels', v => { S.pxShapes = v; SB.invalidate('ctxbar'); }),
+        ...(PXS.on() ? [...PXS.bar(), SB.straightSwitch ? SB.straightSwitch() : null, h('span.lbl', null, 'Drag to draw it square by square on the Pixel art layer. Shift: even (a line: level, upright or 45°).')] : [h('span.lbl', null, 'A smooth shape: the screen turns it into pixels.')]),
+        W.btn('Cancel', () => { arm = null; SB.tool.set('select'); }, { cls: 'sm ghost' })];
       return [h('span.lbl', null, h('b', null, txt ? 'Text' : SB.SHAPES[arm && arm.shape] || 'Shape')),
         h('span.lbl', null, txt ? 'Click where the text goes, or drag a box for a text box (lines break to fit), then type.' : 'Drag on the stage to draw it, or click for the usual size. Shift: even; Alt: from the middle.'),
         W.btn('Cancel', () => { arm = null; SB.tool.set('select'); }, { cls: 'sm ghost' })];

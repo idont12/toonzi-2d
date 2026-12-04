@@ -35,7 +35,7 @@
     shift: false,
     /** Shift keeps a line straight: P moves only along the axis (level or upright) it is furthest along from a. */
     straight(a, P, e) {
-      if (!a || !(e && 'shiftKey' in e ? e.shiftKey : T.shift)) return P;
+      if (!a || !((e && 'shiftKey' in e ? e.shiftKey : T.shift) || S.straightLock)) return P; // S.straightLock: the Straight switch (touch screens have no Shift)
       return Math.abs(P.x - a.x) >= Math.abs(P.y - a.y) ? { x: P.x, y: a.y } : { x: a.x, y: P.y };
     },
     cur,

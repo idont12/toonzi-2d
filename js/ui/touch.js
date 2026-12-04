@@ -11,16 +11,16 @@
 (function (SB) {
   const U = SB.util, S = SB.state, h = U.h, W = SB.w, tree = SB.tree;
   const app = () => U.$('#app');
-  const T = () => (S.touch = Object.assign({ mode: 'auto', view: 'simple', tl: 'frames', pins: [], pick: {}, pen: 'auto', side: 'layers', bar: {} }, S.touch || {}));
+  const T = () => (S.touch = Object.assign({ mode: 'auto', view: 'simple', tl: 'frames', pins: [], hide: [], pick: {}, pen: 'auto', side: 'layers', bar: {} }, S.touch || {}));
   const url = new URLSearchParams(location.search).get('touch');
   const coarse = () => matchMedia('(pointer: coarse)').matches;
   /** The five buttons of the floating tool bar: each one holds a group of tools (tap: use it; tap again or hold: pick the tool inside). */
-  const GROUPS = [
+  const GROUPS = [ // the tool bar, in this order (Select first); a tool taken off the bar (T().hide) leaves its group, an empty group goes
+    { id: 'select', label: 'Select', tools: ['select', 'points'] },
     { id: 'brush', label: 'Brushes', tools: ['brush', 'fillbrush', 'pixel', 'pen'] },
     { id: 'eraser', label: 'Eraser', tools: ['eraser'] },
     { id: 'fill', label: 'Fill', tools: ['fill', 'gradient'] },
     { id: 'shape', label: 'Smooth, width and pull', tools: ['smooth', 'width', 'pull'] },
-    { id: 'select', label: 'Select', tools: ['select', 'points'] },
   ];
   const DRAW = new Set(['brush', 'fillbrush', 'pixel', 'pen', 'eraser', 'fill', 'gradient', 'smooth', 'width', 'pull']);
   let penSeen = false, sideOpen = false, clean = false;
@@ -36,7 +36,7 @@
     on: () => !!(SB.layout && SB.layout.tui),
     set(mode) { T().mode = mode; SB.prefs.save(); SB.layout.apply(); SB.invalidate(); },
     toggle() { const v = !X.on(); X.set(v ? 'on' : (coarse() ? 'off' : 'auto')); SB.toast(v ? 'Touch studio: tools on the stage, frames below. Two-finger tap undoes.' : 'The full studio is back.'); },
-    view: () => T().view === 'complex' ? 'complex' : 'simple',
+    view: () => 'complex', // one view with everything (the Simple / Complex switch is gone: they differed little)
     setView(v) { T().view = v; SB.prefs.save(); SB.invalidate('transport', 'tui', 'inspector', 'top'); SB.toast(v === 'complex' ? 'Complex view: keyframes, every setting and the animation tools.' : 'Simple view: drawing, frames and layers.'); },
     landscape: () => innerWidth > innerHeight,
     /** With a pen: fingers move and zoom the stage, only the pen draws (palm rejection). */
@@ -57,6 +57,7 @@
       h('div.tui-side-head', null, cat, W.iconBtn('x', 'Close the panel', () => X.side(false))),
       h('div.tui-side-body', { id: 'tuiSideBody' }, h('div.tui-layers', { id: 'tuiLayers' }))));
     U.$('#stageWrap').appendChild(h('div.tui-tools', { id: 'tuiTools', role: 'toolbar', 'aria-label': 'Tools', oncontextmenu: e => { e.preventDefault(); e.stopPropagation(); } }));
+    U.$('#stageWrap').appendChild(h('button.tui-keychip', { type: 'button', id: 'tuiKeysChip', hidden: true, title: 'Keys on: tap to let go', onclick: () => { ['shift', 'alt', 'ctrl'].forEach(k => { VK[k] = 0; }); VK.held = false; vkSync(); } }));
     U.$('#stageWrap').appendChild(h('button.tui-unhide', { type: 'button', id: 'tuiUnhide', title: 'Show the tools', 'aria-label': 'Show the tools', html: SB.icon('eye'), onclick: () => X.toggleClean(false) }));
     new ResizeObserver(() => placeBar()).observe(U.$('#stageWrap'));
     // tapping the frame shown again opens its menu (copy, paste, duplicate…), like FlipaClip
@@ -98,15 +99,56 @@
     const c = mk('copy', 'Copy', copy), p = mk('paste', 'Paste', paste, !S.clip && !S.frameClip);
     holdable(c, b => { const r = b.getBoundingClientRect(); X.clipMenu(r.left, r.top - 8); });
     const m = mk('more', 'Menu', e => X.menu(e.currentTarget)); m.title = 'Menu: everything right-click does, for the selected layer (long-press on the stage opens it too)';
-    return [mk('undo', 'Undo', SB.undo, !SB.canUndo()), mk('redo', 'Redo', SB.redo, !SB.canRedo()), c, p, m];
+    return [mk('undo', 'Undo', SB.undo, !SB.canUndo()), mk('redo', 'Redo', SB.redo, !SB.canRedo()), c, p, keysBtn(mk), m];
+  }
+
+  // ---------- Shift, Alt and Ctrl without a keyboard: one Keys button.
+  // Tap it: three big keys. Tap a key: it is on for your next move (then lets go by itself); tap it twice quickly: it stays on
+  // (locked, like caps lock) until you tap it again. Hold the Keys button with a thumb: Shift while you hold it (draw with the
+  // other hand). Every pointer event (stage, timeline, layers) then reads as if the key were held (VK.apply).
+  const VK = { shift: 0, alt: 0, ctrl: 0, held: false, last: {}, NAMES: { shift: ['⇧', 'Shift', 'Straight lines and moves, even shapes, add to the selection'], alt: ['⌥', 'Alt', 'From the middle, copy while dragging, delete a point, one handle alone'], ctrl: ['⌃', 'Ctrl', 'Pick one part alone, add points, finer steps'] } };
+  const vkOn = k => VK[k] > 0 || (k === 'shift' && VK.held !== false);
+  const vkAny = () => ['shift', 'alt', 'ctrl'].some(vkOn);
+  const vkText = () => ['shift', 'alt', 'ctrl'].filter(vkOn).map(k => VK.NAMES[k][0] + ' ' + VK.NAMES[k][1] + (VK[k] === 2 ? ' 🔒' : '')).join('  ');
+  function vkSync() { if (SB.tool) SB.tool.shift = vkOn('shift');
+    document.querySelectorAll('.tui-keys').forEach(b => { b.classList.toggle('on', vkAny()); const sp = b.querySelector('span'); if (sp) sp.textContent = vkAny() ? vkText() : 'Keys'; }); // in place: a finger may be holding it
+    const chip = U.$('#tuiKeysChip'); if (chip) { chip.hidden = !vkAny(); chip.textContent = vkText(); } SB.dirty(); }
+  /** Tap a key: once; twice quickly: locked; tap again: off. */
+  function vkTap(k) { const now = performance.now(), quick = now - (VK.last[k] || 0) < 380; VK.last[k] = now; VK[k] = VK[k] === 0 ? 1 : VK[k] === 1 && quick ? 2 : 0; vkSync(); }
+  X.keys = VK; X.vkSet = (k, v) => { VK[k] = v; vkSync(); };
+  // the virtual keys show on every pointer event, as if they were held
+  const VK_EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'click', 'dblclick', 'contextmenu', 'mousedown', 'mouseup'];
+  VK_EVENTS.forEach(n => addEventListener(n, e => {
+    if (!vkAny() || (e.target && e.target.closest && e.target.closest('.tui-keys, .tui-keyspop, #tuiKeysChip'))) return;
+    const put = (p, v) => { if (v && !e[p]) try { Object.defineProperty(e, p, { value: true }); } catch (err) {} };
+    put('shiftKey', vkOn('shift')); put('altKey', vkOn('alt')); put('ctrlKey', vkOn('ctrl'));
+    if (n === 'pointerup' && ['shift', 'alt', 'ctrl'].some(k => VK[k] === 1)) { clearTimeout(VK.t); VK.t = setTimeout(() => { ['shift', 'alt', 'ctrl'].forEach(k => { if (VK[k] === 1) VK[k] = 0; }); vkSync(); }, 360); } // once: done after this move
+  }, true));
+  function keysBtn(mk) {
+    const b = mk('keyboard', vkAny() ? vkText() : 'Keys', () => {}); b.classList.add('tui-keys'); if (vkAny()) b.classList.add('on');
+    b.title = 'Shift, Alt, Ctrl: tap for the keys (once, or twice to lock). Hold: Shift while you hold it';
+    let holdT = 0, held = false;
+    b.addEventListener('pointerdown', e => { held = false; clearTimeout(holdT); const id = e.pointerId; holdT = setTimeout(() => { held = true; VK.held = id; vkSync(); SB.toast('Shift while you hold Keys'); }, 260);
+      const up = ev => { if (ev.pointerId !== id) return; clearTimeout(holdT); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', up, true); if (VK.held === id) { VK.held = false; vkSync(); } };
+      addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true); });
+    b.addEventListener('contextmenu', e => e.preventDefault());
+    b.onclick = e => { if (held) { held = false; return; } keysPop(e.currentTarget); };
+    return b;
+  }
+  function keysPop(btn) {
+    const body = h('div.tui-keyspop');
+    const fill = () => body.replaceChildren(h('div.pop-head', null, 'Keys'), ...['shift', 'alt', 'ctrl'].map(k => { const [sym, name, what] = VK.NAMES[k], st = VK[k];
+      return h('button.tui-key' + (st ? '.on' : '') + (st === 2 ? '.lock' : ''), { type: 'button', 'aria-pressed': String(!!st), onclick: () => { vkTap(k); fill(); clearTimeout(VK.ct); if (VK[k]) VK.ct = setTimeout(() => SB.popover.close(), 420); } },
+        h('span.k-sym', null, sym), h('span.k-txt', null, h('b', null, name), h('small', null, st === 2 ? 'Locked: tap to let go' : st === 1 ? 'On for your next move' : what))); }),
+      h('p.hint', null, 'Tap: once. Tap twice: stays on. Hold the Keys button: Shift while you hold it.'));
+    fill(); SB.popover(btn, body, { side: 'top' });
   }
 
   // ---------- top bar
   X.top = (left, right) => {
     const land = X.landscape();
     left.replaceChildren(...(land ? actions(false) : []));
-    const seg = W.seg(X.view(), [['simple', 'Simple', 'Simple view: drawing, frames and layers'], ['complex', 'Complex', 'Complex view: keyframes, bones, controllers, effects and every setting']], v => X.setView(v)); seg.classList.add('tui-view');
-    right.replaceChildren(seg, W.iconBtn('layers', 'Layers and settings', () => X.side(), sideOpen ? 'on' : ''), W.iconBtn('gear', 'Settings', () => SB.settings.open()));
+    right.replaceChildren(...[SB.targets ? SB.targets.chip(true) : null].filter(Boolean), W.iconBtn('layers', 'Layers and settings', () => X.side(), sideOpen ? 'on' : ''), W.iconBtn('gear', 'Settings', () => SB.settings.open()));
   };
 
   // ---------- timeline bar: play, frames, onion skin, + frame, and the switch between the frame strip and the timeline
@@ -116,29 +158,69 @@
     const step = d => () => { if (!tlv && fr && o.frames.length > 1 && tree.inRange(o)) SB.frames.act(d < 0 ? 'prev' : 'next'); else SB.time.step(d); };
     const play = h('button.play', { type: 'button', id: 'btnPlay', title: 'Play / pause (Space)', 'aria-label': S.playing ? 'Pause' : 'Play', html: SB.icon(S.playing ? 'pause' : 'play'), onclick: SB.time.toggle });
     const tc = h('span.tc', { id: 'tc', title: 'Length and frame rate: tap to change', onclick: () => SB.settings.open('project') });
-    const onion = W.iconBtn('onion', S.onion ? 'Onion skin is on' : 'Onion skin: see the frames before and after', () => { S.onion = !S.onion; SB.prefs.save(); SB.invalidate('frames', 'timeline', 'transport'); SB.dirty(); }, S.onion ? 'on' : '');
-    const add = h('button.btn.sm.tui-add', { type: 'button', title: fr ? 'Add a new frame after this one' : 'New drawing layer', html: SB.icon('plus') + `<span>${fr ? 'Frame' : 'Drawing'}</span>`, onclick: () => fr ? SB.frames.act('add') : SB.add.drawing() });
     const narrow = t.clientWidth < 560 || innerWidth < 560;
     const mode = W.seg(T().tl, [['frames', narrow ? 'frames' : 'Frames', 'Frames: the drawings of the selected layer'], ['tl', narrow ? 'rows' : 'Timeline', 'Timeline: every layer, keyframes and clips']], v => { T().tl = v; SB.prefs.save(); app().dataset.tuitl = v; SB.invalidate('transport', 'frames', 'timeline'); requestAnimationFrame(() => SB.view.fit()); }); mode.classList.add('ftl');
-    const pm = fr ? W.select(o.play || 'loop', SB.PLAY_MODES, v => { o.play = v; if (v === 'library') o.frame = SB.frames.currentIndex(o); SB.commit(); }, 'How the drawing’s frames play: Hold (a Frame key picks each one), Loop, Play once or Ping-pong') : null; if (pm) pm.classList.add('tui-pm');
-    const ftools = fr && T().tl === 'frames' ? W.iconBtn('more', 'Frame tools: how the frames play, duplicate, delete, next drawing', () => { app().classList.toggle('tui-fbtools'); SB.invalidate('transport'); requestAnimationFrame(() => SB.view.fit()); }, app().classList.contains('tui-fbtools') ? 'on' : '') : null;
-    const key = W.btn('Key', () => SB.ops.addKey(), { cls: 'sm', icon: 'key', title: `Add a keyframe at the playhead for the selected layer (${SB.keys.label('key')})` });
-    const auto = W.btn('Auto key', () => { S.autoKey = !S.autoKey; SB.invalidate('transport', 'frames'); SB.toast(S.autoKey ? 'Auto key on: moving, turning or sizing a layer adds a keyframe at the playhead.' : 'Auto key off.'); }, { cls: 'sm' + (S.autoKey ? ' on' : ''), icon: 'autokey', title: S.autoKey ? 'Auto key is on: every change adds a keyframe' : 'Auto key is off: tap so every change adds a keyframe' });
-    const act = cx && A && A.inView && A.inView() ? (() => { const ow = A.inView(), c = A.current(ow), b = h('button.btn.sm', { type: 'button', title: 'Actions: idle, walk, jump…', html: SB.icon('rig') + `<span>${U.esc(c ? c.name : 'Actions')}</span>` }); b.onclick = () => { const q = b.getBoundingClientRect(); SB.menu.open(q.left, q.top - 4, A.menuItems(ow)); }; return b; })() : null;
     const back = W.iconBtn('left', tlv || !fr ? 'Back one frame' : 'Previous drawing', step(-1)), fwd = W.iconBtn('right', tlv || !fr ? 'Forward one frame' : 'Next drawing', step(1));
-    t.replaceChildren(...[h('span.tui-tp', null, play, back, fwd, tc), h('span.vsep'), onion, add, h('span.tui-anim', null, ...[pm, key, auto, act, ftools].filter(Boolean)), h('span.spacer'), mode].filter(Boolean));
+    const items = tlItems(o, fr, tlv), pins = tlPins(), inBar = items.filter(it => pins.includes(it.id)).map(it => it.make()).filter(Boolean);
+    const tm = W.iconBtn('more', 'More timeline tools: seconds or frames, how frames play, cut, loop, record, keyframe tools… ✓ puts one in the bar', e => tlMore(e.currentTarget, o, fr, tlv), ''); tm.classList.add('tui-tlmore');
+    const start = inBar.find(el => el.dataset.tlid === 'start'), rest = inBar.filter(el => el !== start);
+    t.replaceChildren(...[h('span.tui-tp', null, start || null, play, back, fwd, tc), h('span.vsep'), h('span.tui-anim', null, ...rest), h('span.spacer'), mode, tm].filter(Boolean));
   };
+  /** What the timeline bar can show besides play, the arrows, the time and the view switch: [{ id, label, make }] (make() → a new control, or null when it does not apply now). */
+  const TL_PINS = ['start', 'onion', 'add', 'key', 'auto', 'action'];
+  const tlPins = () => Array.isArray(T().tlbar) ? T().tlbar : TL_PINS;
+  function tlItems(o, fr, tlv) {
+    const B = id => SB.shell && SB.shell.barButton ? SB.shell.barButton(id) : null, tag = (id, el) => { if (el) el.dataset.tlid = id; return el; };
+    const it = (id, label, make) => ({ id, label, make: () => tag(id, make()) });
+    return [
+      it('start', 'Go to start', () => B('start')),
+      it('onion', 'Onion skin', () => W.iconBtn('onion', S.onion ? 'Onion skin is on' : 'Onion skin: see the frames before and after', () => { S.onion = !S.onion; SB.prefs.save(); SB.invalidate('frames', 'timeline', 'transport'); SB.dirty(); }, S.onion ? 'on' : '')),
+      it('add', fr ? 'Add a frame' : 'New drawing layer', () => h('button.btn.sm.tui-add', { type: 'button', title: fr ? 'Add a new frame after this one' : 'New drawing layer', html: SB.icon('plus') + `<span>${fr ? 'Frame' : 'Drawing'}</span>`, onclick: () => fr ? SB.frames.act('add') : SB.add.drawing() })),
+      it('key', 'Add a keyframe', () => W.btn('Key', () => SB.ops.addKey(), { cls: 'sm', icon: 'key', title: `Add a keyframe at the playhead for the selected layer (${SB.keys.label('key')})` })),
+      it('auto', 'Auto key', () => W.btn('Auto key', () => { S.autoKey = !S.autoKey; SB.invalidate('transport', 'frames'); SB.toast(S.autoKey ? 'Auto key on: moving, turning or sizing a layer adds a keyframe at the playhead.' : 'Auto key off.'); }, { cls: 'sm' + (S.autoKey ? ' on' : ''), icon: 'autokey', title: S.autoKey ? 'Auto key is on: every change adds a keyframe' : 'Auto key is off: tap so every change adds a keyframe' })),
+      it('action', 'Actions', () => B('action')),
+      // the timeline counts seconds or frames (the playhead and keys then stop on whole frames)
+      it('unit', 'Count in', () => { if (!tlv) return null; const u = W.seg(S.tlFrames ? 'f' : 's', [['s', 'Seconds', 'The timeline counts seconds'], ['f', 'Frames', 'The timeline counts frames: the playhead, keyframes and clips stop on whole frames']], v => { S.tlFrames = v === 'f'; if (S.tlFrames) SB.time.set(S.time); SB.prefs.save(); SB.invalidate('transport', 'timeline'); SB.emit('time'); }); u.classList.add('tui-unit'); return u; }),
+      it('pm', 'Frames play', () => { if (!fr) return null; const pm = W.select(o.play || 'loop', SB.PLAY_MODES, v => { o.play = v; if (v === 'library') o.frame = SB.frames.currentIndex(o); SB.commit(); }, 'How the drawing’s frames play: Hold (a Frame key picks each one), Loop, Play once or Ping-pong'); pm.classList.add('tui-pm'); return pm; }),
+      it('ftools', 'Frame tools', () => fr && !tlv ? W.iconBtn('more', 'Frame tools: how the frames play, duplicate, delete, next drawing', () => { app().classList.toggle('tui-fbtools'); SB.invalidate('transport'); requestAnimationFrame(() => SB.view.fit()); }, app().classList.contains('tui-fbtools') ? 'on' : '') : null),
+      ...[['split', 'Cut tool'], ['interactive', 'Interactions'], ['prevkey', 'Previous keyframe'], ['nextkey', 'Next keyframe'], ['blankkey', 'Blank keyframe'], ['loop', 'Loop playback'], ['rec', 'Record motion'], ['shot', 'Make a shot'], ['rows', 'Animation rows of every layer'], ['filter', 'Only animated properties'], ['keysnap', 'Snap keyframes'], ['zoom', 'Zoom the timeline']]
+        .map(([id, label]) => it(id, label, () => id === 'zoom' && !tlv ? null : B(id))),
+    ];
+  }
+  /** Is a control whose title starts with `start` one the timeline bar can show (the guide then points at ⋯ when it is not in the bar)? */
+  X.tlHas = start => { const o = sel(), fr = hasFrames(o), tlv = T().tl === 'tl'; return tlItems(o, fr, tlv).some(it => { const el = it.make(), t = el && (el.getAttribute('title') || el.dataset.tip || ''); return !!t && t.startsWith(start); }); };
+  /** ⋯ in the timeline bar: every tool it can show, each with its name. ✓ = it is in the bar (tap to take it out), + puts it there. */
+  function tlMore(btn, o, fr, tlv) {
+    const body = h('div.tlm-body');
+    const fill = () => {
+      const pins = tlPins();
+      body.replaceChildren(...tlItems(o, fr, tlv).map(it => {
+        const el = it.make(); if (!el) return null; const on = pins.includes(it.id);
+        const pin = h('button.tlm-pin' + (on ? '.on' : ''), { type: 'button', title: on ? 'In the bar: tap to take it out' : 'Put it in the bar', 'aria-label': on ? `Take ${it.label} out of the bar` : `Put ${it.label} in the bar`, 'aria-pressed': String(on), html: SB.icon(on ? 'check' : 'plus'),
+          onclick: e => { e.stopPropagation(); const p = tlPins(); T().tlbar = on ? p.filter(x => x !== it.id) : [...p, it.id]; SB.prefs.save(); SB.invalidate('transport'); fill(); } });
+        if (el.matches('.seg, select, .tui-pm, .sel')) return h('div.tlm-row.tlm-wide', null, h('span.tlm-lbl', null, it.label), el, pin);
+        const own = (el.textContent || '').trim();
+        return h('div.tlm-row' + (own ? '.tlm-own' : ''), { onclick: e => { if (!el.contains(e.target) && !pin.contains(e.target)) el.click(); } }, el, own ? null : h('span.tlm-lbl', null, it.label), pin);
+      }).filter(Boolean));
+    };
+    fill();
+    SB.popover(btn, h('div.pop-list.tui-tlm', null, h('div.pop-head', null, 'Timeline'), h('p.hint.tlm-hint', null, '✓ is in the bar: tap it to take it out. + puts it in.'), body,
+      h('div.row.btns', null, W.btn('Usual bar', () => { delete T().tlbar; SB.prefs.save(); SB.invalidate('transport'); fill(); }, { cls: 'sm ghost', title: 'Back to the usual buttons in the bar' }))), { side: 'top' });
+  }
 
   // ---------- the floating tool bar
   const tool = id => SB.tools.get(id);
+  /** The tools of a group still on the bar. */
+  const shown = g => g.tools.filter(id => tool(id) && !T().hide.includes(id));
+  const inGroup = id => GROUPS.some(g => g.tools.includes(id));
   function pickOf(g) {
-    let id = T().pick[g.id]; if (!g.tools.includes(id) || !tool(id)) id = g.tools[0];
-    const o = sel(); if (g.id === 'brush' && o) { if (o.type === 'pixels' && id !== 'pixel') id = 'pixel'; else if (o.type !== 'pixels' && id === 'pixel') id = 'brush'; } // the brush that fits the layer
+    const vis = shown(g); let id = T().pick[g.id]; if (!vis.includes(id)) id = vis[0];
+    const o = sel(); if (g.id === 'brush' && o) { if (o.type === 'pixels' && id !== 'pixel' && vis.includes('pixel')) id = 'pixel'; else if (o.type !== 'pixels' && id === 'pixel' && vis.includes('brush')) id = 'brush'; } // the brush that fits the layer
     return id;
   }
   const allowed = t => !(t.feature && SB.targets && !SB.targets.allows(t.feature));
   function groupPop(btn, g) {
-    const list = h('div.pop-list.toolgrp.tui-grp', null, h('div.pop-head', null, g.label), g.tools.map(tool).filter(Boolean).map(t => h('button' + (S.tool === t.id ? '.on' : ''), { type: 'button', disabled: !allowed(t), html: SB.icon(t.icon) + `<span>${U.esc(t.label)}</span>`,
+    const list = h('div.pop-list.toolgrp.tui-grp', null, h('div.pop-head', null, g.label), shown(g).map(tool).filter(Boolean).map(t => h('button' + (S.tool === t.id ? '.on' : ''), { type: 'button', disabled: !allowed(t), html: SB.icon(t.icon) + `<span>${U.esc(t.label)}</span>`,
       onclick: () => { SB.popover.close(); T().pick[g.id] = t.id; SB.prefs.save(); SB.tool.set(t.id); SB.invalidate('tui'); } })));
     SB.popover(btn, list, { side: barDir() === 'v' ? 'right' : 'top' });
   }
@@ -151,11 +233,12 @@
       t('select', 'edit'), t('points', 'edit'), t('hand', 'edit'), a('dup', 'edit', 'copy', 'Duplicate', () => SB.ops.duplicate()), a('del', 'edit', 'trash', 'Delete', () => SB.ops.remove()), a('flipH', 'edit', 'flipH', 'Flip left–right', () => SB.ops.flip ? SB.ops.flip('h') : null),
       a('draw', 'add', 'draw', 'Drawing layer', () => SB.add.drawing()), a('pixlayer', 'add', 'pixlayer', 'Pixel art layer', () => SB.add.pixels()), a('text', 'add', 'text', 'Text', () => SB.place ? SB.place.text() : SB.add.text()),
       a('shape', 'add', 'shape', 'Shape', b => SB.add.shapeMenu(b)), a('particles', 'add', 'particles', 'Particles', b => SB.add.particlesMenu(b)), a('import', 'add', 'import', 'Import', b => SB.add.importMenu(b)), a('voice', 'add', 'mic', 'Record voice', () => SB.voice.start()),
-      t('bone', 'anim'), a('human', 'anim', 'rig', 'Human skeleton', () => SB.rigUI && SB.rigUI.addHuman(null)), a('ctrl', 'anim', 'ctrl', 'Controller', () => { const c = SB.controls.make(null); tree.select([c.id]); SB.commit(); }),
+      t('bone', 'anim'), a('human', 'anim', 'rig', 'Human skeleton', () => SB.rigUI && SB.rigUI.addHuman(null)), a('ctrl', 'anim', 'ctrl', 'Controller', () => { const c = SB.controls.make(null); tree.select([c.id]); SB.commit(); }), a('tlctrl', 'anim', 'ctrl', 'Timeline controller', () => SB.controls.makeTl()),
       SB.add.warp ? a('warp', 'anim', 'warp', 'Warp grid', () => SB.add.warp(sel())) : null, a('key', 'anim', 'key', 'Add keyframe', () => SB.ops.addKey()), a('autokey', 'anim', 'autokey', 'Auto key', () => { S.autoKey = !S.autoKey; SB.invalidate('transport', 'tui'); }, () => S.autoKey),
       a('record', 'anim', 'rec', 'Record motion', () => SB.record.start()), t('screen', 'anim'),
       a('onion', 'view', 'onion', 'Onion skin', () => { S.onion = !S.onion; SB.prefs.save(); SB.invalidate('frames', 'timeline', 'transport', 'tui'); SB.dirty(); }, () => !!S.onion),
       a('fit', 'view', 'fit', 'Fit to screen', () => SB.view.reset()), a('hide', 'view', 'eyeOff', 'Hide the tools', () => X.toggleClean(true)), a('snap', 'view', 'magnet', 'Snap and guides', () => SB.snapToggle(), () => !!S.snap),
+      a('tlframes', 'view', 'frames', 'Timeline in frames', () => { S.tlFrames = !S.tlFrames; if (S.tlFrames) SB.time.set(S.time); SB.prefs.save(); SB.invalidate('transport', 'timeline', 'tui'); SB.emit('time'); SB.toast(S.tlFrames ? 'The timeline counts frames.' : 'The timeline counts seconds.'); }, () => !!S.tlFrames),
       a('export', 'view', 'export', 'Export', () => SB.exporter.open()),
     ].filter(Boolean);
   }
@@ -166,14 +249,19 @@
     const fill = () => {
       const pins = T().pins, list = catalog().filter(c => cat === 'all' || c.cat === cat);
       body.replaceChildren(...list.map(c => {
-        const pinned = pins.includes(c.id), pin = h('button.tui-pin' + (pinned ? '.on' : ''), { type: 'button', title: pinned ? 'Take it off the tool bar' : 'Add it to the tool bar', 'aria-label': pinned ? `Unpin ${c.label}` : `Pin ${c.label} to the tool bar`, 'aria-pressed': String(pinned), html: SB.icon(pinned ? 'check' : 'plus'),
-          onclick: e => { e.stopPropagation(); const p = T().pins; T().pins = pinned ? p.filter(x => x !== c.id) : [...p, c.id]; SB.prefs.save(); SB.invalidate('tui'); fill(); } });
-        return h('div.tui-tile' + (c.on && c.on() ? '.on' : '') + (c.off ? '.off' : ''), null, h('button.tui-use', { type: 'button', disabled: !!c.off, html: SB.icon(c.icon) + `<span>${U.esc(c.label)}</span>`, onclick: e => { d.close(); c.run(e.currentTarget); SB.invalidate('tui'); } }), pin);
+        // the bar's own tools show as on it (✓): take one off and it leaves the bar; the others are pinned with +
+        const tid = c.id.startsWith('tool:') ? c.id.slice(5) : null, own = tid && inGroup(tid), pinned = own ? !T().hide.includes(tid) : pins.includes(c.id);
+        const pin = h('button.tui-pin' + (pinned ? '.on' : ''), { type: 'button', title: pinned ? 'Take it off the tool bar' : 'Add it to the tool bar', 'aria-label': pinned ? `Unpin ${c.label}` : `Pin ${c.label} to the tool bar`, 'aria-pressed': String(pinned), html: SB.icon(pinned ? 'check' : 'plus'),
+          onclick: e => { e.stopPropagation();
+            if (own) { const hd = T().hide; T().hide = pinned ? [...hd, tid] : hd.filter(x => x !== tid); if (pinned && S.tool === tid) SB.tool.set(GROUPS.map(pickOf).find(Boolean) || 'select'); }
+            else { const p = T().pins; T().pins = pinned ? p.filter(x => x !== c.id) : [...p, c.id]; }
+            SB.prefs.save(); SB.invalidate('tui'); fill(); } });
+        return h('div.tui-tile' + (c.on && c.on() ? '.on' : '') + (c.off ? '.off' : ''), null, h('button.tui-use', { type: 'button', disabled: !!c.off, html: SB.icon(c.icon) + `<span>${U.esc(c.label)}</span>`, onclick: () => { d.close(); c.run(U.$('#tuiTools .tui-more') || document.body); SB.invalidate('tui'); } }), pin); // (menus it opens hang from ⋯: the tile is gone with the sheet)
       }));
     };
     const pick = W.select(cat, CATS.map(([k, v]) => [k, v]), v => { cat = v; T().cat = v; SB.prefs.save(); fill(); }, 'Category');
-    const d = SB.dialog.sheet([h('div.tui-all-head', null, h('h2', null, 'All tools'), pick, W.iconBtn('x', 'Close', () => d.close())), h('p.hint', null, 'Tap to use. + adds it to the tool bar, ✓ takes it off.'), body,
-      h('div.row.btns', null, W.btn('Gestures', () => { d.close(); X.coach(true); }, { cls: 'sm ghost', icon: 'phone' }), T().pins.length ? W.btn('Unpin all', () => { T().pins = []; SB.prefs.save(); SB.invalidate('tui'); fill(); }, { cls: 'sm ghost' }) : null)], { size: 'tui-all' });
+    const d = SB.dialog.sheet([h('div.tui-all-head', null, h('h2', null, 'All tools'), pick, W.iconBtn('x', 'Close', () => d.close())), h('p.hint', null, 'Tap to use. ✓ is on the tool bar: tap it to take it off. + adds it.'), body,
+      h('div.row.btns', null, W.btn('Gestures', () => { d.close(); X.coach(true); }, { cls: 'sm ghost', icon: 'phone' }), T().pins.length || T().hide.length ? W.btn('Back to the usual tools', () => { T().pins = []; T().hide = []; SB.prefs.save(); SB.invalidate('tui'); fill(); }, { cls: 'sm ghost' }) : null)], { size: 'tui-all' });
     fill();
   };
   // where the bar sits: an edge of the stage and how far along it (0…1), kept for upright and sideways screens
@@ -216,7 +304,7 @@
     bar.dataset.dir = barDir(); const els = [];
     const grip = h('button.tui-grip', { type: 'button', title: 'Drag to move the tool bar (to a side: it stands up)', 'aria-label': 'Move the tool bar', html: SB.icon('grip') }); grip.addEventListener('pointerdown', e => dragBar(e, bar)); els.push(grip);
     for (const g of GROUPS) {
-      const id = pickOf(g), t = tool(id); if (!t) continue; const on = g.tools.includes(S.tool), many = g.tools.filter(tool).length > 1;
+      const id = pickOf(g), t = id && tool(id); if (!t) continue; const on = shown(g).includes(S.tool), many = shown(g).length > 1;
       const b = h('button.tui-tool' + (on ? '.on' : '') + (many ? '.many' : ''), { type: 'button', title: many ? `${g.label}: ${t.label}. Tap again or hold for the others` : t.label, 'aria-label': `${g.label}: ${t.label}`, 'aria-pressed': String(on), html: SB.icon(t.icon), disabled: !allowed(t) });
       b.onclick = () => { if (on && many) return groupPop(b, g); T().pick[g.id] = id; SB.tool.set(id); SB.invalidate('tui'); };
       holdable(b, () => many && groupPop(b, g)); els.push(b);
@@ -274,6 +362,38 @@
         li('copy', 'Three fingers down:', 'cut, copy and paste.'), li('eyeOff', 'Four fingers tap:', 'hide everything but the drawing.'), li('more', '⋯ in the tool bar:', 'every tool; pin your favorites.')),
       W.btn('Got it', () => { T().coach = true; SB.prefs.save(); card.remove(); }, { cls: 'sm primary' }));
     U.$('#stageWrap').appendChild(card);
+  };
+
+  // ---------- for the tutorials (js/tours/tours.js): where a tool is, and making a part of the screen show
+  /** A tool or an Add button by its name: { el } (its button), { el, via: 'group' } (inside a tool button: hold it, or tap it again),
+      { el, via: 'more' } (⋯ All tools). An open list or the All tools sheet gives the item itself. */
+  X.findTool = label => {
+    const vis = b => b && b.offsetParent, lbl = b => (b.getAttribute('aria-label') || '').trim();
+    const pop = [...document.querySelectorAll('.pop .tui-grp button')].find(b => vis(b) && b.textContent.trim() === label); if (pop) return { el: pop };
+    const tile = [...document.querySelectorAll('.tui-tile .tui-use')].find(b => vis(b) && b.textContent.trim() === label); if (tile) return { el: tile };
+    const bar = [...document.querySelectorAll('#tuiTools .tui-tool')];
+    const own = bar.find(b => lbl(b) === label || lbl(b).endsWith(': ' + label)); if (own) return { el: own };
+    const alt = [label, label + ' layer']; // the Add buttons: Drawing → Drawing layer
+    const tile2 = [...document.querySelectorAll('.tui-tile .tui-use')].find(b => vis(b) && alt.includes(b.textContent.trim())); if (tile2) return { el: tile2 };
+    const g = GROUPS.find(gr => shown(gr).some(id => tool(id).label === label)), head = g && bar.find(b => lbl(b).startsWith(g.label + ':')); // (a tool taken off the bar is in ⋯)
+    if (head) return { el: head, via: 'group' };
+    const more = U.$('#tuiTools .tui-more'); return more ? { el: more, via: 'more' } : null;
+  };
+  /** Complex view: every button (a tutorial step points at a button only it shows). */
+  X.full = () => { if (X.view() === 'complex') return false; /* always now: kept for the guide */ T().view = 'complex'; SB.prefs.save(); SB.invalidate('transport', 'tui', 'inspector', 'top'); SB.toast('Complex view: it has the button this step needs.'); return true; };
+  /** Make el show: the side panel opens on its part, the timeline or the frames show, the tools come back. */
+  X.reveal = el => {
+    if (!X.on() || !el || !el.isConnected) return false; let did = false; const a = app();
+    if (clean) { X.toggleClean(false); did = true; }
+    if (el.closest('#tuiSide')) {
+      if (!sideOpen) { X.side(true); did = true; }
+      const sec = el.closest('section.sec'), key = sec && sec.dataset.key;
+      if (key && sec.hidden) { T().side = key; showSide(); did = true; } else if (!key && el.closest('#tuiLayers') && a.dataset.tuiside !== 'layers') { T().side = 'layers'; showSide(); did = true; }
+    } else if (sideOpen && !el.closest('.menu,.pop,.sheet')) { X.side(false); did = true; } // what it points at is under the panel
+    if (el.closest('.fb-tools') && !a.classList.contains('tui-fbtools')) { a.classList.add('tui-fbtools'); did = true; } // the frame tools under the strip
+    const tl = el.closest('#tl') ? 'tl' : el.closest('#framesBar') ? 'frames' : null;
+    if (tl && T().tl !== tl) { T().tl = tl; a.dataset.tuitl = tl; SB.invalidate('transport', 'frames', 'timeline'); did = true; }
+    return did;
   };
 
   SB.panel('tui', () => { if (!X.on()) { const b = U.$('#tuiTools'); if (b) b.hidden = true; return; } renderTools(); renderBottom(); if (sideOpen) showSide(); });

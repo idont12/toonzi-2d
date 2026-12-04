@@ -9,8 +9,8 @@
       TE.end(); if (!o || o.type !== 'text' || !tree.inRange(o) || tree.locked(o)) return;
       if (S.sel !== o.id) tree.select([o.id]);
       const fr = SB.frames.current(o), own = !!fr && fr.text != null, ta = U.h('textarea.txed', { spellcheck: 'false', 'aria-label': 'Edit text' });
-      ta.value = own ? fr.text : o.text; U.$('#stageWrap').appendChild(ta); ed = { o, ta, own }; S.textEdit = o.id; TE.place(); ta.focus(); ta.select();
-      ta.addEventListener('input', () => { if (!ed) return; if (ed.own) SB.frames.current(o).text = ta.value; else o.text = ta.value; SB.bump(); TE.place(); });
+      ta.value = own ? fr.text : SB.tracks.now(o, 'text'); U.$('#stageWrap').appendChild(ta); ed = { o, ta, own }; S.textEdit = o.id; TE.place(); ta.focus(); ta.select();
+      ta.addEventListener('input', () => { if (!ed) return; if (ed.own) SB.frames.current(o).text = ta.value; else if (SB.tracks.animated(o, 'text') || S.autoKey) SB.tracks.set(o, 'text', ta.value); else o.text = ta.value; SB.bump(); TE.place(); });
       ta.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Escape' || (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey))) { ev.preventDefault(); TE.end(); } });
       ta.addEventListener('pointerdown', ev => ev.stopPropagation());
       ta.addEventListener('blur', () => setTimeout(() => { if (ed && ed.ta === ta) TE.end(); }, 0));

@@ -92,7 +92,7 @@
       const b = SB.scene.bounds(v, info.lt, fi); if (!b) return null; if (o.effects && o.effects.some(e => e.type === 'typewriter')) warn.add('Typewriter text (shown complete)');
       const k = 2, cv = U.h('canvas', { width: Math.max(1, Math.ceil((b.x1 - b.x0) * k)), height: Math.max(1, Math.ceil((b.y1 - b.y0) * k)) }), c = cv.getContext('2d'); c.setTransform(k, 0, 0, k, -b.x0 * k, -b.y0 * k);
       const st = SB.fx.state(v, info.lt, SB.tracks.transform(o, info.lt), { noFx: true }); SB.types.get('text').draw(c, v, o.frames[fi] || { strokes: [] }, st, {}); SB.strokes.draw(c, (o.frames[fi] || { strokes: [] }).strokes, {});
-      return { key: 'txt:' + o.id + ':' + fi + ':' + (v.text || '').length, cv, w: cv.width, h: cv.height, place: () => new DOMMatrix().translateSelf(b.x0, b.y0).scaleSelf(1 / k, 1 / k) };
+      return { key: 'txt:' + o.id + ':' + fi + ':' + SB.text.content(v, v.frames && v.frames[fi]), cv, w: cv.width, h: cv.height, place: () => new DOMMatrix().translateSelf(b.x0, b.y0).scaleSelf(1 / k, 1 / k) };
     }
     return null;
   }

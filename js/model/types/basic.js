@@ -11,9 +11,9 @@
 (function (SB) {
   const U = SB.util, G = SB.paths;
   // The shapes you can add. 'triangle' is the Polygon (o.sides points, 3 by default); a star has o.sides points too.
-  SB.SHAPES = { rect: 'Rectangle', round: 'Rounded box', ellipse: 'Circle', triangle: 'Polygon', star: 'Star', arrow: 'Arrow' };
+  SB.SHAPES = { rect: 'Rectangle', round: 'Rounded box', ellipse: 'Circle', triangle: 'Polygon', star: 'Star', arrow: 'Arrow', line: 'Line' };
   SB.SHAPE_ICONS = { rect: 'sRect', round: 'sRound', ellipse: 'sEllipse', triangle: 'sTriangle', star: 'sStar', arrow: 'sArrow', bubble: 'sBubble', line: 'sLine' };
-  /** Every kind's name, the old ones too (speech bubble and line still draw in older projects; you can't add them now). */
+  /** Every kind's name, the old ones too (the speech bubble still draws in older projects; you can't add it now). */
   SB.SHAPE_NAMES = Object.assign({ bubble: 'Speech bubble', line: 'Line' }, SB.SHAPES);
   /** The kinds to pick from for shape o (its own old kind too, so the list shows what it is). */
   SB.shapeKinds = o => o && !SB.SHAPES[o.shape] && SB.SHAPE_NAMES[o.shape] ? Object.assign({}, SB.SHAPES, { [o.shape]: SB.SHAPE_NAMES[o.shape] }) : SB.SHAPES;

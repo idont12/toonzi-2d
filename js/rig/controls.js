@@ -14,7 +14,12 @@
       (0 = its head, 1 = its tip, along the curve of a segmented bone): the layer follows that bone.
       'follow' moves and turns the layer with its target as if it were inside it (from where both
       were when it was set up); its influence can be keyframed to hand a layer from one bone to another.
-      'cn:<id>:amt' (influence) can be keyframed. */
+      'cn:<id>:amt' (influence) can be keyframed.
+
+   3. A timeline (L.tl): the controller has a timeline of its own (c.tlDur seconds, like an action). Anything keyed there
+      plays as the knob moves from one end to the other (left = 0 %, right = 100 %; up–down: top to bottom), on top of the
+      layers' own animation. L = { id, ctrl, tl: true, tracks: { prop: keys }, states: [] }. tlEdit(c) opens it: every layer's
+      keyframes are put aside (S.project.ctlEdit) and its timeline keys take their place; tlDone() saves them back. */
 'use strict';
 (function (SB) {
   const U = SB.util, S = SB.state, TR = SB.tracks, tree = SB.tree, X = SB.xf, pt = U.pt;
@@ -39,6 +44,7 @@
   /** Keep the knob inside its box, circle or line. */
   TR.hook(10, (o, lt, r) => {
     if (o.type !== 'null') return; const W = RX(o), H = RY(o), rx = o.rx ?? o.x, ry = o.ry ?? o.y, t = motion(o);
+    const ed = S.project.ctlEdit; if (ed && ed.cid === o.id) { const f = U.clamp(tree.mainAt(o, lt) / Math.max(1e-3, S.project.duration), 0, 1); if (t === 'y') { r.x = rx; r.y = ry - H + 2 * H * f; } else { r.y = ry; r.x = rx - W + 2 * W * f; } return; } // its timeline is open: the knob shows where the playhead is
     if (t === 'x') { r.y = ry; r.x = U.clamp(r.x, rx - W, rx + W); } else if (t === 'y') { r.x = rx; r.y = U.clamp(r.y, ry - H, ry + H); }
     else if (isCircle(o)) { const dx = (r.x - rx) / W, dy = (r.y - ry) / H, d = Math.hypot(dx, dy); if (d > 1) { r.x = rx + dx / d * W; r.y = ry + dy / d * H; } } // a circle or an oval
     else if (t === 'xy' || t === 'custom') { r.x = U.clamp(r.x, rx - W, rx + W); r.y = U.clamp(r.y, ry - H, ry + H); }
@@ -124,7 +130,10 @@
     try {
       for (let L of o.drv) {
         if (S.poseLink && (S.poseLink.multi ? L.ctrl === S.poseLink.cid : S.poseLink.oid === o.id && S.poseLink.id === L.id)) continue;
-        const c = tree.find(L.ctrl); if (!c || c === o || L.off || !ctrlOn(c, T)) continue; /* a link or a controller turned off moves nothing */ L = live(L, c); const keys = varying(L).filter(P => L.states.some(s => s.p[P] !== undefined)); if (!keys.length) continue; L = filled(o, L, keys, T);
+        const c = tree.find(L.ctrl); if (!c || c === o || L.off || !ctrlOn(c, T)) continue; /* a link or a controller turned off moves nothing */
+        const ed = S.project.ctlEdit; if (ed && ed.cid === c.id) continue; // its timeline is open: the playhead shows it instead
+        if (L.tl) { const tv = tlVals(o, L, c, T, out); if (tv) out = Object.assign(out || {}, tv); continue; }
+        L = live(L, c); const keys = varying(L).filter(P => L.states.some(s => s.p[P] !== undefined)); if (!keys.length) continue; L = filled(o, L, keys, T);
         const [u, v] = value(c, T), t = motion(c), vals = {};
         if (t === 'x' || t === 'y') {
           const w = t === 'x' ? u : v, pos = s => t === 'x' ? s.u : s.v, st = L.states.slice().sort((a, b) => pos(a) - pos(b));
@@ -159,6 +168,54 @@
     } finally { o._dvBusy = busy; }
     o._dv = { s: SB.stamp, T, v: out, m: mph }; return out;
   }
+  // ---------- a timeline controller: the knob's place (0 to 100 %) is a time on its own timeline
+  const keyOfL = o => o.link || o.id;
+  /** How far along its line the knob is: 0 (left or top) to 1. */
+  const along = (c, T) => { const [u, v] = value(c, T); return (U.clamp(motion(c) === 'y' ? v : u, -1, 1) + 1) / 2; };
+  function tlVals(o, L, c, T, out) {
+    const tr = L.tracks || {}, keys = Object.keys(tr).filter(P => tr[P] && tr[P].length); if (!keys.length) return null;
+    const f = along(c, T), dur = c.tlDur || 1, lt1 = ltAt(o, f * dur), lt0 = ltAt(o, 0), now = ltAt(o, T), K = TR.keyed(o, now), vals = {};
+    for (const P of keys) {
+      const a = TR.evalTrack(o, P, tr[P], lt1), a0 = TR.evalTrack(o, P, tr[P], lt0);
+      if (typeof a === 'number' && typeof a0 === 'number' && !isColor(P) && !discrete(P)) { // numbers: the change since 0 %, on top of the layer's own value
+        const base = out && typeof out[P] === 'number' ? out[P] : TR.TRANSFORM_SET.has(P) ? K[P] : TR.value(o, P, now); if (typeof base !== 'number') { vals[P] = a; continue; }
+        vals[P] = MULT.has(P) && Math.abs(a0) > 1e-6 ? base * a / a0 : base + a - a0;
+      } else if (Array.isArray(a) && Array.isArray(a0)) { const base = (out && out[P]) || (P === 'warp' && SB.warp ? SB.warp.offsets(o, now) : TR.value(o, P, now)) || []; vals[P] = a.map((x, i) => (+base[i] || 0) + (+x || 0) - (+a0[i] || 0)); }
+      else vals[P] = a; // colors, frames, switches, words: as keyed
+    }
+    return vals;
+  }
+  /** Open controller c's timeline: the screen shows it alone (its length, its keys) until tlDone. */
+  function tlEdit(c) {
+    if (!c) return; if (S.project.ctlEdit) tlDone(true); SB.tracks.dropPending && SB.tracks.dropPending();
+    const P = S.project, keep = {}; if (c.ctype !== 'x' && c.ctype !== 'y') c.ctype = 'x'; if (!c.tlDur) c.tlDur = 1;
+    tree.all().forEach(m => { if (m === c) return; keep[keyOfL(m)] = m.tracks || {}; const L = (m.drv || []).find(x => x.tl && x.ctrl === c.id); m.tracks = U.deep(L ? L.tracks || {} : {}); });
+    P.ctlEdit = { cid: c.id, keep, dur: P.duration, fixed: !!P.fixedLen, t: S.time, zoom: S.zoom };
+    P.duration = c.tlDur; P.fixedLen = true; S.selKeys.clear(); tree.reindex(); SB.time.set(0); SB.commit(); SB.invalidate();
+    const tl = document.getElementById('tl'), hd = tl && tl.querySelector('.tl-head'); if (tl && SB.timeline) SB.timeline.zoom((tl.clientWidth - (hd ? hd.offsetWidth : 0) - 40) / Math.max(0.2, c.tlDur)); // its length fills the timeline
+    SB.toast(`${c.name}'s timeline: animate anything here. 0 s is the knob at the ${motion(c) === 'y' ? 'top' : 'left'}, the end is the ${motion(c) === 'y' ? 'bottom' : 'right'}. Done (above the timeline) goes back.`);
+  }
+  /** Close the open timeline: keep its keys in the layers' links, give the layers their own keyframes back. */
+  function tlDone(quiet) {
+    const P = S.project, ed = P.ctlEdit; if (!ed) return; SB.tracks.dropPending && SB.tracks.dropPending(); const c = tree.find(ed.cid); let n = 0;
+    if (c) c.tlDur = U.r3(P.duration);
+    tree.all().forEach(m => {
+      if (m === c) return; const now = m.tracks || {}, has = Object.keys(now).some(k => now[k] && now[k].length); let L = (m.drv || []).find(x => x.tl && x.ctrl === ed.cid);
+      if (c && has) {
+        if (!L) { L = { id: U.uid(), ctrl: c.id, tl: true, amt: 1, space: 'local', states: [] }; (m.drv = m.drv || []).push(L); }
+        L.tracks = U.deep(now); n++;
+        for (const k in L.tracks) { const t = L.tracks[k]; if (!t.length || t[0].t <= 1e-3) continue; // keyed only later: it starts from the layer as it is (0 % = no change)
+          const v0 = k.startsWith('bonesx:') || k.startsWith('bonesy:') ? 1 : k.startsWith('bone') ? 0 : m[k]; if (v0 !== undefined) t.unshift({ t: 0, v: U.deep(v0), e: t[0].e === 'hold' ? 'hold' : 'smooth' }); }
+      } else if (L) { m.drv.splice(m.drv.indexOf(L), 1); if (!m.drv.length) delete m.drv; }
+      m.tracks = ed.keep[keyOfL(m)] || {};
+    });
+    P.duration = ed.dur; P.fixedLen = ed.fixed; delete P.ctlEdit; if (ed.zoom && SB.timeline) SB.timeline.zoom(ed.zoom); S.selKeys.clear(); tree.reindex(); SB.time.set(Math.min(ed.t || 0, P.duration)); SB.commit(); SB.invalidate();
+    if (!quiet && c) SB.toast(n ? `${c.name} now plays its timeline on ${n} layer${n > 1 ? 's' : ''}: drag its knob (or key it) to run it.` : `${c.name}'s timeline is empty: nothing to play.`);
+  }
+  /** Layers a controller moves with its timeline. */
+  const tlUsers = c => tree.all().filter(o => (o.drv || []).some(L => L.tl && L.ctrl === c.id));
+  /** A new timeline controller (left–right), its timeline open. */
+  function makeTl(near) { const c = make(near || null); c.ctype = 'x'; c.tlDur = 1; c.name = `Timeline ${tree.all().filter(o => o.type === 'null' && o.tlDur).length}`; tree.select([c.id]); tlEdit(c); return c; }
   /** A controller morphing a drawing between two frames: { a, b, u } at local time lt (js/model/frames.js change), or null. */
   /** Values of o whose own keyframes a controller covers: { P: controller name }. An Exact link sets the value outright;
       an On top link adds to numbers but sets colors, frames, switches and text outright. */
@@ -238,7 +295,7 @@
   const differs = (a, b) => typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) > 1e-3 : JSON.stringify(a) !== JSON.stringify(b);
   const restSlot = c => { const sl = slotsFor(c); return sl.find(s => Math.hypot(s.u, s.v) < 1e-3) || sl[0] || { k: 'center', u: 0, v: 0 }; };
   /** The layers controller c moves, each with its link: [{ o, L }]. */
-  const linksOf = c => tree.all().flatMap(o => (o.drv || []).filter(L => L.ctrl === c.id).map(L => ({ o, L })));
+  const linksOf = c => tree.all().flatMap(o => (o.drv || []).filter(L => L.ctrl === c.id && !L.tl).map(L => ({ o, L }))); // (timeline links have no points)
   /** Start editing point k of c on all its layers: each shows its pose there; select, move, scale or turn any layers (several at once).
       Layers c does not move yet are watched: those you change get c when you save. */
   function enterMulti(c, k) {
@@ -386,5 +443,5 @@
     if (on) c.ixGrab = true; else delete c.ixGrab; SB.commit(); SB.invalidate('inspector', 'ixpanel');
     SB.toast(on ? `${c.name} is interactive: in Preview (Interactions › Preview) and the exported web page or Rive file, drag its knob.${SB.targets && SB.targets.get() !== 'web' ? ' Interactions need the Interactive web mode.' : ''}` : `${c.name} is no longer interactive.`);
   }
-  SB.controls = { overrides, setGrab, ctrlOn, frameMorph, targetAt, activeSpans, setActive, CTYPES, SLOTS, CONS, RX, RY, motion, varying, slotsFor, slotOf, isCircle, stateOf, stateProps, value, make, stateVals, driven, drive, enterSlot, saveSlot, cancelSlot, enterMulti, saveMulti, unlink, linksOf, changedOthers, clearSlot, eyesFollow, driveWithNew, captureRest, addConstraint, constrainAll, usersOf, lockedProps };
+  SB.controls = { tlEdit, tlDone, tlUsers, makeTl, along, overrides, setGrab, ctrlOn, frameMorph, targetAt, activeSpans, setActive, CTYPES, SLOTS, CONS, RX, RY, motion, varying, slotsFor, slotOf, isCircle, stateOf, stateProps, value, make, stateVals, driven, drive, enterSlot, saveSlot, cancelSlot, enterMulti, saveMulti, unlink, linksOf, changedOthers, clearSlot, eyesFollow, driveWithNew, captureRest, addConstraint, constrainAll, usersOf, lockedProps };
 })(window.SB);

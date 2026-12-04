@@ -64,7 +64,7 @@
   const T = SB.tracks = {
     TRANSFORM, TRANSFORM_SET: new Set(TRANSFORM), EASES, easeOf, bezier, bezierPath, MULTIPLY,
     prefix(name, handler) { prefixes[name] = handler; },
-    type: id => COLOR.has(id) || id.endsWith(':color') ? 'color' : id === 'frame' ? 'int' : id.endsWith(':on') || id === 'paused' || id === 'emitOn' || id === 'vis' ? 'bool' : 'num',
+    type: id => COLOR.has(id) || id.endsWith(':color') ? 'color' : id === 'frame' ? 'int' : id === 'text' ? 'str' : id.endsWith(':on') || id === 'paused' || id === 'emitOn' || id === 'vis' ? 'bool' : 'num',
     /** Is o shown at local time lt (its Shown keys; o.vis false hides it without keys)? */
     shown: (o, lt) => !(o.tracks && o.tracks.vis && o.tracks.vis.length) ? o.vis !== false : T.value(o, 'vis', lt) !== false,
     uiMul: id => PERCENT.has(id) || id.startsWith('bonesx:') || id.startsWith('bonesy:') ? 100 : 1,
@@ -101,7 +101,7 @@
       let p0 = null, a = null, b = null, p3 = null;
       for (const k of tr) { if (k.t <= lt + KEY_EPS) { p0 = a; a = k; } else if (!b) b = k; else { p3 = k; break; } } // (a key counts from its time even when it was rounded to the ms just after the playhead)
       if (!a) return b.v; if (!b) return a.v;
-      const ty = T.type(id); if (ty === 'bool' || ty === 'int' || a.e === 'hold') return a.v;
+      const ty = T.type(id); if (ty === 'bool' || ty === 'int' || ty === 'str' || a.e === 'hold') return a.v; // (text keys switch, they don't blend)
       const u = (lt - a.t) / Math.max(1e-6, b.t - a.t);
       if (Array.isArray(a.v) || Array.isArray(b.v)) { const e = easeOf(a)(u), A = Array.isArray(a.v) ? a.v : [], B = Array.isArray(b.v) ? b.v : [], n = Math.max(A.length, B.length), out = new Array(n); for (let i = 0; i < n; i++) out[i] = U.lerp(+A[i] || 0, +B[i] || 0, e); return out; } // a list of numbers (a warp grid's points)
       if (ty === 'color') return (SB.paint ? SB.paint.mix : U.lerpColor)(a.v, b.v, easeOf(a)(u)); // colors with alpha blend; gradients and patterns switch half way
@@ -115,7 +115,7 @@
     put(o, id, lt, v, e) {
       if (o._pend && o._pend.v[id] !== undefined) { delete o._pend.v[id]; if (!Object.keys(o._pend.v).length) { delete o._pend; T.pending.delete(o); } }
       const tr = o.tracks[id] || (o.tracks[id] = []); let k = T.keyAt(tr, lt);
-      if (!k) { const ty = T.type(id); k = { t: U.r3(lt), v, e: e || (ty === 'bool' || ty === 'int' || STEPPED.has(id) ? 'hold' : 'smooth') }; tr.push(k); tr.sort((a, b) => a.t - b.t); }
+      if (!k) { const ty = T.type(id); k = { t: U.r3(lt), v, e: e || (ty === 'bool' || ty === 'int' || ty === 'str' || STEPPED.has(id) ? 'hold' : 'smooth') }; tr.push(k); tr.sort((a, b) => a.t - b.t); }
       else { k.v = v; if (e) k.e = e; }
       SB.bump(); return k;
     },

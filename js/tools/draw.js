@@ -135,26 +135,47 @@
   });
 
   // ---------- fill bucket
+  /** A new fill at stage point P on drawing o: the area its lines close in, or, when nothing closes it in (or the frame
+      has no lines yet), the area around P up to the screen's edges: a background in one click. Returns { f } or { err }. */
+  function fillPart(o, P, color, gap = S.fillGap) {
+    const sp = SB.tool.space(o), fr = sp.fr, l = sp.toLocal(P), p = S.project;
+    let r = SB.raster.fillAt(fr, l, gap), edge = null;
+    if ((r.err === 'open' || r.err === 'empty') && P.x >= 0 && P.y >= 0 && P.x <= p.w && P.y <= p.h) {
+      edge = [[0, 0], [p.w, 0], [p.w, p.h], [0, p.h]].flatMap(([x, y]) => { const q = sp.toLocal(U.pt(x, y)); return [U.r1(q.x), U.r1(q.y)]; });
+      r = SB.raster.fillAt(fr, l, gap, 1400, edge);
+    }
+    if (r.err) return { err: r.err };
+    const f = { f: 1, c: color, loops: r.loops, seed: [U.r1(l.x), U.r1(l.y)], gap: r.gap ?? gap }; if (edge) f.edge = edge;
+    SB.raster.linkFill(fr, f); if (SB.partsOutline) SB.partsOutline.setOutline(fr, f); fr.strokes.unshift(f); return { f, fr, screen: !!edge }; // the lines around it are its outline: they move with it (js/tools/pen.js)
+  }
+  /** The drawing a click on empty stage fills: the selected (or clicked) one, else a new Background drawing at the back. */
+  function fillLayer(P) {
+    const okD = x => x && x.type === 'draw' && !tree.locked(x) && !tree.hidden(x), sel = tree.sel(); if (okD(sel)) return sel;
+    const hit = SB.scene.hit(P); if (okD(hit)) { tree.select([hit.id]); return hit; }
+    if (P.x < 0 || P.y < 0 || P.x > S.project.w || P.y > S.project.h) return null;
+    const n = SB.tool.drawTarget(null, true); n.name = 'Background'; delete n._fresh; const L = tree.listOf(n); L.splice(L.indexOf(n), 1); L.push(n); tree.reindex(); tree.select([n.id]); n._bgNew = true; return n;
+  }
+  SB.fillTool = { fillPart, fillLayer };
+  const fillErr = { open: 'That area is open. Close the gap, or raise “Close gaps”.', line: 'That is a line. Click inside the area you want to fill.', empty: 'Click inside the screen to fill it.' };
   SB.tools.add({
-    id: 'fill', label: 'Fill', icon: 'fill', key: 'G', tip: 'Fill a closed area', cursor: 'crosshair',
+    id: 'fill', label: 'Fill', icon: 'fill', key: 'G', tip: 'Fill a closed area (or the empty screen around it)', cursor: 'crosshair',
     down(P) {
       const hit = SB.scene.hit(P), sel = tree.sel();
       const shape = sel && sel.type === 'shape' && SB.scene.inside(sel, P) ? sel : hit && hit.type === 'shape' ? hit : null;
       if (shape) { SB.tracks.set(shape, 'fill', S.brush.color); shape.fillOn = true; SB.commit(); return; }
-      const o = SB.tool.drawTarget(P, false); if (!o) return SB.toast('Select a drawing, then click inside a closed area.');
+      const o = fillLayer(P); if (!o) return SB.toast('Select a drawing, then click inside a closed area.');
       const sp = SB.tool.space(o), fr = sp.fr, l = sp.toLocal(P);
       const part = SB.raster.strokeAt(fr, l, 0);
       if (part && part.f) { part.c = S.brush.color; SB.commit(); return SB.toast('Fill recolored.'); }
       if (part && part.b && part.subs.some(s => s.cl)) { part.fc = S.brush.color; SB.commit(); return SB.toast('Path filled.'); }
       const inside = fr.strokes.slice().reverse().find(s => s.b && s.subs.some(sb => sb.cl) && (() => { const pth = new Path2D(); G.trace(pth, s.subs); return U.measureCtx.isPointInPath(pth, l.x, l.y, s.fr === 'evenodd' ? 'evenodd' : 'nonzero'); })());
       if (inside) { inside.fc = S.brush.color; SB.commit(); return SB.toast('Path filled. The fill follows the path when you edit it.'); }
-      const r = SB.raster.fillAt(fr, l, S.fillGap);
-      if (r.err === 'open') return SB.toast('That area is open. Close the gap, or raise “Close gaps”.');
-      if (r.err === 'line') return SB.toast('That is a line. Click inside the area you want to fill.');
-      if (r.err === 'empty') return SB.toast('This frame has no lines to fill between yet.');
-      const f = { f: 1, c: S.brush.color, loops: r.loops, seed: [U.r1(l.x), U.r1(l.y)], gap: r.gap ?? S.fillGap }; SB.raster.linkFill(fr, f); fr.strokes.unshift(f); SB.commit();
+      const r = fillPart(o, P, S.brush.color);
+      const made = o._bgNew; delete o._bgNew;
+      if (r.err) { if (made) { const L = tree.listOf(o); L.splice(L.indexOf(o), 1); tree.reindex(); tree.select([]); SB.dirty(); } return SB.toast(fillErr[r.err] || fillErr.open); }
+      SB.commit(); if (r.screen) SB.toast('Filled up to the edges of the screen (nothing closes this area in).');
     },
-    bar: () => [...colorBar(), h('span.vsep'), W.popSlider('Close gaps', S.fillGap, { min: 0, max: 20, title: 'Close small gaps in lines', input: v => S.fillGap = v }), h('span.lbl', null, 'Click inside a closed area. Fills follow their lines when you edit them.')],
+    bar: () => [...colorBar(), h('span.vsep'), W.popSlider('Close gaps', S.fillGap, { min: 0, max: 20, title: 'Close small gaps in lines', input: v => S.fillGap = v }), h('span.lbl', null, 'Click inside a closed area; on an open or empty area the fill reaches the screen\'s edges. Fills follow their lines when you edit them.')],
   });
 
   // ---------- smooth: brush over lines to round them and drop extra points

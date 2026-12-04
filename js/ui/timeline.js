@@ -60,6 +60,7 @@
     const v = TR.value(o, id, tree.localTime(o)), ty = TR.type(id);
     if (ty === 'bool') return `<input type="checkbox" class="pv" ${v ? 'checked' : ''} aria-label="${esc(id)}">`;
     if (ty === 'color') return `<input type="color" class="pv" value="${esc(v)}" aria-label="${esc(id)}">`;
+    if (ty === 'str') return `<input type="text" class="pv pvs" value="${esc(v)}" aria-label="${esc(id)}">`;
     if (ty === 'int') return `<select class="pv">${o.frames.map((f, i) => `<option value="${i}"${i === Math.round(v) ? ' selected' : ''}>${esc(f.name || 'Frame ' + (i + 1))}</option>`).join('')}</select>`;
     return `<input type="number" class="pv" value="${U.r2(v * TR.uiMul(id))}" step="1" aria-label="${esc(id)}">`;
   }
@@ -200,7 +201,7 @@
   function liveValues() {
     inner.querySelectorAll('.tl-row.sub[data-p]').forEach(r => {
       const o = tree.find(r.dataset.id); if (!o) return; const id = r.dataset.p, el = r.querySelector('.pv'), b = r.querySelector('.kbtn');
-      if (el && el !== document.activeElement) { const v = TR.now(o, id); if (el.type === 'checkbox') el.checked = !!v; else if (el.type === 'color') el.value = v; else if (el.tagName === 'SELECT') el.value = String(Math.round(v)); else el.value = U.r2(v * TR.uiMul(id)); }
+      if (el && el !== document.activeElement) { const v = TR.now(o, id); if (el.type === 'checkbox') el.checked = !!v; else if (el.type === 'color') el.value = v; else if (el.tagName === 'SELECT') el.value = String(Math.round(v)); else if (el.classList.contains('pvs')) el.value = v ?? ''; else el.value = U.r2(v * TR.uiMul(id)); }
       if (b) b.className = kbClass(o, id);
     });
   }
@@ -495,7 +496,7 @@
   }
   function applyValue(o, id, el, final) {
     const ty = TR.type(id); let v;
-    if (el.type === 'checkbox') v = el.checked; else if (ty === 'color') v = el.value; else if (ty === 'int') v = Math.round(+el.value); else { v = parseFloat(el.value); if (isNaN(v)) return; v /= TR.uiMul(id); }
+    if (el.type === 'checkbox') v = el.checked; else if (ty === 'color') v = el.value; else if (ty === 'int') v = Math.round(+el.value); else if (ty === 'str') v = el.value; else { v = parseFloat(el.value); if (isNaN(v)) return; v /= TR.uiMul(id); }
     if (id === 'scale') v = Math.max(0.01, v); if (id === 'opacity') v = U.clamp(v, 0, 1);
     if (id === 'ax' || id === 'ay') { const tr = TR.transform(o, tree.localTime(o)); SB.xf.setOrigin(o, id === 'ax' ? v : tr.ax, id === 'ay' ? v : tr.ay); } else TR.set(o, id, v);
     if (final) SB.commit(); else SB.bump();
@@ -544,4 +545,25 @@
   };
   SB.panel('timeline', () => render());
   SB.on('time', () => { playhead(false); liveValues(); }); // the view stays put while playing (no jumps); scroll to follow the playhead yourself
+  // ---------- pinch with two fingers on the timeline: zoom it (the time between the fingers stays under them)
+  (function pinch() {
+    const tl = document.getElementById('tl'); if (!tl) return; let g = null;
+    const two = e => [...e.touches].slice(0, 2), dist = ([a, b]) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), mid = ([a, b]) => (a.clientX + b.clientX) / 2;
+    const headW = () => { const hd = tl.querySelector('.tl-head'); return hd ? hd.offsetWidth : 0; };
+    // zooming redraws the rows: the row a finger is on leaves the page, and the browser keeps sending that finger's
+    // moves to it (they no longer reach #tl), so listen on the elements the fingers started on too
+    const move = e => {
+      if (!g || e.touches.length !== 2 || e.timeStamp === g.ts) return; g.ts = e.timeStamp; if (e.cancelable) e.preventDefault();
+      const t = two(e), d = dist(t); if (g.d < 10) return;
+      const z = U.clamp(Math.round(g.z * d / g.d), 20, 320); if (z === S.zoom) return; SB.timeline.zoom(z);
+      const r = tl.getBoundingClientRect(); tl.scrollLeft = Math.max(0, g.at * S.zoom - (mid(t) - r.left - headW()));
+    };
+    const end = e => { if (e.touches.length >= 2 || !g) return; g.els.forEach(el => { el.removeEventListener('touchmove', move); el.removeEventListener('touchend', end); el.removeEventListener('touchcancel', end); }); g = null; };
+    tl.addEventListener('touchstart', e => {
+      if (e.touches.length !== 2) return; if (g) end({ touches: [] });
+      const t = two(e), r = tl.getBoundingClientRect(), cx = mid(t), els = [...new Set([tl, ...t.map(x => x.target)])];
+      g = { d: dist(t), z: S.zoom, at: (cx - r.left - headW() + tl.scrollLeft) / S.zoom, els, ts: 0 };
+      els.forEach(el => { el.addEventListener('touchmove', move, { passive: false }); el.addEventListener('touchend', end); el.addEventListener('touchcancel', end); });
+    }, { passive: true });
+  })();
 })(window.SB);

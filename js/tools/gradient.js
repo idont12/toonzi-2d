@@ -52,7 +52,8 @@
     id: 'gradient', label: 'Gradient', icon: 'gradient', key: 'Shift+F', tip: 'Drag across a layer to lay a gradient; drag its ends, line and color dots to change it', cursor: 'crosshair',
     down(P0, e) {
       let o = tree.sel(); const k = SB.view.k(), R = 10 / k;
-      if (!o || !targets(o).length) { const hit = SB.scene.hit(P0); if (hit && targets(hit).length) { tree.select([hit.id]); o = hit; } else return SB.toast('Select a shape or a drawing to give it a gradient.'); }
+      const canFill = x => x && x.type === 'draw' && !tree.locked(x) && !tree.hidden(x);
+      if (!o || !(targets(o).length || canFill(o))) { const hit = SB.scene.hit(P0); if (hit && targets(hit).length) { tree.select([hit.id]); o = hit; } else { o = SB.fillTool && SB.fillTool.fillLayer(P0); if (!o) return SB.toast('Select a shape or a drawing to give it a gradient.'); } } // empty stage: a Background drawing
       let t = active(o); const H = t && handles(t), Minv = () => t.M.inverse(), loc = Q => Minv().transformPoint(pt(Q.x, Q.y));
       const begin = (kind, extra = {}) => { SB.tool.drag = Object.assign({ kind: 'grad', part: kind, o, t, p0: P0, moved: false, v0: t.get() }, extra); };
       if (H) { // a handle of the gradient shown
@@ -61,7 +62,15 @@
         const [dd] = segDist(P0, H.A, H.B); if (dd <= R * 0.7) return begin('line', { H });
       }
       // pick what is under the pointer on this layer (a drawn part, or the shape), then drag out a new gradient line
-      if (o.type === 'draw') { const sp = SB.tool.space(o), l = sp.toLocal(P0), s = SB.raster.strokeAt(sp.fr, l, 9 / (k * sp.ws)); if (s) { const i = sp.fr.strokes.indexOf(s); S.gradTarget = { oid: o.id, key: 's' + i }; t = active(o); } }
+      if (o.type === 'draw') {
+        const sp = SB.tool.space(o), l = sp.toLocal(P0), s = SB.raster.strokeAt(sp.fr, l, 9 / (k * sp.ws));
+        if (s) { const i = sp.fr.strokes.indexOf(s); S.gradTarget = { oid: o.id, key: 's' + i }; t = active(o); }
+        else if (SB.fillTool) { // an empty spot: fill the area there (closed in by the lines, else up to the screen's edges) with the gradient
+          const g = fromColor(S.brush.color), r = SB.fillTool.fillPart(o, P0, P().grad(g.type, g.angle, g.stops)), made = o._bgNew; delete o._bgNew;
+          if (r.err) { if (made) { const L = tree.listOf(o); L.splice(L.indexOf(o), 1); tree.reindex(); tree.select([]); SB.dirty(); } return SB.toast(r.err === 'line' ? 'That is a line: press inside an area, or on a part to give it a gradient.' : 'That area is open. Close the gap, or raise “Close gaps”.'); }
+          S.gradTarget = { oid: o.id, key: 's' + SB.tool.space(o).fr.strokes.indexOf(r.f) }; t = active(o);
+        }
+      }
       if (!t) return; S.gradTarget = { oid: o.id, key: t.key };
       begin('new', { a: loc(P0) });
     },
@@ -113,7 +122,8 @@
         g ? h('span.grad-stops', { title: 'The gradient’s colors: click one to change its color and opacity' }, ...g.stops.map((st, i) => ({ st, i })).sort((x, y) => x.st.p - y.st.p).map(({ st, i }) => { const cb = W.colorBtn(st.c, { label: `Color ${i + 1} (at ${Math.round(st.p * 100)}%)`, input: c => { const q = P().parse(t.get()); q.stops[i] = Object.assign({}, q.stops[i], { c }); t.set(P().grad(q.type, q.angle, q.stops, q)); SB.bump(); }, change: () => { S.gradStop = i; SB.commit(); SB.invalidate('inspector'); } }); if (S.gradStop === i) cb.classList.add('on'); return cb; })) : null,
         g ? W.btn('Reverse', () => setG(p => { p.stops = p.stops.map(s => ({ c: s.c, p: U.r2(1 - s.p) })); }), { cls: 'sm ghost' }) : null,
         g && S.gradStop != null && g.stops.length > 2 ? W.btn('Remove color', () => { setG(p => { p.stops = p.stops.filter((s, i) => i !== S.gradStop); }); S.gradStop = null; }, { cls: 'sm ghost', icon: 'trash' }) : null,
-        h('span.lbl', null, t ? (g ? 'Drag the ends to move, turn or stretch it; slide the color dots. Double-click a dot for its color, the line for a new color.' : 'Drag across the layer to lay a gradient.') : 'Select a shape or a drawing.')];
+        o && o.type === 'draw' ? W.popSlider('Close gaps', S.fillGap, { min: 0, max: 20, title: 'Close small gaps in lines, for a new gradient fill', input: v => S.fillGap = v }) : null,
+        h('span.lbl', null, t ? (g ? 'Drag the ends to move, turn or stretch it; slide the color dots. Double-click a dot for its color, the line for a new color.' : 'Drag across the layer to lay a gradient.') : 'Drag across an empty area to fill it with a gradient, or select a shape or a drawing.')];
     },
   });
   /** Edit stop i of t's gradient: the color panel (a color and its opacity) opens by the pointer. */

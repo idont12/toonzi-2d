@@ -80,6 +80,7 @@
 
   // ---------- pointers
   const pointers = new Map(); let gesture = null, routed = false, longT = 0, downInfo = null, lastMenu = 0;
+  const PAINT = ['pixel', 'brush', 'fillbrush', 'eraser', 'pen', 'smooth', 'width', 'pull']; // tools whose small moves are strokes
   function bindPointers() {
     wrap.addEventListener('pointerdown', e => {
       if (S.exporting || e.target.closest('.zoombadge,.ctxbar,.empty,.txed,.pop,.menu,.focusmenu,.edit-bar,.tmpl-pill,.stage-modes,.tui-tools,.tui-coach,.tui-unhide')) return;
@@ -106,7 +107,7 @@
     });
     wrap.addEventListener('pointermove', e => {
       const p = pointers.get(e.pointerId); if (p) { p.x = e.clientX; p.y = e.clientY; }
-      if (downInfo && Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) > (downInfo.type === 'touch' ? 14 : 8)) { clearTimeout(longT); downInfo = null; }
+      if (downInfo && Math.hypot(e.clientX - downInfo.x, e.clientY - downInfo.y) > (downInfo.type === 'touch' ? (PAINT.includes(S.tool) ? 5 : 14) : 8)) { clearTimeout(longT); downInfo = null; } // painting a few squares or a short line is not a long press
       if (gesture) {
         if (gesture.pan) { V.pan(e.clientX - gesture.x, e.clientY - gesture.y); gesture.x = e.clientX; gesture.y = e.clientY; return; }
         if (pointers.size >= 3) { // three fingers: a swipe down opens cut, copy and paste

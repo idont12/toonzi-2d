@@ -23,6 +23,9 @@
     const sub = p.s.subs[0]; if (nA(sub) < 2) { const i = p.fr.strokes.indexOf(p.s); if (i >= 0) p.fr.strokes.splice(i, 1); }
     G.touch(p.s); SB.tool.centerFresh(p.o); SB.commit();
   };
+  /** Touch screens have no Shift: a switch keeps moves, lines and handles level or upright (SB.tool.straight). */
+  const straightSw = () => document.documentElement.dataset.touch === '1' || S.straightLock ? W.check(!!S.straightLock, 'Straight', v => { S.straightLock = v; SB.invalidate('ctxbar'); SB.toast(v ? 'Straight: points, handles and lines move only level or upright (like holding Shift).' : 'Straight off.'); }) : null;
+  SB.straightSwitch = straightSw;
   /** The last placed point of the path being drawn, on the stage. */
   function lastAnchor() { if (!S.pen) return null; const p = S.pen.s.subs[0].p, M = SB.xf.world(S.pen.o).transformPoint(U.pt(p[p.length - 2], p[p.length - 1])); return { x: M.x, y: M.y }; }
   SB.tools.add({
@@ -59,7 +62,7 @@
       if (S.hover && !SB.tool.drag) { const hv = SB.tool.straight(lastAnchor(), S.hover), [hx, hy] = O.P(hv.x, hv.y); c.setLineDash([5 * O.dpr, 4 * O.dpr]); c.beginPath(); c.moveTo(last.x, last.y); c.lineTo(hx, hy); c.stroke(); }
       c.restore();
     },
-    bar: () => [...SB.drawBars.colorBar(c => { if (S.pen) { S.pen.s.c = c; SB.bump(); } }), h('span.vsep'),
+    bar: () => [straightSw(), ...SB.drawBars.colorBar(c => { if (S.pen) { S.pen.s.c = c; SB.bump(); } }), h('span.vsep'),
       ...SB.drawBars.sizeBar(() => S.brush.size, v => { S.brush.size = v; if (S.pen) S.pen.s.s = U.r1(v / S.pen.sp.ws); }, 80),
       W.check(S.penFill, 'Fill', v => { S.penFill = v; if (S.pen) { if (v) S.pen.s.fc = S.penFillC || S.brush.color; else delete S.pen.s.fc; SB.bump(); } SB.invalidate('ctxbar'); }), S.penFill ? W.colorBtn(S.penFillC || S.brush.color, { label: 'Fill color (its own color, not the line’s)', paint: true, input: c => { S.penFillC = c; if (S.pen) { S.pen.s.fc = c; SB.bump(); } } }) : null,
       S.pen ? W.btn('Finish path', finish, { cls: 'sm primary' }) : null,
@@ -84,6 +87,7 @@
     }
     for (const hd of shownHandles(fr)) { const p = hd.sub.p, d = Math.hypot(p[hd.j] - l.x, p[hd.j + 1] - l.y); if (d < tol && (!bestH || d < bestH.d)) bestH = { s: hd.s, si: hd.si, j: hd.j, d, isA: false }; }
     const best = bestH && (!bestA || bestH.d < bestA.d - tol * 0.25) ? bestH : bestA; // a handle wins only when it is clearly nearer than an anchor
+    let unpick = null; // Shift on a picked point: a drag moves the points straight (level or upright); a click without moving un-picks it
     if (best) {
       const sub = best.s.subs[best.si];
       if (!S.selStrokes.has(best.s)) { if (!(e.ctrlKey || e.metaKey || e.shiftKey)) { S.selStrokes = new Set([best.s]); S.selPts = []; S.selPt = null; } else S.selStrokes.add(best.s); }
@@ -91,14 +95,14 @@
       if (best.isA) {
         const pt = { s: best.s, si: best.si, i: anchorOf(sub, best.j / 6) }, had = ptIndex(pt) >= 0;
         const add = (e.ctrlKey || e.metaKey) !== e.shiftKey; // Shift or Ctrl (like Figma and Illustrator): add or remove one point; both: every point between
-        if (add) { if (had) { S.selPts.splice(ptIndex(pt), 1); S.selPt = S.selPts[S.selPts.length - 1] || null; SB.invalidate('ctxbar'); SB.bump(); return; } S.selPts.push(pt); }
+        if (add) { if (had) unpick = pt; else S.selPts.push(pt); }
         else if (e.shiftKey && (e.ctrlKey || e.metaKey) && S.selPt && S.selPt.s === pt.s && S.selPt.si === pt.si) { // Ctrl+Shift: every point between the last one and this one
           const a = Math.min(S.selPt.i, pt.i), b = Math.max(S.selPt.i, pt.i); for (let k = a; k <= b; k++) if (ptIndex({ s: pt.s, si: pt.si, i: k }) < 0) S.selPts.push({ s: pt.s, si: pt.si, i: k });
         } else if (!had) S.selPts = [pt];
         S.selPt = pt; SB.invalidate('ctxbar');
-        if (S.selPts.length > 1) { SB.tool.drag = { kind: 'anchors', sp, list: groupPts(S.selPts, fr), l0: l, moved: false, pt, plain: !(e.ctrlKey || e.metaKey || e.shiftKey) && had }; return; }
+        if (S.selPts.length > 1) { SB.tool.drag = { kind: 'anchors', sp, list: groupPts(S.selPts, fr), l0: l, moved: false, pt, unpick, plain: !(e.ctrlKey || e.metaKey || e.shiftKey) && had }; return; }
       }
-      SB.tool.drag = { kind: best.isA ? 'anchor' : 'handle', sp, s: best.s, sub, j: best.j, orig: sub.p.slice(), l0: l, alt: e.altKey }; return;
+      SB.tool.drag = { kind: best.isA ? 'anchor' : 'handle', sp, s: best.s, sub, j: best.j, orig: sub.p.slice(), l0: l, alt: e.altKey, unpick: best.isA ? unpick || null : null }; return;
     }
     // 2. a freehand point or a fill point of the selected part: only with "Drag: Bend" (S.partDrag), or Alt to delete it.
     //    By default a drag on a selected brush line or fill moves the whole part (step 3), like on a path.
@@ -114,18 +118,58 @@
     if (S.selPt || S.selPts.length) { S.selPt = null; S.selPts = []; SB.invalidate('ctxbar'); }
     const hit = SB.raster.strokeAt(fr, l, tol);
     if (hit && e.altKey) { // Alt-drag: copies of the parts, in the same drawing, come along with the pointer
-      const src = S.selStrokes.has(hit) ? fr.strokes.filter(s => S.selStrokes.has(s)) : [hit], copies = src.map(s => U.deep(s));
+      const src = S.selStrokes.has(hit) ? fr.strokes.filter(s => S.selStrokes.has(s)) : fr.strokes.filter(s => partsWith(fr, hit).includes(s)), copies = src.map(s => U.deep(s));
+      { const ids = new Map(); copies.forEach(c => { if (!c.f && c.id) { const n = U.uid(); ids.set(c.id, n); c.id = n; } }); copies.forEach(c => { if (c.f && c.links) c.links = c.links.map(id => ids.get(id) || id); if (c.f && c.ol) c.ol = c.ol.map(id => ids.get(id) || id); }); } // a copied fill keeps to its copied outline
       fr.strokes.splice(Math.max(...src.map(s => fr.strokes.indexOf(s))) + 1, 0, ...copies); S.selStrokes = new Set(copies);
       SB.tool.drag = { kind: 'parts', sp, l0: l, moved: true, origs: copies.map(s => [s, U.deep(s)]) }; SB.invalidate('ctxbar'); SB.bump(); return;
     }
     if (hit) {
-      if (e.shiftKey) { S.selStrokes.has(hit) ? S.selStrokes.delete(hit) : S.selStrokes.add(hit); } else if (!S.selStrokes.has(hit)) S.selStrokes = new Set([hit]);
+      const unit = e.ctrlKey || e.metaKey ? [hit] : partsWith(fr, hit); // Ctrl: this part alone
+      if (e.shiftKey) { const off = S.selStrokes.has(hit); unit.forEach(s => off ? S.selStrokes.delete(s) : S.selStrokes.add(s)); } else if (!S.selStrokes.has(hit) || ((e.ctrlKey || e.metaKey) && S.selStrokes.size > 1)) S.selStrokes = new Set(unit);
       const moving = [...S.selStrokes].filter(s => fr.strokes.includes(s));
       SB.tool.drag = { kind: 'parts', sp, l0: l, moved: false, origs: moving.map(s => [s, U.deep(s)]) };
     } else { SB.tool.drag = { kind: 'marquee', P0: P, P1: null, add: e.shiftKey || e.ctrlKey || e.metaKey, sp, keep: new Set(S.selStrokes) }; if (!e.shiftKey && !e.ctrlKey && !e.metaKey) S.selStrokes.clear(); }
     SB.invalidate('ctxbar'); SB.bump();
   }
   let collapseT = 0;
+  // ---------- a fill and its outline are one thing (like an Illustrator shape's fill and stroke): picking either picks both,
+  // so they move, turn, scale, recolor, simplify and delete together. The outline is the lines that touch the fill's edge
+  // (f.ol: their ids, kept when the Fill tool makes it; worked out for older fills). Separate (in the bar) makes them two
+  // things (f.sep), Join makes them one again. Ctrl-click still picks one part alone.
+  /** Does line s touch the edge of fill f (within its half width and the fill's gap)? */
+  function touches(f, s) {
+    const tol = (s.s || 0) / 2 + (f.gap || 0) + 4, fb = G.bounds([f]), sb = G.bounds([s]);
+    if (!U.boxOk(fb) || !U.boxOk(sb) || sb.x1 + tol < fb.x0 || sb.x0 - tol > fb.x1 || sb.y1 + tol < fb.y0 || sb.y0 - tol > fb.y1) return false;
+    const cell = Math.max(2, tol), grid = new Map(), k = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
+    (f.loops || []).forEach(L => { for (let i = 0; i < L.length; i += 2) { const q = k(L[i], L[i + 1]); if (!grid.has(q)) grid.set(q, []); grid.get(q).push(L[i], L[i + 1]); } });
+    for (const L of G.lines(s)) for (let i = 0; i < L.length; i += 2) {
+      const cx = Math.floor(L[i] / cell), cy = Math.floor(L[i + 1] / cell);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const a = grid.get((cx + dx) + ',' + (cy + dy)); if (a) for (let j = 0; j < a.length; j += 2) if (Math.hypot(a[j] - L[i], a[j + 1] - L[i + 1]) <= tol) return true; }
+    }
+    return false;
+  }
+  /** The lines that outline fill f. */
+  function outlineOf(fr, f) {
+    if (!f.f || f.sep || f.edge) return []; /* a background (filled up to the screen's edges) stays on its own */ const lines = fr.strokes.filter(s => !s.f && !s.er);
+    if (Array.isArray(f.ol)) return lines.filter(s => s.id && f.ol.includes(s.id));
+    return lines.filter(s => touches(f, s));
+  }
+  /** Keep the outline of a new fill (the Fill tool calls this). */
+  function setOutline(fr, f) { const ol = fr.strokes.filter(s => !s.f && !s.er && touches(f, s)); ol.forEach(s => { if (!s.id) s.id = U.uid(); }); f.ol = ol.map(s => s.id); delete f.sep; }
+  SB.partsOutline = { outlineOf, setOutline, touches };
+  /** Part s with the parts that belong with it: a fill with its outline, a line with the fills it outlines (and their other lines). */
+  function partsWith(fr, s) {
+    if (!s || s.er) return [s];
+    const out = new Set([s]), fills = s.f ? [s] : fr.strokes.filter(f => f.f && outlineOf(fr, f).includes(s));
+    fills.forEach(f => { out.add(f); outlineOf(fr, f).forEach(l => out.add(l)); }); return [...out];
+  }
+  /** Separate the picked fills from their outlines, or join picked fills and lines into one. */
+  function groupParts(join) {
+    const o = tree.sel(), fr = o && SB.frames.current(o); if (!fr) return; const sel = fr.strokes.filter(x => S.selStrokes.has(x)), fills = sel.filter(x => x.f), lines = sel.filter(x => !x.f && !x.er);
+    if (join) { lines.forEach(l => { if (!l.id) l.id = U.uid(); }); fills.forEach(f => { f.ol = lines.map(l => l.id); delete f.sep; }); SB.toast('Fill and outline are one again: they move, recolor and simplify together.'); }
+    else { fills.forEach(f => { f.sep = true; delete f.ol; }); S.selStrokes = new Set(fills); SB.toast('Separate: the fill and its outline are picked and moved one at a time now (Join puts them together again).'); }
+    SB.commit(); SB.invalidate('ctxbar');
+  }
   /** The handles you can see and grab: those of the one selected point, when it has any (a sharp point has none until you double-click it). */
   function shownHandles(fr) {
     if (S.selPts.length !== 1) return []; const pt = S.selPts[0], s = pt.s, sub = s.subs && s.subs[pt.si]; if (!sub || (fr && !fr.strokes.includes(s))) return [];
@@ -178,7 +222,7 @@
     if (d.kind === 'marquee') { d.P1 = P; return; }
     if (d.kind !== 'handle' && d.sp && d.l0) P = SB.tool.straight(d.sp.toStage(d.l0.x, d.l0.y), P); // Shift: along the main direction only
     const l = d.sp && d.sp.toLocal(P);
-    let dx = l.x - d.l0.x, dy = l.y - d.l0.y; d.snapTo = null;
+    let dx = l.x - d.l0.x, dy = l.y - d.l0.y; d.snapTo = null; if (Math.hypot(dx, dy) * SB.view.k() * (d.sp.ws || 1) > 3) d.went = true;
     if (d.kind === 'anchors' || d.kind === 'anchor') { // Snap on: the dragged point lands on another path point (or line end) close by
       const sub = d.kind === 'anchor' ? d.sub : d.pt.s.subs[d.pt.si], i = d.kind === 'anchor' ? d.j / 6 : d.pt.i;
       if (!d.o0) d.o0 = d.kind === 'anchor' ? [d.orig[d.j], d.orig[d.j + 1]] : [sub.p[6 * i], sub.p[6 * i + 1]];
@@ -192,7 +236,7 @@
       for (const j of idx) { p[j] = U.r2(d.orig[j] + dx); p[j + 1] = U.r2(d.orig[j + 1] + dy); }
     } else if (d.kind === 'handle') {
       const p = d.sub.p, j = d.j; p[j] = U.r2(d.orig[j] + dx); p[j + 1] = U.r2(d.orig[j + 1] + dy);
-      if (e.shiftKey) { // Shift: the handle lies flat or upright from its point; Shift+Ctrl: in 45° steps, keeping its length
+      if (e.shiftKey || S.straightLock) { // Shift (or the Straight switch): the handle lies flat or upright from its point; Shift+Ctrl: in 45° steps, keeping its length
         const a0 = (j % 6 === 2) ? j - 2 : j + 2, ax = p[a0], ay = p[a0 + 1], vx = p[j] - ax, vy = p[j + 1] - ay;
         if (e.ctrlKey || e.metaKey) { const L = Math.hypot(vx, vy), an = Math.round(Math.atan2(vy, vx) / (Math.PI / 4)) * Math.PI / 4; p[j] = U.r2(ax + Math.cos(an) * L); p[j + 1] = U.r2(ay + Math.sin(an) * L); }
         else if (Math.abs(vx) >= Math.abs(vy)) p[j + 1] = ay; else p[j] = ax;
@@ -215,6 +259,7 @@
     const d = SB.tool.drag; if (!d) return; if (d.up) return d.up(P, e); if (d.kind === 'xf') { if (d.moved) SB.commit(); return; }
     if (d.kind === 'marquee') return partsMarquee(d);
     if (d.kind === 'parts' && !d.moved) return SB.invalidate('ctxbar');
+    if (d.unpick && !d.went) { const k = ptIndex(d.unpick); if (k >= 0) S.selPts.splice(k, 1); S.selPt = S.selPts[S.selPts.length - 1] || null; SB.tool.drag = null; SB.invalidate('ctxbar'); return SB.bump(); } // Shift-click on a picked point: un-pick it
     if (d.kind === 'anchors') { if (!d.moved) { if (d.plain) collapseT = setTimeout(() => { collapseT = 0; if (S.tool !== 'points') return; S.selPts = [d.pt]; S.selPt = d.pt; SB.invalidate('ctxbar'); SB.bump(); }, 320); return SB.invalidate('ctxbar'); } SB.raster.refreshFills(d.sp.fr, new Set(d.list.map(g => g.s)), false); return SB.commit(); }
     const fr = d.sp.fr, changed = new Set(d.s ? [d.s] : d.origs.map(([s]) => s).filter(s => !s.f));
     SB.raster.refreshFills(fr, changed, false); SB.commit();
@@ -227,6 +272,7 @@
     if (pts.length) { S.selStrokes = new Set([...(d.add ? d.keep : []), ...pts.map(pt => pt.s)]); if (!d.add) S.selPts = []; pts.forEach(pt => { if (ptIndex(pt) < 0) S.selPts.push(pt); }); S.selPt = S.selPts[S.selPts.length - 1]; SB.invalidate('ctxbar'); return SB.bump(); }
     const set = d.add ? new Set(S.selStrokes) : new Set();
     d.sp.fr.strokes.forEach(s => { if (s.er) return; if (G.lines(s).some(a => { for (let i = 0; i < a.length; i += 2) { const q = M.transformPoint(U.pt(a[i], a[i + 1])); if (q.x >= r.x0 && q.x <= r.x1 && q.y >= r.y0 && q.y <= r.y1) return true; } return false; })) set.add(s); });
+    [...set].forEach(s => { if (s.f) outlineOf(d.sp.fr, s).forEach(l => set.add(l)); }); // a fill comes with its outline
     S.selStrokes = set; SB.invalidate('ctxbar');
   }
   /** Double-click: on an anchor toggles sharp / smooth, on a curve adds an anchor. */
@@ -316,7 +362,7 @@
   /** A part with a line (width and line color), with a fill (fill color). */
   const hasLine = s => !s.f && !s.er && !(s.b && !s.s), hasFill = s => !s.er && (s.f || (s.b && !!s.fc));
   function partEdit(act, v) {
-    const o = tree.sel(); if (!o) return; const fr = SB.frames.current(o), list = [...S.selStrokes].filter(s => fr.strokes.includes(s)), ws = SB.tool.space(o).ws;
+    const o = tree.sel(); if (!o) return; const fr = SB.frames.current(o), ws = SB.tool.space(o).ws; let list = [...S.selStrokes].filter(s => fr.strokes.includes(s));
     if (act === 'color') list.forEach(s => { if (s.b && s.fc && !s.s) s.fc = v; else { s.c = v; if (s.fc) s.fc = v; } });
     else if (act === 'lineColor') list.forEach(s => { if (hasLine(s)) s.c = v; });
     else if (act === 'fillColor') list.forEach(s => { if (s.f) s.c = v; else if (s.b && (s.fc || v)) s.fc = v; });
@@ -325,7 +371,9 @@
       if (s.b) { s.c = v; s.s = w; G.touch(s); return; } // a filled path: its own outline
       const i = fr.strokes.indexOf(s), n = { b: 1, subs: s.loops.map(L => L.length <= 24 ? G.poly(L, true) : G.fitSub(L, 1.2 / ws, { closed: true })), c: v, s: w }; fr.strokes.splice(i + 1, 0, n); S.selStrokes.add(n); }); // a bucket fill: an outline path on top of it (the fill stays a fill)
     else if (act === 'brush') { const br = S.brushes.find(b => b.id === v); if (br) list.forEach(s => { if (!s.f && !s.er) SB.brush.apply(br, s); }); }
-    else if (act === 'smooth') list.forEach(s => { if (s.f) s.loops = s.loops.map(L => G.smoothPts(L, 2, true)); else if (s.b) G.smoothSubs(s, () => 0.6); else s.pts = G.smoothPts(s.pts, 3); G.touch(s); });
+    const follows = s => s.f && outlineOf(fr, s).some(l => list.includes(l)); // a fill whose outline is picked too: it is filled again from the new outline
+    if (['smooth', 'simplify'].includes(act)) list = list.filter(s => !follows(s));
+    if (act === 'smooth') list.forEach(s => { if (s.f) s.loops = s.loops.map(L => G.smoothPts(L, 2, true)); else if (s.b) G.smoothSubs(s, () => 0.6); else s.pts = G.smoothPts(s.pts, 3); G.touch(s); });
     else if (act === 'simplify') list.forEach(s => { if (s.f) s.loops = s.loops.map(L => G.rdp(L, 1.5 / ws, true)); else if (s.b) G.refit(s, 2 / ws); else s.pts = G.rdp(s.pts, 1.5 / ws); G.touch(s); });
     else if (act === 'toPath') list.forEach(s => { if (s.b || s.er) return; const i = fr.strokes.indexOf(s), n = s.f ? { b: 1, subs: s.loops.map(L => G.fitSub(L, 1.2 / ws, { closed: true })), fc: s.c, fr: 'evenodd', s: 0 } : { b: 1, subs: [G.fitFreehand(s.pts, 2 / ws)], c: s.c, s: s.s }; if (!s.f) { if (s.tx) n.tx = s.tx; if (s.bs) n.bs = U.deep(s.bs); if (s.wp) n.subs[0].wp = s.wp.slice(); } fr.strokes[i] = n; /* the brush look (texture, thin ends, wobble, widths) stays */ S.selStrokes.delete(s); S.selStrokes.add(n); });
     else if (act === 'close') list.forEach(s => { if (!s.b) return; s.subs.forEach(sub => { if (sub.cl) { sub.p.splice(sub.p.length - 6, 6); sub.cl = 0; } else { const p = sub.p, n = p.length; p.push(p[n - 2], p[n - 1], p[0], p[1], p[0], p[1]); sub.cl = 1; } }); G.touch(s); });
@@ -342,7 +390,7 @@
       else { const a = fr.strokes.slice(), up = v === 'fwd', idx = a.map((s, i) => S.selStrokes.has(s) ? i : -1).filter(i => i >= 0); if (!up) idx.reverse();
         for (const i of idx) { const j = up ? i + 1 : i - 1; if (j < 0 || j >= a.length || S.selStrokes.has(a[j])) continue; [a[i], a[j]] = [a[j], a[i]]; } fr.strokes = a; }
     }
-    if (['smooth', 'simplify', 'width', 'close'].includes(act)) SB.raster.refreshFills(fr, new Set(list), false);
+    if (['smooth', 'simplify', 'width', 'close'].includes(act)) SB.raster.refreshFills(fr, new Set(list.filter(s => !s.f)), false);
     SB.commit(); SB.invalidate('ctxbar');
   }
   SB.tools.add({
@@ -352,7 +400,7 @@
     overlay(O) { SB.overlays.parts(O); SB.framebox.overlay(O); SB.overlays.marquee(O); },
     bar() {
       const n = S.selStrokes.size, one = n === 1 ? [...S.selStrokes][0] : null;
-      if (!n) return [h('span.lbl', null, 'Click a point or box-select points (Shift or Ctrl adds). Drag to move them. Double-click a point to bend it (handles), double-click a line to add a point, Alt-click deletes one. Handles: Shift keeps them flat or upright, Shift+Ctrl in 45° steps, Alt moves one alone.'), h('span.vsep'), W.popSlider('Soft edit', S.softEdit, { min: 0, max: 200, title: 'Soft edit radius: nearby points follow', input: v => S.softEdit = v })];
+      if (!n) return [straightSw(), h('span.lbl', null, 'Click a point or box-select points (Shift or Ctrl adds). Drag to move them. Double-click a point to bend it (handles), double-click a line to add a point, Alt-click deletes one. Handles: Shift keeps them flat or upright, Shift+Ctrl in 45° steps, Alt moves one alone.'), h('span.vsep'), W.popSlider('Soft edit', S.softEdit, { min: 0, max: 200, title: 'Soft edit radius: nearby points follow', input: v => S.softEdit = v })];
       const col = one ? (one.f ? one.c : one.b && !one.s ? one.fc : one.c) : S.brush.color;
       const sp0 = S.selPt && S.selPt.s.subs && S.selPt.s.subs[S.selPt.si] ? S.selPt : null, pm = sp0 ? modeOf(sp0.s.subs[sp0.si], sp0.i) : null;
       const pointBar = sp0 ? [h('span.lbl', null, h('b', null, S.selPts.length > 1 ? `${S.selPts.length} points` : 'Point')), W.seg(pm, [['c', 'Sharp', 'A corner: no handles'], ['s', 'Smooth', 'Handles stay in line; each keeps its own length'], ['y', 'Symmetric', 'Handles stay in line and the same length'], ['f', 'Free', 'Each handle moves on its own (or hold Alt while dragging)']], v => pointMode(v)), h('span.vsep')] : [];
@@ -360,6 +408,7 @@
       const parts = () => { const o = tree.sel(), fr = o && SB.frames.current(o); return [...S.selStrokes].filter(s => fr && fr.strokes.includes(s)); };
       const lines = [...S.selStrokes].filter(hasLine), fills = [...S.selStrokes].filter(hasFill), mixed = (arr, f) => arr.length > 1 && arr.some(s => f(s) !== f(arr[0]));
       const common = [ // what every selected part shares: change it once for all of them (like Figma)
+        straightSw(),
         lines.length ? h('span.part-prop', { title: mixed(lines, s => s.c) ? 'The lines have different colors: picking one sets all of them' : '' }, h('span.lbl', null, 'Line'), W.colorBtn(lines[0].c || '#24213F', { label: lines.length > 1 ? `Line color of ${lines.length} parts` : 'Line color', change: v => partEdit('lineColor', v) })) : null,
         !fills.length && [...S.selStrokes].some(s => s.b && s.subs.some(sb => sb.cl)) ? h('span.part-prop', { title: 'This shape is closed: give it a fill' }, h('span.lbl', null, 'Fill'), W.colorBtn('#FFFFFF', { label: 'Fill color (no fill yet)', change: v => partEdit('fillColor', v) })) : null,
         fills.length && !lines.length ? h('span.part-prop', { title: 'Give the selected fill an outline' }, h('span.lbl', null, 'Outline'), W.colorBtn('#24213F', { label: 'Outline color (no outline yet)', change: v => partEdit('addOutline', v) })) : null,
@@ -369,7 +418,10 @@
         ...(() => { const dl = lines.filter(s => s.tx === 'dashed'); if (!dl.length) return []; const bs = s => s.bs || (s.bs = {}), set = (k, v) => { parts().forEach(s => { if (s.tx === 'dashed') { bs(s)[k] = v; G.touch(s); } }); SB.bump(); };
           return [W.popSlider('Dash', (dl[0].bs || {}).dl ?? 1.8, { min: 0, max: 12, step: 0.1, unit: '×', title: 'Dash length of the selected dashed lines, times their width', input: v => set('dl', v), change: () => SB.commit() }),
             W.popSlider('Space', (dl[0].bs || {}).dg ?? 1.4, { min: 0.2, max: 12, step: 0.1, unit: '×', title: 'Space between dashes, times the line width', input: v => set('dg', v), change: () => SB.commit() })]; })()];
-      return [...pointBar, h('span.lbl', null, h('b', null, `${n} selected`)), dragSeg, ...common,
+      const together = (() => { const o = tree.sel(), fr = o && SB.frames.current(o); if (!fr) return null; const sel = [...S.selStrokes].filter(x => fr.strokes.includes(x)), fl = sel.filter(x => x.f), ln = sel.filter(x => !x.f && !x.er);
+        if (fl.some(f => outlineOf(fr, f).length)) return W.btn('Separate', () => groupParts(false), { cls: 'sm', icon: 'split', title: 'Separate the fill from its outline: then you pick and move them one at a time' });
+        if (fl.length && ln.length) return W.btn('Join', () => groupParts(true), { cls: 'sm', icon: 'link', title: 'Make the fill and these lines one thing: they move, recolor and simplify together' }); return null; })();
+      return [...pointBar, h('span.lbl', null, h('b', null, `${n} selected`)), together, dragSeg, ...common,
         [...S.selStrokes].some(s => !s.f && !s.er) ? SB.brushUI.styleBtn(() => { const o = tree.sel(), fr = o && SB.frames.current(o); return [...S.selStrokes].filter(s => fr && fr.strokes.includes(s) && !s.f && !s.er && !(s.b && !s.s)); }) : null,
         [...S.selStrokes].some(s => !s.b && !s.er) ? W.btn('Make editable path', () => partEdit('toPath'), { cls: 'sm', title: 'Turn brush lines and fills into bezier paths with handles' }) : null,
         [...S.selStrokes].some(s => s.b) ? W.btn('Open/close path', () => partEdit('close'), { cls: 'sm' }) : null,
