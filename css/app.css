@@ -1349,8 +1349,9 @@ body.ts-open .toast { z-index: 930; }
 /* Install as a desktop app (js/io/desktop.js) */
 .dsk p { margin: 0; } .dsk { display: grid; gap: 10px; margin: 6px 0 4px; font-size: 13.5px; line-height: 1.5; color: var(--ink-2); } .dsk b { color: var(--ink); } .dsk code { font-size: 12.5px; padding: 1px 5px; border-radius: 5px; background: var(--bg-2, #F4F3FA); }
 
-.upd-note { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3000; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border-radius: 12px; background: var(--ink, #24213F); color: #fff; box-shadow: 0 8px 28px rgba(0,0,0,.25); font-size: 13.5px; }
-.upd-note .btn.ghost { color: #fff; }
+.upd-note { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 3000; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border-radius: 12px; background: var(--ink, #24213F); color: var(--panel, #fff); box-shadow: 0 8px 28px rgba(0,0,0,.25); font-size: 13.5px; } /* like a toast: dark in the light theme, light in the dark one */
+.upd-note .btn.ghost { color: var(--panel, #fff); background: transparent; border-color: color-mix(in srgb, var(--panel, #fff) 35%, transparent); }
+.upd-note .btn.ghost:hover { background: color-mix(in srgb, var(--panel, #fff) 14%, transparent); }
 
 /* New warp grid: its size (js/rig/warp.js) */
 .warp-sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; } .warp-size { display: grid; justify-items: center; gap: 2px; padding: 8px 4px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-2, transparent); color: var(--ink); cursor: pointer; font: inherit; font-size: 13px; } .warp-size:hover { border-color: var(--brand); color: var(--brand); }

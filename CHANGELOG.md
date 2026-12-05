@@ -1110,6 +1110,10 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 114 changes
+
+- **"Toonzi 2D was updated" reads in the dark theme.** The note took the theme's text color for its background but kept white words, so in the dark theme it was white on near-white. It now flips like the other messages (dark with light words in the light theme, light with dark words in the dark one), and Later has a visible outline.
+
 ## Round 113 changes
 
 - **Warp grid: how it bends.** A **Bend** setting in the grid's panel:
