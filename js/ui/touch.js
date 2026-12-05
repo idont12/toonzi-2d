@@ -90,7 +90,7 @@
     { label: 'Select all', run: () => tree.select(tree.rootList().map(o => o.id)) }]);
   X.copy = copy; X.paste = paste;
   /** The right-click menu without right-clicking: for the selection (or the picked drawing parts, or the stage). Long-press on the stage opens it too. */
-  X.menu = b => { const r = b.getBoundingClientRect(), o = sel(), x = r.left, y = r.top - 6;
+  X.menu = b => { const r = b.getBoundingClientRect(), o = sel(), x = r.left, y = r.top - 6; SB.menu.rightClick();
     if (o && !(S.tool === 'points' && S.selStrokes.size)) SB.menu.open(x, y, SB.menus.layerItems(o)); else SB.menus.stage({ clientX: x, clientY: y, target: b }); };
   function holdable(b, onHold) { let t = 0; b.addEventListener('pointerdown', () => { clearTimeout(t); t = setTimeout(() => { b._held = true; onHold(b); }, 450); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => clearTimeout(t))); b.addEventListener('click', e => { if (b._held) { b._held = false; e.stopImmediatePropagation(); } }, true); b.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); clearTimeout(t); if (!b._held) onHold(b); }); return b; }
   const big = (icon, label, run, off) => { const b = h('button.tui-act', { type: 'button', title: label, 'aria-label': label, html: SB.icon(icon) + `<span>${label}</span>`, onclick: run }); b.disabled = !!off; return b; };
@@ -233,7 +233,7 @@
       t('select', 'edit'), t('points', 'edit'), t('hand', 'edit'), a('dup', 'edit', 'copy', 'Duplicate', () => SB.ops.duplicate()), a('del', 'edit', 'trash', 'Delete', () => SB.ops.remove()), a('flipH', 'edit', 'flipH', 'Flip left–right', () => SB.ops.flip ? SB.ops.flip('h') : null),
       a('draw', 'add', 'draw', 'Drawing layer', () => SB.add.drawing()), a('pixlayer', 'add', 'pixlayer', 'Pixel art layer', () => SB.add.pixels()), a('text', 'add', 'text', 'Text', () => SB.place ? SB.place.text() : SB.add.text()),
       a('shape', 'add', 'shape', 'Shape', b => SB.add.shapeMenu(b)), a('particles', 'add', 'particles', 'Particles', b => SB.add.particlesMenu(b)), a('import', 'add', 'import', 'Import', b => SB.add.importMenu(b)), a('voice', 'add', 'mic', 'Record voice', () => SB.voice.start()),
-      t('bone', 'anim'), a('human', 'anim', 'rig', 'Human skeleton', () => SB.rigUI && SB.rigUI.addHuman(null)), a('ctrl', 'anim', 'ctrl', 'Controller', () => { const c = SB.controls.make(null); tree.select([c.id]); SB.commit(); }), a('tlctrl', 'anim', 'ctrl', 'Timeline controller', () => SB.controls.makeTl()),
+      t('bone', 'anim'), a('human', 'anim', 'rig', 'Human skeleton', () => SB.rigUI && SB.rigUI.addHuman(null)), a('ctrl', 'anim', 'ctrl', 'Controller', () => { const c = SB.controls.make(null); tree.select([c.id]); SB.commit(); }), a('tlctrl', 'anim', 'ctrltl', 'Timeline controller', () => SB.controls.makeTl()),
       SB.add.warp ? a('warp', 'anim', 'warp', 'Warp grid', () => SB.add.warp(sel())) : null, a('key', 'anim', 'key', 'Add keyframe', () => SB.ops.addKey()), a('autokey', 'anim', 'autokey', 'Auto key', () => { S.autoKey = !S.autoKey; SB.invalidate('transport', 'tui'); }, () => S.autoKey),
       a('record', 'anim', 'rec', 'Record motion', () => SB.record.start()), t('screen', 'anim'),
       a('onion', 'view', 'onion', 'Onion skin', () => { S.onion = !S.onion; SB.prefs.save(); SB.invalidate('frames', 'timeline', 'transport', 'tui'); SB.dirty(); }, () => !!S.onion),

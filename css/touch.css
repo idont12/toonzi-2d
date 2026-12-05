@@ -61,7 +61,7 @@
 .app.tui .tui-tools[hidden] { display: none; }
 .tui-tools[data-dir="v"] { flex-direction: column; max-height: calc(100% - 20px); overflow-y: auto; }
 .tui-tools[data-dir="h"] { flex-direction: row; max-width: calc(100% - 20px); overflow-x: auto; }
-.tui-tools.cols { display: grid !important; grid-auto-flow: column; grid-auto-columns: 46px; gap: 2px; overflow: visible; }
+.app.tui .tui-tools.cols:not([hidden]) { display: grid !important; grid-auto-flow: column; grid-auto-columns: 46px; gap: 2px; overflow: visible; }
 .tui-tools.cols .tui-grip { grid-row: 1; grid-column: 1 / span 2; width: auto; } .tui-tools.cols .tui-sep { display: none; }
 .tui-tools.moving { box-shadow: 0 12px 34px rgba(20,18,40,.3); opacity: .94; }
 .tui-tool { width: 46px; height: 46px; border: 0; border-radius: 13px; background: transparent; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; position: relative; flex: none; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -148,7 +148,7 @@ select.tui-cat { flex: 1; min-width: 0; height: 42px; font-weight: 600; font-siz
 /* the timeline: two fingers zoom it (js/ui/timeline.js), not the page */
 .app.tui #tl { touch-action: pan-x pan-y; }
 /* the phone: the bar above the timeline says it; the label would sit under the floating tools */
-.app.tui .stage-area.am-edit::before, .app.tui .stage-area.am-seq::before, .app.tui .stage-area.am-ctl::before { display: none; }
+.app.tui .stage-area.am-edit::before, .app.tui .stage-area.am-seq::before, .app.tui .stage-area.am-ctl::before, .app.tui .stage-area.am-col::before { display: none; }
 .app.tui .actmode { margin: 4px 8px 2px; }
 /* the timeline bar's ⋯: its other tools, each with its name (js/ui/touch.js tlMore) */
 .pop-list.tui-tlm { display: flex; flex-direction: column; align-items: stretch; gap: 0; width: min(320px, 92vw); max-height: 62vh; overflow: auto; padding: 6px; }

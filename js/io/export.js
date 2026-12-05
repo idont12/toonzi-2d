@@ -272,7 +272,7 @@
   // ---------- Unity and Godot: every chosen screen is one animation of the same scene
   /** The one yellow warning about visual effects a game engine or Blender can't make itself, with a "Show where" list.
       items: [{ label: 'Screen › Layer: Outline', how: 'sprite' | 'frames' | 'out' }] */
-  const HOW = { sprite: 'drawn onto its sprite', frames: 'frame by frame', out: 'left out' };
+  const HOW = { sprite: 'drawn onto its sprite', frames: 'frame by frame', out: 'left out', shader: 'a shader on its sprite (keeps its rig)' };
   /** items may carry act: { off, hide(), del() } (in the export dialog): a button to leave that effect out of this
       export (the layer keeps it) and one to delete it from the layer. */
   /** bulk (optional): { mark(), clear(), marked, removeAll() } — mark every listed layer red in the timeline, or remove
@@ -306,12 +306,12 @@
   const engineNote = (who, w) => w.length ? `Left out (${who} can’t show them): ${w.join(', ')}.` : '';
   async function unity(job, o, prog) {
     const groups = Sc.groupsOf(job.screens, S.project.name || 'Animation'); // screen groups: one prefab each
-    const r = await SB.unity[groups ? 'buildGroups' : 'build'](groups || job.screens, { fps: o.fps, base: o.base, title: S.project.name, morphSteps: o.morphSteps, lineFrames: o.lineFrames ?? 8, bakeFx: o.bakeFx !== false, stillFx: o.stillFx !== false, pixelFrames: o.pixelFrames !== false, physics: o.physics || 'keys', folder: SB.gameLink ? SB.gameLink.folder('unity') : '', prog });
+    const r = await SB.unity[groups ? 'buildGroups' : 'build'](groups || job.screens, { fps: o.fps, base: o.base, title: S.project.name, morphSteps: o.morphSteps, lineFrames: o.lineFrames ?? 8, bakeFx: o.bakeFx !== false, stillFx: o.stillFx !== false, pixelFrames: o.pixelFrames !== false, physics: o.flatFrames ? 'keys' : o.physics || 'keys', flat: !!o.flatFrames, folder: SB.gameLink ? SB.gameLink.folder('unity') : '', prog });
     return { files: r.files, project: r.project, baked: r.baked, still: r.still, note: [engineNote('Unity', r.warnings), ...(r.tips || [])].filter(Boolean).join(' ') };
   }
   async function godot(job, o, prog) {
     const groups = Sc.groupsOf(job.screens, S.project.name || 'Animation'); // screen groups: one scene (and AnimationPlayer) each
-    const r = await SB.godot[groups ? 'buildGroups' : 'build'](groups || job.screens, { fps: o.fps, base: o.base, morphSteps: o.morphSteps, lineFrames: o.lineFrames ?? 8, bakeFx: o.bakeFx !== false, stillFx: o.stillFx !== false, pixelFrames: o.pixelFrames !== false, physics: o.physics || 'keys', folder: SB.gameLink ? SB.gameLink.folder('godot') : '', prog });
+    const r = await SB.godot[groups ? 'buildGroups' : 'build'](groups || job.screens, { fps: o.fps, base: o.base, morphSteps: o.morphSteps, lineFrames: o.lineFrames ?? 8, bakeFx: o.bakeFx !== false, stillFx: o.stillFx !== false, pixelFrames: o.pixelFrames !== false, physics: o.flatFrames ? 'keys' : o.physics || 'keys', flat: !!o.flatFrames, folder: SB.gameLink ? SB.gameLink.folder('godot') : '', prog });
     return { files: r.files.map(f => ({ name: f.name, blob: new Blob([f.data]) })), project: r.project, baked: r.baked, still: r.still, zip: true, note: [engineNote('Godot', r.warnings), ...(r.tips || [])].filter(Boolean).join(' ') };
   }
   async function rive(job, o, prog) {
@@ -353,7 +353,7 @@
       const REQ = { lottie: 'lottie', unity: 'game', godot: 'game', blender: 'blender' };
       /** What a screen uses that this format can't carry, less what goes frame by frame (effects, a pixel art screen). */
       const leftOut = (s, r) => { const pr = SB.targets.problems(r, s.objects || []); if (!pr.length || !SB.engines) return pr;
-        if (PIXEL_KINDS[o.kind] && o.pixelFrames !== false && s.proj && s.proj.pixel && s.proj.pixel.on) return pr.filter(x => x === 'video' || x === 'audio' || /video|sound/i.test(x));
+        if (((o.kind === 'unity' || o.kind === 'godot') && o.flatFrames) || (PIXEL_KINDS[o.kind] && o.pixelFrames !== false && s.proj && s.proj.pixel && s.proj.pixel.on)) return pr.filter(x => x === 'video' || x === 'audio' || /video|sound/i.test(x));
         if (!BAKE_KINDS[o.kind] || o.bakeFx === false) return pr; const fx = new Set(SB.tree.all(s.objects || []).flatMap(x => SB.engines.fxBad(x, r))); return pr.filter(x => !fx.has(x)); };
       const why = s => { if (s.editOf) return 'being edited'; const r = REQ[o.kind]; if (!r || !SB.targets) return ''; if ((s.proj.target || 'video') === r) return ''; const pr = leftOut(s, r); return pr.length ? `made for ${SB.targets.short(s.proj.target || 'video')}; uses ${pr.slice(0, 2).join(', ')}` : ''; };
       const fits = s => !why(s), pool = () => S.screens.filter(fits);
@@ -362,8 +362,12 @@
       /** Frame by frame options (Unity, Godot, Blender): effects the format can't do, pixel art screens; a yellow note lists what goes that way. */
       const bakeRows = () => {
         if (!BAKE_KINDS[o.kind] || !SB.engines) return []; Sc.sync(); const scr = chosen(), t = o.kind === 'blender' ? 'blender' : 'game', who = NAME[o.kind], stillOk = !!STILL_KINDS[o.kind];
+        // Unity, Godot: the whole screen as a flipbook (one picture a frame), nothing else to set up
+        const flatOk = o.kind === 'unity' || o.kind === 'godot', flatRow = flatOk ? W.row('Frame by frame', W.check(!!o.flatFrames, 'Frame by frame (no rig, no colliders)', v => { o.flatFrames = v; form(true); }),
+          W.info(`Each screen goes as one picture a frame (a flipbook), exactly as it looks here, effects and all. No bones, controllers, colliders or separate layers in ${who}: simplest to use, heavier, and only changeable by exporting again.`)) : null;
+        if (flatOk && o.flatFrames) return [flatRow];
         const pix = PIXEL_KINDS[o.kind] && scr.some(sc => sc.proj && sc.proj.pixel && sc.proj.pixel.on), fx = scr.some(sc => SB.tree.all(sc.objects || []).some(x => SB.engines.fxBad(x, t).length));
-        const opt = { bakeFx: o.bakeFx !== false, stillFx: stillOk && o.stillFx !== false, pixelFrames: !!pix && o.pixelFrames !== false };
+        const opt = { bakeFx: o.bakeFx !== false, stillFx: stillOk && o.stillFx !== false, pixelFrames: !!pix && o.pixelFrames !== false, shaderFx: flatOk };
         const restore = offApply(scr); let list, places; try { list = SB.engines.bakeList(scr, opt, t); places = SB.engines.fxPlaces(scr, opt, t); } finally { restore(); }
         const pre = sc => scr.length > 1 ? sc + ' › ' : '', items = [];
         for (const x of places) for (const f of x.fxs) items.push({ label: `${pre(x.screen)}${x.name}: ${f.label}`, how: x.how, oid: x.id, act: fxAct(scr, x.id + ':' + f.id) });
@@ -373,6 +377,7 @@
           act: { del: () => { delete x.warp; SB.commit(); SB.toast(`${x.name} no longer bends with its grid. Undo brings it back.`); whereOpen = true; form(true); }, delTitle: 'Stop bending this layer with its grid (it keeps its rig and keyframes in the engine)' } });
         const physOn = (o.kind === 'unity' || o.kind === 'godot') && scr.some(sc => SB.tree.all(sc.objects || []).some(x => x.phys && x.type !== 'rig')), eng = o.kind === 'unity' ? 'Unity' : 'Godot';
         return [
+          flatRow,
           physOn ? W.row('Physics', W.select(o.physics || 'keys', [['keys', 'Keyframes (plays as it does here)'], ['engine', `${eng} physics (bodies, colliders)`]], v => { o.physics = v; form(true); }, 'Physics'),
             W.info([`Keyframes: the motion simulated here becomes keyframes, so it plays exactly the same every time.`, `${eng} physics: each body gets ${o.kind === 'unity' ? 'a Rigidbody2D and a collider' : 'a RigidBody2D and a collision shape'} with the same weight, bounce, friction, drag and start speed, surfaces become colliders, and the screen’s floor (or walls) too, so ${eng} simulates them live and they react to your game. A layer hanging on a rope, attached to a rig, or with keyframed physics still goes as keyframes.`])) : null,
           pix ? W.row('Pixel art', W.check(o.pixelFrames !== false, 'Pixel art screens frame by frame', v => { o.pixelFrames = v; form(true); }), W.info(`A pixel art screen goes as one sharp picture a frame (no smoothing), so it keeps its pixel look in ${who}. Off: its layers go one by one, smooth, like any screen.`)) : null,

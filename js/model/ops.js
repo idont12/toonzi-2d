@@ -389,15 +389,17 @@
     setLocked(items, v) { items.forEach(o => o.locked = v); SB.commit(); },
   };
 
-  function pasteKeys(c) {
-    // keys from several layers go back to their own layers; keys from one layer go to the selected layer (or back to theirs)
+  /** Paste copied keyframes. Keys from several layers go back to their own layers; keys from one layer go to the selected layer (or back to theirs).
+      at: { t (timeline time of the first key: right-clicked in the timeline; default the playhead), o (into this layer), prop (into this value: keys of one value only) }. */
+  function pasteKeys(c, at = {}) {
     const srcs = new Set(c.list.map(x => x.oid)), sel = new Map(); let skipped = 0;
-    const own = srcs.size > 1 || !tree.sel() || [...srcs].some(id => S.multi.has(id)), target = own ? null : tree.sel();
+    const one = srcs.size === 1, own = !at.o && (!one || !tree.sel() || [...srcs].some(id => S.multi.has(id))), target = at.o && one ? at.o : own ? null : tree.sel();
+    const props = new Set(c.list.map(x => x.id)), into = at.prop && target && props.size === 1 && TR.type([...props][0]) === TR.type(at.prop) ? at.prop : null; // copied X, pasted on the Y row: they go to Y
     for (const x of c.list) {
-      const o = target || tree.find(x.oid); if (!o) { skipped++; continue; } let id = x.id;
-      if (id.startsWith('fx:') && o.id !== x.oid) { const e = o.effects.find(e => e.type === x.fxType); if (!e) { skipped++; continue; } id = 'fx:' + e.id + ':' + id.split(':')[2]; }
+      const o = target || tree.find(x.oid); if (!o) { skipped++; continue; } let id = into || x.id;
+      if (!into && id.startsWith('fx:') && o.id !== x.oid) { const e = o.effects.find(e => e.type === x.fxType); if (!e) { skipped++; continue; } id = 'fx:' + e.id + ':' + id.split(':')[2]; }
       if (id === 'frame' && !SB.types.get(o.type).frames) { skipped++; continue; }
-      const k = TR.put(o, id, U.clamp(tree.rawLocal(o) + (x.at - c.t0), 0, o.dur), x.v, x.e); if (x.m) { k.morph = x.m; if (x.mbz) k.mbz = x.mbz; if (x.mbzp) k.mbzp = x.mbzp; } sel.set(k, { o, id });
+      const k = TR.put(o, id, U.clamp(tree.rawLocal(o, at.t ?? S.time) + (x.at - c.t0), 0, o.dur), x.v, x.e); if (x.m) { k.morph = x.m; if (x.mbz) k.mbz = x.mbz; if (x.mbzp) k.mbzp = x.mbzp; } sel.set(k, { o, id });
     }
     S.selKeys = sel; SB.commit();
     toast(`Pasted ${sel.size} keyframe${sel.size === 1 ? '' : 's'}.${skipped ? ` ${skipped} skipped (no matching property).` : ''}`);
@@ -407,7 +409,7 @@
     const o = tree.sel(); if (!o || tree.selected().length !== 1 || o.type !== 'draw') return false;
     return (S.tool === 'select' && S.recolorAll === false) || (S.tool === 'points' && !S.selStrokes.size);
   }
-  ops.frameMode = frameMode;
+  ops.frameMode = frameMode; ops.pasteKeys = (at) => S.clip && S.clip.type === 'keys' ? pasteKeys(S.clip, at) : toast('Copy keyframes first.');
   function pasteParts(c) {
     const o = SB.tool.drawTarget(null, true), Mi = X.world(o).inverse(), fr = SB.frames.current(o), keepTool = S.tool === 'select' && S.recolorAll === false;
     const map = {}, added = c.list.map(s => { const n = G.transformStroke(s, Mi); if (n.id) { map[n.id] = U.uid(); n.id = map[n.id]; } return n; });

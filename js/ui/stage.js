@@ -102,7 +102,7 @@
       if (e.pointerType === 'touch' && TU && TU.fingerPans()) { gesture = { pan: true, x: e.clientX, y: e.clientY }; return; } // with a pen, a finger moves the stage
       if (SB.board && SB.board.down(e)) return;
       downInfo = { x: e.clientX, y: e.clientY, t: performance.now(), type: e.pointerType };
-      if (e.pointerType === 'touch') { clearTimeout(longT); longT = setTimeout(() => { if (!downInfo) return; if (routed) { SB.tool.cancel(); routed = false; } lastMenu = performance.now(); SB.tool.contextMenu(e); downInfo = null; }, 550); }
+      if (e.pointerType === 'touch') { clearTimeout(longT); longT = setTimeout(() => { if (!downInfo) return; if (routed) { SB.tool.cancel(); routed = false; } lastMenu = performance.now(); SB.menu.rightClick(); SB.tool.contextMenu(e); downInfo = null; }, 550); }
       if (SB.board) SB.board.drawOn(e); routed = true; SB.tool.down(V.toProj(e), e);
     });
     wrap.addEventListener('pointermove', e => {
@@ -142,7 +142,7 @@
     wrap.addEventListener('dblclick', e => { if (!e.target.closest('.ctxbar,.zoombadge,.tui-tools,.tui-coach,.tui-unhide')) SB.tool.dbl(V.toProj(e), e); });
     wrap.addEventListener('contextmenu', e => {
       e.preventDefault(); if (e.target.closest('.ctxbar,.zoombadge,.tui-tools,.tui-coach,.tui-unhide,.stage-modes,.focusmenu,.pop,.menu') || performance.now() - lastMenu < 800) return;
-      clearTimeout(longT); downInfo = null; if (routed) { SB.tool.cancel(); routed = false; } lastMenu = performance.now(); SB.tool.contextMenu(e);
+      clearTimeout(longT); downInfo = null; if (routed) { SB.tool.cancel(); routed = false; } lastMenu = performance.now(); SB.menu.rightClick(); SB.tool.contextMenu(e);
     });
     U.$('#zoomBadge').addEventListener('click', e => { const b = e.target.closest('[data-z]'); if (!b) return; if (b.dataset.z === 'fit') V.reset(); else V.zoomCenter(b.dataset.z === 'in' ? 1.25 : 0.8); });
     syncSnap();

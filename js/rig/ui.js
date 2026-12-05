@@ -93,6 +93,11 @@
       up() { labelDrag = null; if (this.moved) { SB.commit(); SB.toast(`${k.label}’s name moved. Double-click it again to move it more.`); } else SB.toast('Double-click the name and drag to move it.'); SB.dirty(); }, cancel() { labelDrag = null; k.labelOff = o0.x || o0.y ? o0 : undefined; SB.dirty(); } };
     SB.dirty(); return true;
   });
+  /** Double-click a timeline controller (its knob or its line): open its timeline (again: close it). True when it did. */
+  SB.select.ctrlDbl = P => {
+    const ch = ctrlHit(P), c = ch && ch.c; if (!c || !c.tlDur || c.toggle || c.frameSwitch) return false; const ed = S.project.ctlEdit;
+    if (ed && ed.cid === c.id) C.tlDone(); else { tree.select([c.id]); C.tlEdit(c, ed && ed.cid === c.id ? ed.ax : undefined); } return true;
+  };
   /** A controller under P: pick it and drag its knob (or its box). For tools other than Select (Edit points). */
   SB.select.ctrlDown = (P, e) => { const ch = ctrlHit(P); if (!ch) return false; if (S.sel !== ch.c.id) tree.select([ch.c.id]); if (ch.part === 'knob') SB.select.startXform(ch.c, 'move', P); else if (!S.recording) SB.tool.drag = ctrlBoxDrag(ch.c, P); return true; };
   SB.select.pre.push((P, e) => {
@@ -277,8 +282,15 @@
     }
   }
 
+  /** Save: keep the collision shape you edited. Back: put it back as it was when you started, and leave. */
+  function colSave() { S.colEdit = null; SB.tool.set('select'); SB.toast('Collision shape saved.'); }
+  function colBack() { const ed = S.colEdit, o = ed && tree.find(ed.id); if (o && o.phys) { ['colShape', 'hull', 'detail'].forEach(k => { if (ed.before[k] === undefined) delete o.phys[k]; else o.phys[k] = U.deep(ed.before[k]); }); SB.commit(); } S.colEdit = null; SB.tool.set('select'); SB.toast('Back: the collision shape is as it was.'); }
+  SB.colEdit = { save: colSave, back: colBack };
   SB.tools.add({
     id: 'collider', label: 'Collision shape', icon: 'collider', hidden: true, tip: 'Edit the shape physics uses', cursor: 'crosshair',
+    // an edit session, like a controller's timeline: a bar above the timeline with Save (keep) and Back (put it back as it was)
+    enter() { const o = tree.sel(); S.colEdit = o && o.phys ? { id: o.id, before: U.deep({ colShape: o.phys.colShape, hull: o.phys.hull, detail: o.phys.detail }) } : null; SB.invalidate('actmode'); },
+    leave() { S.colEdit = null; SB.invalidate('actmode'); }, // leaving another way keeps the changes (like Save)
     down(P, e) {
       const o = tree.sel(); if (!o || !o.phys) return; const M = X.world(o), Minv = M.inverse(), hl = PH.hull(o, tree.localTime(o)), Wp = PH.worldPoly(M, hl), k = SB.view.k();
       for (let i = 0; i < Wp.length; i += 2) if (Math.hypot(Wp[i] - P.x, Wp[i + 1] - P.y) * k < 10) {
@@ -302,7 +314,7 @@
       const o = tree.sel(), ph = o && o.phys, m = ph ? ph.colShape || 'auto' : 'auto', n = o && ph ? PH.hull(o, tree.localTime(o)).length / 2 : 0;
       return [h('span.lbl', null, h('b', null, 'Collision shape')), W.seg(m, [['auto', 'Outline'], ['box', 'Box'], ['circle', 'Circle'], ['custom', 'Custom']], v => { if (ph) { ph.colShape = v; if (v === 'custom' && !ph.hull) ph.hull = PH.hull(o, tree.localTime(o)).slice(); SB.commit(); } }),
         m === 'auto' && ph ? W.popSlider('Detail', ph.detail || 16, { min: 4, max: 48, input: v => { ph.detail = v; SB.bump(); }, change: () => SB.commit() }) : null,
-        h('span.lbl', null, `${n} points. Drag to edit, Alt-click removes, double-click adds.`), W.btn('Done', () => SB.tool.set('select'), { cls: 'sm ghost' })];
+        h('span.lbl', null, `${n} points. Drag to edit, Alt-click removes, double-click adds.`), W.btn('Back', () => colBack(), { cls: 'sm ghost', icon: 'back', title: 'Leave without saving: the shape goes back to how it was' }), W.btn('Save', () => colSave(), { cls: 'sm primary', icon: 'check', title: 'Keep this shape' })];
     },
   });
 
@@ -386,7 +398,8 @@
         }
       }
       c.strokeStyle = on ? HOT : col; c.lineWidth = 2 * d; c.fillStyle = 'rgba(255,255,255,.8)'; c.beginPath(); c.arc(x, y, Rr, 0, Math.PI * 2); c.fill(); c.stroke();
-      c.beginPath(); c.moveTo(x - Rr * 1.6, y); c.lineTo(x + Rr * 1.6, y); c.moveTo(x, y - Rr * 1.6); c.lineTo(x, y + Rr * 1.6); c.stroke();
+      if (k.tlDur) { c.beginPath(); c.moveTo(x - Rr * 0.35, y - Rr * 0.5); c.lineTo(x + Rr * 0.55, y); c.lineTo(x - Rr * 0.35, y + Rr * 0.5); c.closePath(); c.fillStyle = on ? HOT : col; c.fill(); } // a timeline controller: a play mark in its knob
+      else { c.beginPath(); c.moveTo(x - Rr * 1.6, y); c.lineTo(x + Rr * 1.6, y); c.moveTo(x, y - Rr * 1.6); c.lineTo(x, y + Rr * 1.6); c.stroke(); }
       if (k.label && !S.playing) { c.font = `600 ${12 * d}px Lexend, system-ui, sans-serif`; c.textAlign = 'left'; c.textBaseline = 'middle'; const tw = c.measureText(k.label).width, pad = 5 * d; // its name sits at the top left of the controller (of its box or line, or of the knob when it moves freely)
         let [lx, ly] = t === 'free' ? [x - Rr * 1.6, y - Rr * 1.6] : (() => { const w = X.parentWorld(k).transformPoint(pt((k.rx ?? k.x) - (t === 'y' ? 0 : C.RX(k)), (k.ry ?? k.y) - (t === 'x' ? 0 : C.RY(k)))); return O.P(w.x, w.y); })();
         if (t === 'y') lx -= Rr; ly -= 6 * d; if (k.labelOff) { lx += k.labelOff.x * O.sc; ly += k.labelOff.y * O.sc; } // moved by double-click and drag
@@ -720,18 +733,25 @@
       t !== 'y' ? FL.row(o, { label: 'Width px', type: 'range', min: 10, max: 600, single: true, get: x => C.RX(x), set: (x, v) => x.rw = v }) : null,
       t !== 'x' ? FL.row(o, { label: 'Height px', type: 'range', min: 10, max: 600, single: true, get: x => C.RY(x), set: (x, v) => x.rh = v }) : null,
       note(`Value ${t !== 'y' ? 'x ' + U.r2(u) : ''}${t !== 'x' && t !== 'y' ? ', ' : ''}${t !== 'x' ? 'y ' + U.r2(v) : ''}`),
-      tlBlock(o), ctlLayers(o), (() => { const f = users.filter(x => !(x.drv || []).some(l => l.ctrl === o.id)); return f.length ? h('div.row.btns', null, h('span.hint', null, 'Follow it: '), ...f.map(x => btn(x.name, () => tree.select([x.id]), 'ghost'))) : null; })(),
+      tlBlock(o), ctlLayers(o), SB.gamecheck ? SB.gamecheck.ctrlBlock(o) : null, (() => { const f = users.filter(x => !(x.drv || []).some(l => l.ctrl === o.id)); return f.length ? h('div.row.btns', null, h('span.hint', null, 'Follow it: '), ...f.map(x => btn(x.name, () => tree.select([x.id]), 'ghost'))) : null; })(),
       row(btn('Set rest here', () => { const k = TR.keyed(o, tree.localTime(o)); o.rx = U.r1(k.x); o.ry = U.r1(k.y); SB.commit(); }), btn('Back to rest', () => { TR.setMany(o, { x: o.rx ?? o.x, y: o.ry ?? o.y }); SB.commit(); }, 'ghost')),
       tree.selected().filter(x => x.type === 'null').length > 1 ? row(h('span.hint', null, 'Line them up: '), btn('In a row', () => arrangeCtrls(tree.selected().filter(x => x.type === 'null'), 'row'), 'ghost'), btn('In a column', () => arrangeCtrls(tree.selected().filter(x => x.type === 'null'), 'column'), 'ghost')) : null,
     ], { key: 'ctrl' });
   }
   /** The controller's own timeline: anything keyed there plays as its knob goes from one end to the other. */
   function tlBlock(c) {
-    if (c.toggle || c.frameSwitch) return null; const users = C.tlUsers(c), open = S.project.ctlEdit && S.project.ctlEdit.cid === c.id, line = C.motion(c) === 'x' || C.motion(c) === 'y';
-    return h('div.fxitem.ctl-tl', null, h('div.hd', null, h('b', null, 'Timeline'), c.tlDur ? h('small', null, `  ${U.r2(c.tlDur)} s · ${users.length} layer${users.length === 1 ? '' : 's'}`) : null),
-      open ? row(btn('Done', () => C.tlDone(), 'primary', 'check'), h('span.hint', null, 'The timeline shows its keys now.'))
-        : row(btn(c.tlDur ? 'Edit its timeline' : 'Animate on its timeline', () => C.tlEdit(c), '', 'frames'), W.info([`Opens a timeline of its own (${c.tlDur ? U.r2(c.tlDur) : 1} s, change it like any length). Key anything there: moves, bones, colors, frames, several layers at once.`, `Then dragging the knob from the ${C.motion(c) === 'y' ? 'top' : 'left'} (0 %) to the ${C.motion(c) === 'y' ? 'bottom' : 'right'} (100 %) plays it, on top of the layers' own animation. Key the knob to run it in your animation.`, line ? '' : 'It moves left–right once it has a timeline.'].filter(Boolean), 'Timeline controller')),
-      users.length && !open ? row(...users.slice(0, 6).map(x => btn(x.name, () => tree.select([x.id]), 'ghost')), btn('Clear', () => { users.forEach(x => { x.drv = x.drv.filter(L => !(L.tl && L.ctrl === c.id)); if (!x.drv.length) delete x.drv; }); delete c.tlDur; SB.commit(); }, 'ghost', 'trash')) : null);
+    if (c.toggle || c.frameSwitch) return null; const users = C.tlUsers(c), ed = S.project.ctlEdit, open = ed && ed.cid === c.id, mo = C.motion(c), line = mo === 'x' || mo === 'y' || mo === 'xy', box = mo === 'xy', A = C.tlAxes(c);
+    const len = A.map(a => c[a.dk] ? `${box ? a.name + ' ' : ''}${U.r2(c[a.dk])} s` : '').filter(Boolean).join(' · ');
+    const info = W.info([box ? 'A box has two timelines: left–right plays as the knob goes from the left (0 %) to the right (100 %), up–down from the top to the bottom. Moving the knob diagonally plays both, their changes add up.'
+      : `Opens a timeline of its own (${c.tlDur ? U.r2(c.tlDur) : 1} s, change it like any length). Key anything there: moves, bones, colors, frames, several layers at once.`,
+      box ? 'Key anything on each: moves, bones, colors, frames, several layers at once.' : `Then dragging the knob from the ${mo === 'y' ? 'top' : 'left'} (0 %) to the ${mo === 'y' ? 'bottom' : 'right'} (100 %) plays it, on top of the layers' own animation.`,
+      'Key the knob to run it in your animation. Double-click the knob on the stage to open its timeline.', line ? '' : 'It moves left–right once it has a timeline.'].filter(Boolean), 'Timeline controller');
+    const editBtns = box ? A.map(a => btn(open && ed.ax === a.ax ? `${a.name} (open)` : `Edit ${a.name.toLowerCase()}`, () => C.tlEdit(c, a.ax), open && ed.ax === a.ax ? 'primary' : '', a.ax === 'x' ? 'ctrltl' : 'frames'))
+      : [btn(c.tlDur ? 'Edit its timeline' : 'Animate on its timeline', () => C.tlEdit(c), '', 'ctrltl')];
+    return h('div.fxitem.ctl-tl', null, h('div.hd', null, h('b', null, box ? 'Timelines' : 'Timeline'), c.tlDur ? h('small', null, `  ${len} · ${users.length} layer${users.length === 1 ? '' : 's'}`) : null),
+      open ? row(...(box ? editBtns : []), btn('Done', () => C.tlDone(), 'primary', 'check'), box ? null : h('span.hint', null, 'The timeline shows its keys now.'))
+        : row(...editBtns, info),
+      users.length && !open ? row(...users.slice(0, 6).map(x => btn(x.name, () => tree.select([x.id]), 'ghost')), btn('Clear', () => { users.forEach(x => { x.drv = x.drv.filter(L => !(L.tl && L.ctrl === c.id)); if (!x.drv.length) delete x.drv; }); delete c.tlDur; delete c.tlDurY; SB.commit(); }, 'ghost', 'trash')) : null);
   }
   // ---------- the layers a controller moves: see them, pick them, take them out; add and edit several at once at one point
   /** The controller's points as a small map: the point being edited is big, recorded ones are filled. Clicking one picks it. */
@@ -828,7 +848,7 @@
       many ? { label: `Make a toggle controller (${items.length} layers, one point each)`, run: () => makeToggle(items) } : null,
       !many && hasFrames(o) ? { label: `Make a frame switch controller (${o.frames.length} frames, one point each)`, run: () => makeFrameSwitch(o) } : null,
       ...toggles.map(c => ({ label: `Add to the toggle “${c.name}”`, run: () => { items.forEach(x => { if (!c.toggle.includes(x.id)) c.toggle.push(x.id); }); rebuildToggle(c); SB.commit(); SB.toast(`${c.name} has ${c.toggle.length} points.`); } })),
-      { label: many ? 'Make them controllers' : 'Make it a controller', run: () => ctrlFromLayer(items) },
+      SB.targets && SB.targets.get() === 'web' ? { label: many ? 'Make them controllers' : 'Make it a controller', run: () => ctrlFromLayer(items) } : null, // only on Interactive screens: a layer the viewer drags
       { label: 'Drive with a controller', sub: driveItems(items).filter(Boolean) },
       { label: 'Follow', sub: consItems(items) }].filter(Boolean) };
     const bound = items.some(x => x.bind);
@@ -1051,7 +1071,8 @@
       h('button.linkbtn', { type: 'button', title: L.off ? 'This controller link is off. Select the controller' : 'Select this controller', onclick: () => c && tree.select([c.id]) }, SB.util.h('span', { html: SB.icon('ctrl') }), (c ? c.name : 'Missing controller') + (L.off ? ' (off)' : '')),
       W.iconBtn('target', 'Use another controller: pick it on the stage', () => pickController([o], k => { L.ctrl = k.id; L._rbf = null; SB.commit(); }, `Pick another controller for ${o.name}`), 'sm'),
       W.iconBtn('x', 'Stop using this controller', () => { o.drv = o.drv.filter(x => x !== L); if (pl) S.poseLink = null; SB.commit(); }, 'sm'));
-    return h('div.fxitem', null, head,
+    if (L.tl) return tlLinkItem(o, L, c, head);
+    return h('div.fxitem', null, head, SB.gamecheck ? SB.gamecheck.linkNote(o, L) : null, // made for game engines: what this link can't carry there
       FL.row(L, { k: 'space', label: 'Adds', type: 'seg', single: true, options: [['local', 'On top'], ['global', 'Exact']] }),
       FL.row(L, { k: 'blend', label: 'Between', type: 'seg', single: true, options: [['smooth', 'Smooth', 'Blends between the points as the controller moves'], ['hold', 'Snap', 'Jumps to the nearest point: no in-between (switches, frames, on/off)']], get: x => x.blend || 'smooth', set: (x, v) => { if (v === 'hold') x.blend = v; else delete x.blend; } }),
       o.frames && o.frames.length > 1 && C.varying(L).includes('frame') ? W.row('Frames', W.check(!!L.morph, 'Morph between frames', v => { if (v) L.morph = true; else delete L.morph; SB.commit(); }), W.info(['On: as the controller moves between two points with different drawing frames, the lines of one frame morph into the other (when they match one to one; otherwise they crossfade).', 'Off: the frame switches at the halfway point.'], 'Morph between frames')) : null,
@@ -1060,6 +1081,16 @@
         C.stateOf(L, pl.slot) && L.blend !== 'hold' ? W.row('', W.check(!!C.stateOf(L, pl.slot).snap, 'Snap to this point (no blending near it)', v => { const st = C.stateOf(L, pl.slot); if (v) st.snap = true; else delete st.snap; SB.commit(); })) : null, changedList(o, L)]
         : [note('Click a point, move or change the layer, then Save. The layer blends between the points as the controller moves.'), drivenChips(o, L), pointsTable(o, L, c)],
       FL.row(L, { label: 'Influence %', type: 'range', min: 0, max: 100, single: true, get: x => Math.round((x.amt ?? 1) * 100), set: (x, v) => x.amt = v / 100 }));
+  }
+  /** A timeline controller's link: only that it is connected, what it keys, and a way to its timeline (no points, blend or space: they don't apply). */
+  function tlLinkItem(o, L, c, head) {
+    const lab = SB.gamecheck ? P => SB.gamecheck.label(o, P) : P => P, box = c && C.isBoxTl(c), A = c ? C.tlAxes(c) : [];
+    const keys = A.map(a => ({ a, P: Object.keys(L[a.tk] || {}).filter(P => L[a.tk][P] && L[a.tk][P].length) })).filter(x => x.P.length);
+    head.querySelector('.linkbtn span').innerHTML = SB.icon(box ? 'ctrltlbox' : 'ctrltl');
+    return h('div.fxitem.tl-link', null, head, SB.gamecheck ? SB.gamecheck.linkNote(o, L) : null,
+      h('div.tl-link-ind', null, h('span', null, h('span.dot'), c ? 'Plays ' : 'Its controller is missing', c ? h('b', null, c.name) : null, c ? `’s timeline${box ? 's' : ''} as its knob moves` : ''),
+        ...keys.map(({ a, P }) => h('small', null, `${box ? a.name + ': ' : 'Keys: '}${P.slice(0, 5).map(x => lab(x)).join(', ')}${P.length > 5 ? ` +${P.length - 5}` : ''}`))),
+      c ? row(...A.map(a => btn(box ? `Open ${a.name.toLowerCase()}` : 'Open its timeline', () => C.tlEdit(c, a.ax), '', 'ctrltl'))) : null);
   }
   function consItem(o, c) {
     const tg = tree.find(c.target), bn = tg && tg.type === 'rig' && c.bone ? R.boneById(tg, c.bone) : null;
@@ -1100,7 +1131,7 @@
     if (cons.length) parts.push(h('div.subhead', null, 'Constraints'), ...cons.map(c => consItem(o, c)));
     parts.push(row(btn(drv.length ? 'Add a controller' : 'Drive with a controller', pick('Drive with', driveItems(items)), drv.length ? 'ghost' : '', 'ctrl'), btn(cons.length ? 'Add a constraint' : 'Follow…', pick('Follow', consItems(items)), 'ghost', 'link')));
     if (!drv.length && !cons.length) parts.push(note('A controller is a handle that changes this layer: record how it looks at a few points and it blends between them. A constraint makes it follow, look at or copy another layer.'));
-    else if (drv.length) parts.push(note('A point can hold position, size, rotation, opacity, colors, the shown frame, effect settings, bone angles and any other value you can keyframe.'));
+    else if (drv.length) parts.push(note(SB.gamecheck && SB.gamecheck.on() ? 'Made for game engines: a point can hold position, size, rotation, opacity, the shown frame, shown or hidden, and bone angles. Colors, shape sizes, text and effect settings can’t follow a controller there.' : 'A point can hold position, size, rotation, opacity, colors, the shown frame, effect settings, bone angles and any other value you can keyframe.'));
     return sec('Controls', parts, { key: 'controls', closed: !drv.length && !cons.length && !S.poseLink, badge: drv.length + cons.length ? h('span.badge', null, String(drv.length + cons.length)) : null });
   }
   function attachAll(items, r, bone) { let n = 0; items.forEach(x => { if (SB.types.get(x.type).visual && R.bindTo(x, r, bone, 'follow')) n++; }); if (n) { SB.commit(); SB.toast(`${n > 1 ? n + ' layers follow' : items[0].name + ' follows'} ${bone ? R.boneById(r, bone).name : 'the nearest bone of ' + r.name}.`); } }
@@ -1130,8 +1161,8 @@
   });
   function driveItems(items) {
     const others = tree.all().some(x => x.type === 'null' && !items.includes(x));
-    return [...Object.entries(C.CTYPES).filter(([k]) => k !== 'free' && k !== 'custom').map(([k, v]) => ({ label: 'New controller: ' + v.toLowerCase(), run: () => C.driveWithNew(items, k) })), { label: 'Design a controller…', run: () => SB.ctrlDesigner.open(null, items) },
-      { label: 'New timeline controller', title: 'Animate these layers on the controller’s own timeline; its knob plays it', run: () => { C.makeTl(items[0]); tree.select(items.map(x => x.id)); } },
+    return [{ label: 'New timeline controller', icon: 'ctrltl', title: 'Animate these layers on the controller’s own timeline; its knob plays it', run: () => { C.makeTl(items[0]); tree.select(items.map(x => x.id)); } }, '-',
+      ...Object.entries(C.CTYPES).filter(([k]) => k !== 'free' && k !== 'custom').map(([k, v]) => ({ label: 'New controller: ' + v.toLowerCase(), run: () => C.driveWithNew(items, k) })), { label: 'Design a controller…', run: () => SB.ctrlDesigner.open(null, items) },
       items[0].type !== 'rig' ? { label: 'Eyes follow a controller…', run: () => pickEyeRadius(items) } : null,
       others ? '-' : null, others ? { label: 'Pick a controller on the stage…', run: () => pickController(items, c => driveBy(items, c)) } : null];
   }

@@ -193,13 +193,24 @@
       pathOf(c, p || s.pts);
       if (an && !dash) BT().march(c, s, Tl, an);
       if (dash && !s.er) { const a = Math.max(0.2, dash.amt); c.setLineDash([s.s * 2.2 * a, s.s * 1.6 * a]); c.lineDashOffset = -dash.T * s.s * 6; }
-      (TEXTURES[s.tx] || TEXTURES.solid).draw(c, s, col, () => c.stroke(), p ? [p] : null);
+      (TEXTURES[s.tx] || TEXTURES.solid).draw(c, s, col, () => evenStroke(c, c.lineWidth), p ? [p] : null); // even on a stretched layer
       c.restore();
     }
     c.globalCompositeOperation = 'source-over';
   }
   /** The first len of line p, or (rev) its last len. */
   function trimTo(p, len, rev) { if (!rev) return G.trim(p, len); const r = []; for (let i = p.length - 2; i >= 0; i -= 2) r.push(p[i], p[i + 1]); const t = G.trim(r, len), out = []; for (let i = t.length - 2; i >= 0; i -= 2) out.push(t[i], t[i + 1]); return out; }
+  /** Stroke the path in c with an even width, like a vector app: a layer stretched one way (scx ≠ scy, a skew) would
+      otherwise stretch its outline too (thick on two sides, thin on the others). The path is already in screen space, so
+      it is stroked there with the width scaled by the layer's smaller scale: stretching one way keeps the outline as it
+      was, and uniform scaling looks the same as before. */
+  function evenStroke(c, w) {
+    if (['game', 'blender'].includes(SB.state.project && SB.state.project.target)) return c.stroke(); // for a game (or Blender) the outline stretches with the layer, as it will in the engine
+    const m = c.getTransform(), sx = Math.hypot(m.a, m.b), sy = Math.hypot(m.c, m.d);
+    if (!(sx > 0 && sy > 0) || (Math.abs(sx - sy) <= 0.01 * Math.max(sx, sy) && Math.abs(m.a * m.c + m.b * m.d) <= 0.01 * sx * sy) || typeof c.strokeStyle !== 'string') return c.stroke();
+    const k = Math.min(sx, sy), dash = c.getLineDash(), off = c.lineDashOffset;
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.lineWidth = w * k; if (dash.length) { c.setLineDash(dash.map(x => x * k)); c.lineDashOffset = off * k; } c.stroke(); c.restore();
+  }
   function drawPath(c, s, opt, budget, fillA, T) {
     const { tint, boil, map, dash } = opt, col = tint || (s.c && paintOf(c, s)), fill = s.fc ? tint || paintOf(c, s, 'fc') : null; // (a path with no fill stays a line, also when drawn as a silhouette: Fill's region finder, masks)
     const simple = !boil && !map && budget === Infinity; let trimmed = null;
@@ -232,7 +243,7 @@
       }
       if (s.dash) c.setLineDash(s.dash); else if (bs.an) BT().march(c, s, Tl, scaleAn(bs.an, opt.amt));
       if (dash) { const a = Math.max(0.2, dash.amt); c.setLineDash([s.s * 2.2 * a, s.s * 1.6 * a]); c.lineDashOffset = -dash.T * s.s * 6; }
-      (TEXTURES[s.tx] || TEXTURES.solid).draw(c, s, col, () => c.stroke(), trimmed || (!simple ? G.lines(s).map(L => map ? G.mapList(G.densify(L), map) : L) : G.lines(s)));
+      (TEXTURES[s.tx] || TEXTURES.solid).draw(c, s, col, () => evenStroke(c, c.lineWidth), trimmed || (!simple ? G.lines(s).map(L => map ? G.mapList(G.densify(L), map) : L) : G.lines(s)));
     } else if (budget < Infinity) budget -= G.lines(s).reduce((q, L) => q + G.length(L), 0);
     c.restore();
     return budget;

@@ -75,6 +75,7 @@
 "js/rig/actseq.js",
 "js/rig/controls.js",
 "js/rig/designer.js",
+"js/rig/gamecheck.js",
 "js/rig/library.js",
 "js/rig/physics.js",
 "js/rig/rig.js",

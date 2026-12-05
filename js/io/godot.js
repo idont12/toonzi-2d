@@ -6,10 +6,13 @@
      rigs         Skeleton2D with Bone2D bones (segmented bones are chains); bending layers are Polygon2D
                   skinned to them with the same weights; a layer that only rides on a bone hangs on it
                   with a RemoteTransform2D, so posing the bones in Godot moves it
-     controllers  Node2D (empty), animated
+     controllers  Node2D with storyboard_controller.gd: the animations hold what they do (baked), and key "anim_at" (where
+                  they put it); moving it away from there adds the change of its grid of poses on top
+     effects      Change color, Black & white, Rainbow: a ShaderMaterial (toonzi_fx.gdshader) on the picture, values keyed
      particles    CPUParticles2D with the layer's settings (and a white particle picture it tints)
      animation    one AnimationPlayer; every chosen screen is one animation in it (baked frame by frame),
-                  plus RESET with the starting pose
+                  plus RESET with the starting pose. A value that jumps (a Hold key, a flip) holds until the next frame.
+     opt.flat     every screen as a flipbook: one Sprite2D stepping through sheets of whole-screen pictures
    Godot's 2D space is the stage's: pixels, y down, so values carry over as they are.
    SB.godot.build(screens, { fps, base, prog }) → { files, warnings } */
 'use strict';
@@ -103,11 +106,12 @@ func _physics_process(_dt: float) -> void:
   const CTRL_GD = `@tool
 extends Node2D
 ## Toonzi 2D: a controller that drives the rig, in the editor and in the game.
-## Move this node (drag it in the editor, animate it, or set its position from your own scripts) and what it
-## drives follows, like in Toonzi 2D. It blends the poses recorded with the controller at each spot
-## of its box or line (row by row from the top), after the AnimationPlayer, so it works while animations play:
-## with "adds" (parts & 8) the change goes on top of the animation, otherwise it replaces it. Drawings it
-## switches (frames, shown or hidden, fading) take the nearest spot. Its box is drawn in the editor only.
+## Move this node (drag it in the editor, or set its position from your own scripts) and what it drives
+## follows, like in Toonzi 2D. It blends the poses recorded with the controller at each spot of its box or
+## line (row by row from the top). The animations already hold what the controller does where they put it
+## ("anim_at", keyed with it): only moving it away from there changes anything, and that change goes on top
+## of the animation (several controllers add up). Drawings it switches (frames, shown or hidden, fading)
+## take the nearest spot. Its box is drawn in the editor only.
 
 @export var targets: Array = []
 @export var parts := PackedInt32Array()
@@ -123,6 +127,8 @@ extends Node2D
 @export var rows := 1
 @export var half := Vector2(100, 100)
 @export var rest := Vector2.ZERO
+## Where the playing animation puts this controller (the animations key it): the poses there are already in them
+@export var anim_at := Vector2(INF, INF)
 @export_range(0.0, 1.0) var weight := 1.0
 ## How it is drawn in the editor: 0 its box or line, 1 a circle, 2 just the knob (it moves freely)
 @export var look := 0
@@ -133,9 +139,9 @@ var _show_nodes: Array = []
 var _fade_nodes: Array = []
 var _frame_nodes: Array = []
 var _last := Vector2(INF, INF)
-# what the controller wrote last time, and what was there before it: so an added change never piles up
-var _wrote: Array = []
-var _base: Array = []
+# per driven node (shared by every controller): what was there before the controllers moved it (base), what
+# they wrote (wrote) and each controller's change (d), so changes add up and never pile up
+static var _shared := {}
 
 func _ready() -> void:
 \tprocess_priority = 100 # after the AnimationPlayer
@@ -149,74 +155,78 @@ func _process(_delta: float) -> void:
 \t\tqueue_redraw()
 \tapply()
 
-## Pose what it drives for where the controller is now.
+## Pose what it drives for where the controller is now (compared with where the animation puts it).
 func apply() -> void:
-\tif weight <= 0.0:
-\t\treturn
 \tvar cols := maxi(columns, 1)
 \tvar rws := maxi(rows, 1)
+\tvar at := anim_at if is_finite(anim_at.x) and is_finite(anim_at.y) else rest
+\tvar f := _spot(position, cols, rws)
+\tvar f0 := _spot(at, cols, rws)
+\t_apply_poses(cols, rws, f, f0)
+\t_apply_looks(cols, rws, f, f0)
+
+## Where p is on the grid of spots (column, row as fractions).
+func _spot(p: Vector2, cols: int, rws: int) -> Vector2:
 \tvar u := 0.0
 \tvar v := 0.0
 \tif half.x > 0.0:
-\t\tu = clampf((position.x - rest.x) / half.x, -1.0, 1.0)
+\t\tu = clampf((p.x - rest.x) / half.x, -1.0, 1.0)
 \tif half.y > 0.0:
-\t\tv = clampf((position.y - rest.y) / half.y, -1.0, 1.0)
-\tvar fx := (u + 1.0) * 0.5 * float(cols - 1)
-\tvar fy := (v + 1.0) * 0.5 * float(rws - 1)
-\t_apply_poses(cols, rws, fx, fy)
-\t_apply_looks(cols, rws, fx, fy)
+\t\tv = clampf((p.y - rest.y) / half.y, -1.0, 1.0)
+\treturn Vector2((u + 1.0) * 0.5 * float(cols - 1), (v + 1.0) * 0.5 * float(rws - 1))
 
-func _apply_poses(cols: int, rws: int, fx: float, fy: float) -> void:
+func _apply_poses(cols: int, rws: int, f: Vector2, f0: Vector2) -> void:
 \tvar n := targets.size()
 \tif n == 0 or poses.size() < cols * rws * n * 5:
 \t\treturn
 \tif _nodes.size() != n:
 \t\t_nodes.clear()
-\t\t_wrote.clear()
-\t\t_base.clear()
 \t\tfor p in targets:
 \t\t\t_nodes.append(get_node_or_null(p))
-\t\t\t_wrote.append(null)
-\t\t\t_base.append(null)
-\tvar fx0 := 0.5 * float(cols - 1)
-\tvar fy0 := 0.5 * float(rws - 1)
+\tvar me := get_instance_id()
 \tfor i in n:
 \t\tvar nd = _nodes[i]
-\t\tif nd == null or i >= parts.size():
+\t\tif nd == null or not is_instance_valid(nd) or i >= parts.size():
 \t\t\tcontinue
 \t\tvar pt: int = parts[i]
-\t\tvar s := _sample(cols, rws, roundf(fx), roundf(fy), i, n) if pt & 16 else _sample(cols, rws, fx, fy, i, n)
-\t\tif pt & 8:
-\t\t\tvar c := _sample(cols, rws, fx0, fy0, i, n)
-\t\t\tvar cur := [nd.position, nd.rotation, nd.scale]
-\t\t\tvar b = _base[i]
-\t\t\tvar w = _wrote[i]
-\t\t\tif b == null:
-\t\t\t\tb = cur.duplicate()
-\t\t\telse:
-\t\t\t\tif not cur[0].is_equal_approx(w[0]):
-\t\t\t\t\tb[0] = cur[0]
-\t\t\t\tif not is_equal_approx(cur[1], w[1]):
-\t\t\t\t\tb[1] = cur[1]
-\t\t\t\tif not cur[2].is_equal_approx(w[2]):
-\t\t\t\t\tb[2] = cur[2]
-\t\t\t_base[i] = b
-\t\t\tif pt & 1:
-\t\t\t\tnd.position = b[0] + Vector2(s[0] - c[0], s[1] - c[1]) * weight
-\t\t\tif pt & 2:
-\t\t\t\tnd.rotation = b[1] + wrapf(s[2] - c[2], -PI, PI) * weight
-\t\t\tif pt & 4:
-\t\t\t\tvar kx: float = s[3] / c[3] if absf(c[3]) > 0.00001 else 1.0
-\t\t\t\tvar ky: float = s[4] / c[4] if absf(c[4]) > 0.00001 else 1.0
-\t\t\t\tnd.scale = Vector2(b[2].x * lerpf(1.0, kx, weight), b[2].y * lerpf(1.0, ky, weight))
-\t\t\t_wrote[i] = [nd.position, nd.rotation, nd.scale]
-\t\t\tcontinue
-\t\tif pt & 1:
-\t\t\tnd.position = nd.position.lerp(Vector2(s[0], s[1]), weight)
-\t\tif pt & 2:
-\t\t\tnd.rotation = lerp_angle(nd.rotation, s[2], weight)
-\t\tif pt & 4:
-\t\t\tnd.scale = nd.scale.lerp(Vector2(s[3], s[4]), weight)
+\t\tvar snap := (pt & 16) != 0
+\t\tvar s := _sample(cols, rws, roundf(f.x) if snap else f.x, roundf(f.y) if snap else f.y, i, n)
+\t\tvar c := _sample(cols, rws, roundf(f0.x) if snap else f0.x, roundf(f0.y) if snap else f0.y, i, n)
+\t\tvar kx: float = s[3] / c[3] if absf(c[3]) > 0.00001 else 1.0
+\t\tvar ky: float = s[4] / c[4] if absf(c[4]) > 0.00001 else 1.0
+\t\tvar d := [Vector2(s[0] - c[0], s[1] - c[1]) * weight if pt & 1 else Vector2.ZERO, wrapf(s[2] - c[2], -PI, PI) * weight if pt & 2 else 0.0, Vector2(lerpf(1.0, kx, weight), lerpf(1.0, ky, weight)) if pt & 4 else Vector2.ONE]
+\t\tvar key: int = nd.get_instance_id()
+\t\tif not _shared.has(key):
+\t\t\t_shared[key] = { "d": {} }
+\t\tvar sh: Dictionary = _shared[key]
+\t\tvar cur := [nd.position, nd.rotation, nd.scale]
+\t\tif not sh.has("wrote"):
+\t\t\tsh["base"] = cur.duplicate()
+\t\telse:
+\t\t\tvar w: Array = sh["wrote"]
+\t\t\tvar b: Array = sh["base"]
+\t\t\tif not cur[0].is_equal_approx(w[0]):
+\t\t\t\tb[0] = cur[0]
+\t\t\tif not is_equal_approx(cur[1], w[1]):
+\t\t\t\tb[1] = cur[1]
+\t\t\tif not cur[2].is_equal_approx(w[2]):
+\t\t\t\tb[2] = cur[2]
+\t\tsh["d"][me] = d
+\t\tvar base: Array = sh["base"]
+\t\tvar P: Vector2 = base[0]
+\t\tvar R: float = base[1]
+\t\tvar S: Vector2 = base[2]
+\t\tfor e in sh["d"].values():
+\t\t\tP += e[0]
+\t\t\tR += e[1]
+\t\t\tS *= e[2]
+\t\tif not nd.position.is_equal_approx(P):
+\t\t\tnd.position = P
+\t\tif not is_equal_approx(nd.rotation, R):
+\t\t\tnd.rotation = R
+\t\tif not nd.scale.is_equal_approx(S):
+\t\t\tnd.scale = S
+\t\tsh["wrote"] = [nd.position, nd.rotation, nd.scale]
 
 ## The values of target i blended from the four spots around (fx, fy): [x, y, rotation, scale x, scale y].
 func _sample(cols: int, rws: int, fx: float, fy: float, i: int, n: int) -> Array:
@@ -239,8 +249,24 @@ func _sample(cols: int, rws: int, fx: float, fy: float, i: int, n: int) -> Array
 \t\tout[4] += w[k] * poses[b + 4]
 \treturn out
 
-func _apply_looks(cols: int, rws: int, fx: float, fy: float) -> void:
-\tvar spot := clampi(roundi(fy), 0, rws - 1) * cols + clampi(roundi(fx), 0, cols - 1)
+## A switch (shown, frame, fade) of node nd: the animation's own value, or the nearest spot's when the controller is away from where the animation puts it.
+func _look(nd: Object, prop: String, state, use: bool):
+\tvar key := str(nd.get_instance_id()) + ":" + prop
+\tif not _shared.has(key):
+\t\t_shared[key] = {}
+\tvar sh: Dictionary = _shared[key]
+\tvar cur: Variant = nd.get(prop)
+\tif not sh.has("wrote") or cur != sh["wrote"]:
+\t\tsh["base"] = cur
+\tvar out = state if use else sh["base"]
+\tif out != cur:
+\t\tnd.set(prop, out)
+\tsh["wrote"] = nd.get(prop)
+
+func _apply_looks(cols: int, rws: int, f: Vector2, f0: Vector2) -> void:
+\tvar spot := clampi(roundi(f.y), 0, rws - 1) * cols + clampi(roundi(f.x), 0, cols - 1)
+\tvar spot0 := clampi(roundi(f0.y), 0, rws - 1) * cols + clampi(roundi(f0.x), 0, cols - 1)
+\tvar away := spot != spot0 and weight > 0.0
 \tvar m := shows.size()
 \tif m > 0 and show_states.size() >= cols * rws * m:
 \t\tif _show_nodes.size() != m:
@@ -249,8 +275,8 @@ func _apply_looks(cols: int, rws: int, fx: float, fy: float) -> void:
 \t\t\t\t_show_nodes.append(get_node_or_null(p))
 \t\tfor j in m:
 \t\t\tvar nd = _show_nodes[j]
-\t\t\tif nd != null:
-\t\t\t\tnd.visible = show_states[spot * m + j] == 1
+\t\t\tif nd != null and is_instance_valid(nd):
+\t\t\t\t_look(nd, "visible", show_states[spot * m + j] == 1, away)
 \tvar fm := frame_nodes.size()
 \tif fm > 0 and frame_states.size() >= cols * rws * fm:
 \t\tif _frame_nodes.size() != fm:
@@ -259,10 +285,9 @@ func _apply_looks(cols: int, rws: int, fx: float, fy: float) -> void:
 \t\t\t\t_frame_nodes.append(get_node_or_null(p))
 \t\tfor j in fm:
 \t\t\tvar nd = _frame_nodes[j]
-\t\t\tif nd != null and nd is Sprite2D:
+\t\t\tif nd != null and is_instance_valid(nd) and nd is Sprite2D:
 \t\t\t\tvar fr: int = frame_states[spot * fm + j]
-\t\t\t\tif fr >= 0 and fr < nd.hframes * nd.vframes and nd.frame != fr:
-\t\t\t\t\tnd.frame = fr
+\t\t\t\t_look(nd, "frame", fr, away and fr >= 0 and fr < nd.hframes * nd.vframes)
 \tvar k := fades.size()
 \tif k > 0 and fade_states.size() >= cols * rws * k:
 \t\tif _fade_nodes.size() != k:
@@ -272,10 +297,10 @@ func _apply_looks(cols: int, rws: int, fx: float, fy: float) -> void:
 \t\tfor j in k:
 \t\t\tvar nd = _fade_nodes[j]
 \t\t\tvar a: float = fade_states[spot * k + j]
-\t\t\tif nd != null and a >= 0.0 and j < fade_props.size():
+\t\t\tif nd != null and is_instance_valid(nd) and j < fade_props.size():
 \t\t\t\tvar col: Color = nd.get(fade_props[j])
-\t\t\t\tcol.a = lerpf(col.a, a, weight)
-\t\t\t\tnd.set(fade_props[j], col)
+\t\t\t\tcol.a = a
+\t\t\t\t_look(nd, fade_props[j], col, away and a >= 0.0)
 
 func _draw() -> void:
 \tif not Engine.is_editor_hint():
@@ -297,28 +322,80 @@ func _draw() -> void:
 \tif label != "":
 \t\tdraw_string(ThemeDB.fallback_font, o - half + Vector2(0, -6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, c)
 `;
+  /** Effects done on the sprite (Change color, Black & white, Rainbow): the same math as the editor (canvas "color" blend, CSS filters). */
+  const FX_GDSHADER = `shader_type canvas_item;
+// Toonzi 2D: Change color, Black & white and Rainbow, worked out on the sprite. The animations key these values,
+// so the layer keeps its bones, controllers and keyframes.
+uniform vec4 tint_color : source_color = vec4(1.0);
+uniform float tint_amount : hint_range(0.0, 1.0) = 0.0;
+uniform int tint_mode = 0; // 0 replaces the color, 1 tints (keeps light and shade), 2 multiplies
+uniform float gray : hint_range(0.0, 1.0) = 0.0;
+uniform float hue = 0.0; // degrees
+
+float lum(vec3 c) { return dot(c, vec3(0.3, 0.59, 0.11)); }
+vec3 set_lum(vec3 c, float l) {
+	c += l - lum(c);
+	float L = lum(c), n = min(min(c.r, c.g), c.b), x = max(max(c.r, c.g), c.b);
+	if (n < 0.0) c = L + (c - L) * L / (L - n);
+	if (x > 1.0) c = L + (c - L) * (1.0 - L) / (x - L);
+	return c;
+}
+
+void fragment() {
+	vec3 c = COLOR.rgb;
+	if (tint_amount > 0.0) {
+		vec3 t = tint_color.rgb;
+		if (tint_mode == 1) { t = set_lum(tint_color.rgb, lum(c)); }
+		else if (tint_mode == 2) { t = c * tint_color.rgb; }
+		c = mix(c, t, clamp(tint_amount, 0.0, 1.0));
+	}
+	if (gray > 0.0) { c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), clamp(gray, 0.0, 1.0)); }
+	if (hue != 0.0) {
+		float a = radians(hue), cs = cos(a), sn = sin(a);
+		mat3 m = mat3(vec3(0.213 + cs * 0.787 - sn * 0.213, 0.213 - cs * 0.213 + sn * 0.143, 0.213 - cs * 0.213 - sn * 0.787),
+			vec3(0.715 - cs * 0.715 - sn * 0.715, 0.715 + cs * 0.285 + sn * 0.140, 0.715 - cs * 0.715 + sn * 0.715),
+			vec3(0.072 - cs * 0.072 + sn * 0.928, 0.072 - cs * 0.072 - sn * 0.283, 0.072 + cs * 0.928 + sn * 0.072));
+		c = clamp(m * c, 0.0, 1.0);
+	}
+	COLOR.rgb = c;
+}
+`;
+  /** A layer's shader values per frame (track.fx from js/io/engines.js), gaps filled: { ta, tc: [r, g, b], tm, gray, hue (unwrapped) }. */
+  function fxSeries(tr, n) {
+    const out = []; let last = { ta: 0, tc: [1, 1, 1], tm: 0, gray: 0, hue: 0 };
+    for (let i = 0; i < n; i++) { const v = tr && tr.fx && tr.fx[i]; if (v) last = { ta: v.ta, tc: v.tc ? B.rgba(v.tc).slice(0, 3) : last.tc, tm: v.tm ?? last.tm, gray: v.gray, hue: v.hue }; out.push(last); }
+    const h = B.unwrap(out.map(v => v.hue)); return out.map((v, i) => Object.assign({}, v, { hue: h[i] }));
+  }
   async function build(screens, opt) {
-    const G = await E.collect(screens, opt), fps = G.fps, base = opt.base || 'animation', warnings = new Set(G.warnings);
+    const G = await E.collect(screens, Object.assign({}, opt, { shaderFx: opt.shaderFx !== false })), fps = G.fps, base = opt.base || 'animation', warnings = new Set(G.warnings); // effects a shader can do: on the sprite (toonzi_fx.gdshader)
     if (opt.prog) opt.prog(0.75, 'Building the Godot scene…');
     const ext = [], subs = [], files = [], dir = U.slug(base); let resN = 0;
     // ---------- pictures: each layer's drawing frames on one sheet (a grid the Sprite2D steps through with "frame"),
     // and every sheet packed into atlas pages (one texture for many layers: fewer files, fewer draw calls)
-    const sheets = new Map(); // nd.key → { cv, cols, rows, cw, ch, x0, y0, k, index: Map(frame → cell), page, ax, ay }
+    const sheets = new Map(); // nd.key → { parts: [{ cv, page, ax, ay }], per, cols, rows, cw, ch, x0, y0, k, index: Map(frame → cell) }
     function sheetOf(nd, pics) {
       if (sheets.has(nd.key)) return sheets.get(nd.key);
       pics = pics.slice().sort((a, b) => a.f - b.f); const k = Math.min(...pics.map(p => p.k));
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const p of pics) { x0 = Math.min(x0, p.x0); y0 = Math.min(y0, p.y0); x1 = Math.max(x1, p.x0 + p.w); y1 = Math.max(y1, p.y0 + p.h); }
-      // a near-square grid; a sheet that would pass 4096 px is drawn smaller (Godot's textures stop at 16384, and big pages load slowly)
-      const n = pics.length, w0 = Math.max(1, (x1 - x0) * k), h0 = Math.max(1, (y1 - y0) * k), cols = Math.max(1, Math.min(n, Math.round(Math.sqrt(n * h0 / w0)) || 1)), rows = Math.ceil(n / cols);
-      const fit = Math.min(1, 4096 / (cols * w0), 4096 / (rows * h0)); let kk = k * fit; const cw = Math.max(1, Math.ceil((x1 - x0) * kk)), ch = Math.max(1, Math.ceil((y1 - y0) * kk));
-      const cv = U.h('canvas', { width: cols * cw, height: rows * ch }), c = cv.getContext('2d'); if (nd.pixel) c.imageSmoothingEnabled = false;
-      pics.forEach((p, i) => c.drawImage(p.cv, (i % cols) * cw + (p.x0 - x0) * kk, Math.floor(i / cols) * ch + (p.y0 - y0) * kk, p.w * kk, p.h * kk));
-      const sh = { cv, cols, rows, cw, ch, x0, y0, k: kk, index: new Map(pics.map((p, i) => [p.f, i])) }; sheets.set(nd.key, sh); return sh;
+      // a near-square grid up to 4096 px (Godot's textures stop at 16384, and big pages load slowly); more frames than fit go on
+      // more sheets of the same grid (the Sprite2D switches texture and region with them), so no picture is drawn smaller than it is
+      const n = pics.length, M = 4096, w0 = Math.max(1, (x1 - x0) * k), h0 = Math.max(1, (y1 - y0) * k), kk = k * Math.min(1, M / w0, M / h0);
+      const cw = Math.max(1, Math.ceil((x1 - x0) * kk)), ch = Math.max(1, Math.ceil((y1 - y0) * kk)), fitC = Math.max(1, Math.floor(M / cw)), fitR = Math.max(1, Math.floor(M / ch));
+      let cols, rows; if (n <= fitC * fitR) { cols = Math.max(1, Math.min(n, fitC, Math.round(Math.sqrt(n * ch / cw)) || 1)); rows = Math.ceil(n / cols); if (rows > fitR) { rows = fitR; cols = Math.ceil(n / rows); } } else { cols = fitC; rows = fitR; }
+      const per = cols * rows, parts = [];
+      for (let s0 = 0; s0 < n; s0 += per) {
+        const cv = U.h('canvas', { width: cols * cw, height: rows * ch }), c = cv.getContext('2d'); if (nd.pixel) c.imageSmoothingEnabled = false;
+        pics.slice(s0, s0 + per).forEach((p, i) => c.drawImage(p.cv, (i % cols) * cw + Math.round((p.x0 - x0) * kk), Math.floor(i / cols) * ch + Math.round((p.y0 - y0) * kk), p.w * kk, p.h * kk));
+        parts.push({ cv });
+      }
+      const sh = { parts, per, cols, rows, cw, ch, x0, y0, k: kk, index: new Map(pics.map((p, i) => [p.f, i])) }; sheets.set(nd.key, sh); return sh;
     }
-    const cellOf = (sh, f) => sh.index.has(f) ? sh.index.get(f) : 0;
+    /** A frame's cell on its sheet, and which sheet it is on. */
+    const cellOf = (sh, f) => (sh.index.has(f) ? sh.index.get(f) : 0) % sh.per, partOf = (sh, f) => sh.parts[Math.floor((sh.index.has(f) ? sh.index.get(f) : 0) / sh.per)];
+    const regionOf = (sh, pt) => `Rect2(${pt.ax}, ${pt.ay}, ${sh.cols * sh.cw}, ${sh.rows * sh.ch})`;
     /** Pack the sheets into atlas pages (shelves, up to 4096 px); each page becomes one PNG and one Texture2D. */
     function packAtlas() {
-      const list = [...sheets.values()].sort((a, b) => b.cv.height - a.cv.height), MAX = 4096, PAD = 2;
+      const list = [...sheets.values()].flatMap(x => x.parts).sort((a, b) => b.cv.height - a.cv.height), MAX = 4096, PAD = 2;
       const area = list.reduce((t, x) => t + (x.cv.width + PAD) * (x.cv.height + PAD), 0); let W = 256; while (W < MAX && W * W < area * 1.25) W *= 2; W = Math.min(MAX, Math.max(W, ...list.map(x => Math.min(MAX, x.cv.width + PAD))));
       const pages = []; let pg = null, sx = 0, sy = 0, sh = 0;
       for (const x of list) {
@@ -378,7 +455,7 @@ func _draw() -> void:
         g.carry = (c, i) => { const sk = gnode.get(G.byKey.get(s.joints[0]).rig), W = sk && sk.world(c, i); return W && g.restInv ? W.multiply(g.restInv).multiply(s.M0) : s.M0; };
         const ssh = sheetOf(nd, [pic]); g.skinSheet = ssh; // its UVs point into the atlas page (known once the atlas is packed)
         g.props.push(`polygon = PackedVector2Array(${s.verts.map(([x, y]) => `${f(x)}, ${f(y)}`).join(', ')})`,
-          () => `uv = PackedVector2Array(${s.verts.map(([x, y]) => `${f(ssh.ax + (x - ssh.x0) * ssh.k)}, ${f(ssh.ay + (y - ssh.y0) * ssh.k)}`).join(', ')})`,
+          () => `uv = PackedVector2Array(${s.verts.map(([x, y]) => `${f(ssh.parts[0].ax + (x - ssh.x0) * ssh.k)}, ${f(ssh.parts[0].ay + (y - ssh.y0) * ssh.k)}`).join(', ')})`,
           `polygons = [${chunk(s.tris, 3).map(t => `PackedInt32Array(${t.join(', ')})`).join(', ')}]`);
         gnode.set(nd.key, g); return;
       }
@@ -419,6 +496,8 @@ func _draw() -> void:
     }
     const chunk = (a, n) => { const out = []; for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n)); return out; };
     for (const nd of sortBack(kids.get(null) || [])) place(nd, root);
+    const pages = packAtlas(); // every sheet is made by now: their places in the atlas are known to the animations
+    const texOf = pt => `ExtResource(${q(pages[pt.page].id)})`;
     // the engine's own physics (Export › Physics): a script on each body or surface, and the screen's edges
     if (G.physics && G.physics.keys.size) {
       ext.push('[ext_resource type="Script" path="toonzi_physics.gd" id="phys_script"]'); files.push({ name: `${dir}/toonzi_physics.gd`, data: new TextEncoder().encode(PHYS_GD) });
@@ -429,6 +508,12 @@ func _draw() -> void:
       if (ph.edges !== 'none') { const e = mk(root, 'Screen edges', 'Node2D'); e.props.push('script = ExtResource("phys_script")', 'mode = 2', ...common, `walls = ${ph.edges === 'box'}`); }
     }
     const all = []; (function w(g) { for (const c of g.kids) { all.push(c); w(c); } })(root);
+    // effects a shader does (Change color, Black & white, Rainbow): a ShaderMaterial of its own on the layer's picture, its values keyed
+    for (const g of all) { const at = g.nd && g.nd.fx && g.nd.kind === 'layer' ? (g.pic || (g.skinned ? g : null)) : null; if (!at) continue;
+      if (!ext.some(x => x.includes('id="fx_shader"'))) { ext.push('[ext_resource type="Shader" path="toonzi_fx.gdshader" id="fx_shader"]'); files.push({ name: `${dir}/toonzi_fx.gdshader`, data: new TextEncoder().encode(FX_GDSHADER) }); }
+      const id = `fxm_${++resN}`, s0 = fxSeries(G.clips[0].tracks.get(g.nd.key), G.clips[0].n)[0];
+      subs.push(`[sub_resource type="ShaderMaterial" id="${id}"]`, 'resource_local_to_scene = true', 'shader = ExtResource("fx_shader")', `shader_parameter/tint_color = Color(${s0.tc.map(f).join(', ')}, 1)`, `shader_parameter/tint_amount = ${fl(s0.ta)}`, `shader_parameter/tint_mode = ${s0.tm}`, `shader_parameter/gray = ${fl(s0.gray)}`, `shader_parameter/hue = ${fl(s0.hue)}`, '');
+      at.props.push(`material = SubResource("${id}")`); g.fxAt = at; }
     const relPath = (from, to) => { const a = from.path === '.' ? [] : from.path.split('/'), b = to.path === '.' ? [] : to.path.split('/'); let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return [...a.slice(i).map(() => '..'), ...b.slice(i)].join('/') || '.'; };
 
     // ---------- per frame local values
@@ -478,25 +563,28 @@ func _draw() -> void:
     // which properties move in any screen: those get keys in every animation, so switching animations never leaves a value behind
     const props = new Map(); // g → Set('position'|'rotation'|'scale'|'visible'|'modulate'|'frames')
     const bodyOf = g => g.nd && g.nd.body && g.nd.body.mode === 'body'; // the engine moves its bodies: no position or rotation keys
+    // shader values: [name, value of a frame, written as] (tint_mode switches; the others blend from frame to frame)
+    const FXP = [['tint_amount', v => v.ta, x => fl(x)], ['tint_color', v => v.tc, x => `Color(${x.map(f).join(', ')}, 1)`], ['tint_mode', v => v.tm, x => String(x)], ['gray', v => v.gray, x => fl(x)], ['hue', v => v.hue, x => fl(x)]];
     const series = new Map(); // `${clipIndex}` → Map(g → { L: [], vis: [], a: [], fi: [] })
     G.clips.forEach((c, ci) => {
       const m = new Map(); series.set(ci, m);
       for (const g of animated) {
         const tr = c.tracks.get(g.nd.key), L = [], vis = [], a = [], fi = [], em = [];
         for (let i = 0; i < c.n; i++) { L.push(g.ridden ? null : localAt(g, c, i)); vis.push(!!(tr && tr.on[i])); a.push(tr ? U.clamp(tr.a[i] || 0, 0, 1) : 0); fi.push(tr ? tr.fi[i] || 0 : 0); em.push(!(tr && tr.em && tr.em[i] === false)); }
-        m.set(g, { L: E.filled(L), vis, a, fi, em, here: !!tr });
+        m.set(g, { L: E.steady(E.filled(L)), vis, a, fi, em, here: !!tr, fx: g.fxAt ? fxSeries(tr, c.n) : null }); // a flip stays a flip (negative scale), never a half turn
         const P = props.get(g) || new Set(); props.set(g, P);
         if (c.pose) continue; // pose grids live in their controller; the controllers stay free to move while an animation plays
-        const L0g = L0.get(g), Lf = E.filled(L);
+        const L0g = L0.get(g), Lf = m.get(g).L;
         if (L0g && Lf[0]) { if (!bodyOf(g) && Lf.some(l => Math.abs(l.x - L0g.x) > 0.01 || Math.abs(l.y - L0g.y) > 0.01)) P.add('position'); if (!bodyOf(g) && Lf.some(l => Math.abs(l.rot - L0g.rot) > 0.01)) P.add('rotation'); if (Lf.some(l => Math.abs(l.sx - L0g.sx) > 1e-4 || Math.abs(l.sy - L0g.sy) > 1e-4)) P.add('scale'); }
         if (g.alpha || g.nd.kind === 'layer') { if (vis.some(v => !v)) P.add('visible'); if (a.some((x, i) => vis[i] && Math.abs(x - 1) > 0.004)) P.add('modulate'); }
         if (g.sheet && g.sheet.index.size > 1 && (new Set(fi).size > 1 || (tr && tr.fev))) P.add('frames');
         if (g.nd.kind === 'particles' && em.some(x => x !== em[0] || !x)) P.add('emitting'); // Emitting, keyed: the node starts and stops
+        const fx = m.get(g).fx; if (fx) { const v0 = fx[0]; FXP.forEach(([k, get]) => { if (fx.some(v => JSON.stringify(get(v)) !== JSON.stringify(get(v0)))) P.add('fx:' + k); }); } // shader values that change
       }
     });
     const vec = (x, y) => `Vector2(${f(x)}, ${f(y)})`;
-    function valueTrack(path, prop, times, values, discrete) {
-      tracks.push({ path: `${path}:${prop}`, interp: discrete ? 0 : 1, update: discrete ? 1 : 0, times, values });
+    function valueTrack(path, prop, times, values, discrete, trans) { // trans: per key (1 linear, 0 holds until the next key)
+      tracks.push({ path: prop ? `${path}:${prop}` : path, interp: discrete ? 0 : 1, update: discrete ? 1 : 0, times, values, trans });
     }
     function animOf(c, ci) {
       tracks.length = 0; const m = series.get(ci), times = i => f(i / fps), lastT = c.n / fps;
@@ -504,25 +592,35 @@ func _draw() -> void:
         if (c.pose && g.nd && g.nd.kind === 'ctrl') continue; // a pose never moves the controllers
         const P = props.get(g), s = m.get(g); if (!P.size) continue;
         const base = L0.get(g) || { x: 0, y: 0, rot: 0, sx: 1, sy: 1 }, L = s.L.map(l => l || base), end = arr => arr.concat([arr[arr.length - 1]]); // a last key at the end holds the value
-        const keep = vals => B.simplify(vals, 0.01);
-        if (P.has('position')) { const v = end(L.map(l => [l.x, l.y])), k = keep(v); valueTrack(g.path, 'position', k.map(i => f(Math.min(i, c.n) / fps)), k.map(i => vec(...v[i]))); }
-        if (P.has('rotation')) { const r = end(B.unwrap(L.map(l => l.rot))).map(x => [x]), k = keep(r); valueTrack(g.path, 'rotation', k.map(i => f(i / fps)), k.map(i => fl(r[i][0] * Math.PI / 180))); }
-        if (P.has('scale')) { const v = end(L.map(l => [l.sx * 100, l.sy * 100])), k = keep(v); valueTrack(g.path, 'scale', k.map(i => f(i / fps)), k.map(i => vec(v[i][0] / 100, v[i][1] / 100))); }
+        // the frames needed to redraw it within 0.01 (px, degrees, % of scale); a value that jumps (a Hold key, a flip) holds until the next frame
+        const keyed = (vals, big) => { const js = E.jumps(vals, big), k = E.keepJumps(B.simplify(vals, 0.01), js); return { k, trans: k.map(i => js.has(i) ? '0' : '1') }; };
+        if (P.has('position')) { const v = end(L.map(l => [l.x, l.y])), { k, trans } = keyed(v, 2); valueTrack(g.path, 'position', k.map(i => f(Math.min(i, c.n) / fps)), k.map(i => vec(...v[i])), false, trans);
+          if (g.nd.kind === 'ctrl') valueTrack(g.path, 'anim_at', k.map(i => f(Math.min(i, c.n) / fps)), k.map(i => vec(...v[i])), false, trans); } // its script: where this animation puts it
+        if (P.has('rotation')) { const r = end(B.unwrap(L.map(l => l.rot))).map(x => [x]), { k, trans } = keyed(r, 5); valueTrack(g.path, 'rotation', k.map(i => f(i / fps)), k.map(i => fl(r[i][0] * Math.PI / 180)), false, trans); }
+        if (P.has('scale')) { const v = end(L.map(l => [l.sx * 100, l.sy * 100])), { k, trans } = keyed(v, 5); valueTrack(g.path, 'scale', k.map(i => f(i / fps)), k.map(i => vec(v[i][0] / 100, v[i][1] / 100)), false, trans); }
         if (P.has('visible')) { const k = s.vis.map((v, i) => i).filter(i => i === 0 || s.vis[i] !== s.vis[i - 1]); valueTrack(g.path, 'visible', k.map(times), k.map(i => s.vis[i] ? 'true' : 'false'), true); }
-        if (P.has('modulate')) { const v = end(s.a.map(x => [x * 100])), k = keep(v); valueTrack(g.path, g.self ? 'self_modulate' : 'modulate', k.map(i => f(i / fps)), k.map(i => `Color(1, 1, 1, ${f(v[i][0] / 100)})`)); }
+        if (P.has('modulate')) { const v = end(s.a.map(x => [x * 100])), { k, trans } = keyed(v, 20); valueTrack(g.path, g.self ? 'self_modulate' : 'modulate', k.map(i => f(i / fps)), k.map(i => `Color(1, 1, 1, ${f(v[i][0] / 100)})`), false, trans); } // a blink switches, it doesn't fade
         if (P.has('emitting')) { const k = s.em.map((v, i) => i).filter(i => i === 0 || s.em[i] !== s.em[i - 1]); valueTrack(g.path, 'emitting', k.map(times), k.map(i => s.em[i] ? 'true' : 'false'), true); }
-        if (P.has('frames')) { const ks = E.picKeys(c.tracks.get(g.nd.key), c.n, fps); valueTrack(g.pic.path, 'frame', ks.map(x => f(x[0])), ks.map(x => String(cellOf(g.sheet, x[1]))), true); } // morph in-betweens at their own moments
+        if (s.fx) for (const [nm, get, out] of FXP) { if (!P.has('fx:' + nm)) continue; const path = `${g.fxAt.path}:material:shader_parameter/${nm}`, vals = end(s.fx.map(get));
+          if (nm === 'tint_mode') { const k = vals.map((v, i) => i).filter(i => i === 0 || vals[i] !== vals[i - 1]); valueTrack(path, '', k.map(i => f(Math.min(i, c.n) / fps)), k.map(i => out(vals[i])), true); continue; }
+          const arr = vals.map(v => Array.isArray(v) ? v.map(x => x * 100) : [v * (nm === 'hue' ? 1 : 100)]), { k, trans } = keyed(arr, nm === 'hue' ? 20 : 10); // 1 % (or 1°) apart at most; on and off switches hold
+          valueTrack(path, '', k.map(i => f(Math.min(i, c.n) / fps)), k.map(i => out(vals[i])), false, trans); }
+        if (P.has('frames')) { const ks = E.picKeys(c.tracks.get(g.nd.key), c.n, fps), ts = ks.map(x => f(x[0])); valueTrack(g.pic.path, 'frame', ts, ks.map(x => String(cellOf(g.sheet, x[1]))), true);
+          if (g.sheet.parts.length > 1) { valueTrack(g.pic.path, 'texture', ts, ks.map(x => texOf(partOf(g.sheet, x[1]))), true); valueTrack(g.pic.path, 'region_rect', ts, ks.map(x => regionOf(g.sheet, partOf(g.sheet, x[1]))), true); } } // morph in-betweens at their own moments
       }
       let nm = animName(c.name), i = 2; while (used.has(nm)) nm = `${animName(c.name)} ${i++}`; used.add(nm);
       const lines = [`resource_name = ${q(nm)}`, `length = ${f(lastT)}`, 'loop_mode = 1', `step = ${f(1 / fps)}`];
       tracks.forEach((t, k) => lines.push(`tracks/${k}/type = "value"`, `tracks/${k}/imported = false`, `tracks/${k}/enabled = true`, `tracks/${k}/path = NodePath(${q(t.path)})`, `tracks/${k}/interp = ${t.interp}`, `tracks/${k}/loop_wrap = true`,
-        `tracks/${k}/keys = {\n"times": PackedFloat32Array(${t.times.join(', ')}),\n"transitions": PackedFloat32Array(${t.times.map(() => '1').join(', ')}),\n"update": ${t.update},\n"values": [${t.values.join(', ')}]\n}`));
+        `tracks/${k}/keys = {\n"times": PackedFloat32Array(${t.times.join(', ')}),\n"transitions": PackedFloat32Array(${(t.trans || t.times.map(() => '1')).join(', ')}),\n"update": ${t.update},\n"values": [${t.values.join(', ')}]\n}`));
       return { nm, lines };
     }
     G.clips.forEach((c, ci) => { if (!c.pose) anims.push(animOf(c, ci)); }); // controller poses go to their controller, not to the AnimationPlayer
+    /** A controller's rest (the middle of its box) and half box size, in its parent node's space: from where the pose grid put it. */
+    const ctrlRest = (g, c) => { const P = c.pose, PW = worldOf(g.parent, c, P.ri) || new DOMMatrix(), at = W => W && B.decompose(E.local(W, PW)), r = at(P.restW), rt = at(P.rightW), dn = at(P.downW), l = L0.get(g) || { x: 0, y: 0 };
+      return r ? { x: r.x, y: r.y, hx: rt ? Math.abs(rt.x - r.x) : P.rw, hy: dn ? Math.abs(dn.y - r.y) : P.rh } : { x: l.x, y: l.y, hx: P.rw, hy: P.rh }; };
     // controllers that drive something: a script that blends their grid of poses (in the editor and in the game)
     G.clips.forEach((c, ci) => {
-      if (!c.pose) return; const g = gnode.get(c.pose.key); if (!g) return; const l = L0.get(g) || { x: 0, y: 0 }, PW = worldOf(g.parent, c0, 0), ps = Math.hypot(PW.a, PW.b) || 1, ser = series.get(ci);
+      if (!c.pose) return; const g = gnode.get(c.pose.key); if (!g) return; const ser = series.get(ci), R = ctrlRest(g, c);
       const targets = [], parts = [], vals = [], owner = t => t.nd && (t.nd.o || (t.nd.rig && G.byKey.get(t.nd.rig) && G.byKey.get(t.nd.rig).o)), flags = t => { const o = owner(t), P = c.pose; return (o ? ((P.addIds || []).includes(o.id) ? 8 : 0) : (P.add ? 8 : 0)) | (o && (P.snapIds || []).includes(o.id) ? 16 : 0); };
       for (const t of animated) {
         if (t === g || !t.nd || t.nd.kind === 'ctrl' || t.ridden || t.skinned) continue; const s0 = ser.get(t), Ls = s0 && s0.L; if (!Ls || !Ls[0]) continue;
@@ -536,7 +634,7 @@ func _draw() -> void:
         if (t === g || !t.nd || t.nd.kind === 'ctrl') continue; const v = ser.get(t); if (!v || !v.here) continue;
         if ((t.alpha || t.nd.kind === 'layer') && v.vis.some(x => x !== v.vis[0])) shows.push({ path: relPath(g, t), on: i => v.vis[i] });
         if ((t.alpha || t.nd.kind === 'layer') && v.a.some((x, i) => v.vis[i] && Math.abs(x - v.a[0]) > 0.004)) fades.push({ path: relPath(g, t), prop: t.self ? 'self_modulate' : 'modulate', a: i => v.vis[i] ? v.a[i] : -1 });
-        if (t.sheet && t.sheet.index.size > 1 && new Set(v.fi.filter((x, i) => v.vis[i])).size > 1) frs.push({ path: relPath(g, t.pic), at: i => cellOf(t.sheet, v.fi[i]) });
+        if (t.sheet && t.sheet.index.size > 1 && t.sheet.parts.length === 1 && new Set(v.fi.filter((x, i) => v.vis[i])).size > 1) frs.push({ path: relPath(g, t.pic), at: i => cellOf(t.sheet, v.fi[i]) });
       }
       for (let i = 0; i < c.n; i++) { shows.forEach(S => showVals.push(S.on(i) ? 1 : 0)); fades.forEach(F => fadeVals.push(f(F.a(i)))); frs.forEach(F => frVals.push(F.at(i))); }
       if (!targets.length && !shows.length && !fades.length && !frs.length) return;
@@ -545,24 +643,27 @@ func _draw() -> void:
       g.props.push('script = ExtResource("ctrl_script")', `targets = [${targets.map(t => `NodePath(${q(relPath(g, t))})`).join(', ')}]`, `parts = PackedInt32Array(${parts.join(', ')})`, `poses = PackedFloat32Array(${vals.join(', ')})`,
         `shows = ${paths(shows)}`, `show_states = PackedByteArray(${showVals.join(', ')})`, `fades = ${paths(fades)}`, `fade_props = PackedStringArray(${fades.map(F => q(F.prop)).join(', ')})`, `fade_states = PackedFloat32Array(${fadeVals.join(', ')})`,
         `frame_nodes = ${paths(frs)}`, `frame_states = PackedInt32Array(${frVals.join(', ')})`,
-        `columns = ${c.pose.nx}`, `rows = ${c.pose.ny}`, `half = Vector2(${f(c.pose.rw / ps)}, ${f(c.pose.rh / ps)})`, `rest = Vector2(${f(l.x)}, ${f(l.y)})`);
+        `columns = ${c.pose.nx}`, `rows = ${c.pose.ny}`, `half = Vector2(${f(R.hx)}, ${f(R.hy)})`, `rest = Vector2(${f(R.x)}, ${f(R.y)})`);
     });
     // every controller shows in the editor (its knob and its box, line or circle), even one that drives nothing
     for (const g of animated) {
-      if (!g.nd || g.nd.kind !== 'ctrl' || g.props.some(x => typeof x === 'string' && x.startsWith('script ='))) continue; const c = g.nd.o, l = L0.get(g) || { x: 0, y: 0 }, PW = worldOf(g.parent, c0, 0), ps = Math.hypot(PW.a, PW.b) || 1;
-      const mo = c.ctype === 'custom' && c.lock ? c.lock : c.ctype || 'xy', rw = (c.rw ?? c.range ?? 100) / ps, rh = (c.rh ?? c.range ?? 100) / ps;
+      if (!g.nd || g.nd.kind !== 'ctrl' || g.props.some(x => typeof x === 'string' && x.startsWith('script ='))) continue; const c = g.nd.o, l = L0.get(g) || { x: 0, y: 0 };
+      const mo = c.ctype === 'custom' && c.lock ? c.lock : c.ctype || 'xy', rw = c.rw ?? c.range ?? 100, rh = c.rh ?? c.range ?? 100; // in its parent's space, like the node's position
       if (!ext.some(x => x.includes('id="ctrl_script"'))) { ext.push('[ext_resource type="Script" path="storyboard_controller.gd" id="ctrl_script"]'); files.push({ name: `${dir}/storyboard_controller.gd`, data: new TextEncoder().encode(CTRL_GD) }); }
       g.props.push('script = ExtResource("ctrl_script")', `columns = ${mo === 'y' ? 1 : 9}`, `rows = ${mo === 'x' ? 1 : 9}`, `half = Vector2(${f(rw)}, ${f(rh)})`, `rest = Vector2(${f((c.rx ?? l.x))}, ${f((c.ry ?? l.y))})`, 'weight = 0.0');
     }
+    // where the animations put each controller (anim_at): the scripts only change what they drive when it is moved away from there
+    for (const g of animated) if (g.nd && g.nd.kind === 'ctrl') { const l = L0.get(g) || { x: 0, y: 0 }; g.props.push(`anim_at = Vector2(${f(l.x)}, ${f(l.y)})`); }
     // how each controller looks in the editor
     for (const g of animated) if (g.nd && g.nd.kind === 'ctrl') { const c = g.nd.o, mo = c.ctype === 'custom' && c.lock ? c.lock : c.ctype || 'xy', col = B.rgba(c.color || '#FF8A1F');
       g.props.push(`look = ${mo === 'free' ? 2 : c.ctype === 'custom' && c.cshape === 'circle' && mo !== 'x' && mo !== 'y' ? 1 : 0}`, `color = Color(${f(col[0])}, ${f(col[1])}, ${f(col[2])}, 0.95)`, `label = ${q(c.label || c.name)}`); }
     // RESET: the starting pose, so Godot can restore it
     const reset = (() => { tracks.length = 0; for (const g of animated) { const P = props.get(g); if (!P.size) continue; const l = L0.get(g) || { x: 0, y: 0, rot: 0, sx: 1, sy: 1 }, s = series.get(0).get(g);
-      if (P.has('position')) valueTrack(g.path, 'position', ['0'], [vec(l.x, l.y)]); if (P.has('rotation')) valueTrack(g.path, 'rotation', ['0'], [fl(l.rot * Math.PI / 180)]); if (P.has('scale')) valueTrack(g.path, 'scale', ['0'], [vec(l.sx, l.sy)]);
+      if (P.has('position')) { valueTrack(g.path, 'position', ['0'], [vec(l.x, l.y)]); if (g.nd.kind === 'ctrl') valueTrack(g.path, 'anim_at', ['0'], [vec(l.x, l.y)]); } if (P.has('rotation')) valueTrack(g.path, 'rotation', ['0'], [fl(l.rot * Math.PI / 180)]); if (P.has('scale')) valueTrack(g.path, 'scale', ['0'], [vec(l.sx, l.sy)]);
       if (P.has('visible')) valueTrack(g.path, 'visible', ['0'], [s.vis[0] ? 'true' : 'false'], true); if (P.has('modulate')) valueTrack(g.path, g.self ? 'self_modulate' : 'modulate', ['0'], [`Color(1, 1, 1, ${f(s.a[0])})`]);
-      if (P.has('frames')) valueTrack(g.pic.path, 'frame', ['0'], [String(cellOf(g.sheet, s.fi[0]))], true);
-      if (P.has('emitting')) valueTrack(g.path, 'emitting', ['0'], [s.em[0] ? 'true' : 'false'], true); }
+      if (P.has('frames')) { valueTrack(g.pic.path, 'frame', ['0'], [String(cellOf(g.sheet, s.fi[0]))], true); if (g.sheet.parts.length > 1) { valueTrack(g.pic.path, 'texture', ['0'], [texOf(partOf(g.sheet, s.fi[0]))], true); valueTrack(g.pic.path, 'region_rect', ['0'], [regionOf(g.sheet, partOf(g.sheet, s.fi[0]))], true); } }
+      if (P.has('emitting')) valueTrack(g.path, 'emitting', ['0'], [s.em[0] ? 'true' : 'false'], true);
+      if (s.fx) for (const [nm, get, out] of FXP) if (P.has('fx:' + nm)) valueTrack(`${g.fxAt.path}:material:shader_parameter/${nm}`, '', ['0'], [out(get(s.fx[0]))], nm === 'tint_mode'); }
       const lines = ['resource_name = "RESET"', 'length = 0.001'];
       tracks.forEach((t, k) => lines.push(`tracks/${k}/type = "value"`, `tracks/${k}/imported = false`, `tracks/${k}/enabled = true`, `tracks/${k}/path = NodePath(${q(t.path)})`, `tracks/${k}/interp = 1`, `tracks/${k}/loop_wrap = true`,
         `tracks/${k}/keys = {\n"times": PackedFloat32Array(0),\n"transitions": PackedFloat32Array(1),\n"update": ${t.update},\n"values": [${t.values.join(', ')}]\n}`));
@@ -571,14 +672,13 @@ func _draw() -> void:
     for (const g of animated) if (g.nd && g.nd.kind === 'particles' && series.get(0).get(g).em[0] === false) g.props.push('emitting = false'); // Emitting off at the start
     for (const g of animated) { const s = series.get(0).get(g); if (!s.here) g.props.push('visible = false'); else if (!s.vis[0] && (g.alpha || g.nd.kind === 'layer')) g.props.push('visible = false');
       if (s.here && s.vis[0] && Math.abs(s.a[0] - 1) > 0.004) g.props.push(`${g.self ? 'self_modulate' : 'modulate'} = Color(1, 1, 1, ${f(s.a[0])})`);
-      if (g.pic && g.sheet.index.size > 1) g.pic.props.push(`frame = ${cellOf(g.sheet, s.here ? s.fi[0] : [...g.sheet.index.keys()][0])}`); }
+      if (g.pic && g.sheet.index.size > 1) { const f0 = s.here ? s.fi[0] : [...g.sheet.index.keys()][0]; g.pic.props.push(`frame = ${cellOf(g.sheet, f0)}`); g.part0 = partOf(g.sheet, f0); } }
 
-    // ---------- the atlas, and each picture's place in it
-    const pages = packAtlas();
+    // ---------- each picture's place in the atlas (the sheet its first frame is on)
     for (const g of all) {
-      const sh = g.sheet || g.skinSheet; if (!sh) continue; const tex = `texture = ExtResource(${q(pages[sh.page].id)})`;
+      const sh = g.sheet || g.skinSheet; if (!sh) continue; const pt = g.part0 || sh.parts[0], tex = `texture = ${texOf(pt)}`;
       if (g.skinSheet) { g.props.unshift(tex); continue; }
-      const sp = g.pic || g; sp.props.unshift(tex, 'region_enabled = true', `region_rect = Rect2(${sh.ax}, ${sh.ay}, ${sh.cols * sh.cw}, ${sh.rows * sh.ch})`, ...(sh.cols > 1 ? [`hframes = ${sh.cols}`] : []), ...(sh.rows > 1 ? [`vframes = ${sh.rows}`] : []));
+      const sp = g.pic || g; sp.props.unshift(tex, 'region_enabled = true', `region_rect = ${regionOf(sh, pt)}`, ...(sh.cols > 1 ? [`hframes = ${sh.cols}`] : []), ...(sh.rows > 1 ? [`vframes = ${sh.rows}`] : []));
     }
     // ---------- the file
     const out = [`[gd_scene load_steps=${ext.length + anims.length + subs.filter(l => l.startsWith('[sub_resource')).length + 3} format=3]`, ''];
@@ -593,6 +693,7 @@ func _draw() -> void:
     files.push({ name: `${dir}/README.txt`, data: new TextEncoder().encode(readme(base, anims.map(a => a.nm), G)) });
     const sub = String(opt.folder || '').split('/').filter(Boolean).map(x => x.replace(/[^\w .-]+/g, '-')).join('/'), at = sub ? sub + '/' : ''; // opt.folder: a sub folder of the project (scenes use paths next to them, so it can sit anywhere)
     const tips = G.physics && (G.physics.keys.size || G.physics.notes.length) ? [`Physics: ${G.physics.keys.size} layer${G.physics.keys.size === 1 ? '' : 's'} get Godot physics (toonzi_physics.gd)${G.physics.notes.length ? '; as keyframes: ' + G.physics.notes.join(', ') : ''}.`] : [];
+    if (G.flat) tips.push(`Frame by frame: ${G.nodes.reduce((t, nd) => t + (nd.pics ? nd.pics.length : 0), 0)} different pictures in all.`);
     return { files, warnings: [...warnings], tips, baked: G.baked, still: G.still, project: { own: [at + dir], files: files.map(f => ({ path: at + f.name, data: f.data })) } }; // project: for writing straight into a Godot project (js/io/gamelink.js)
   }
   const readme = (base, names, G) => `${base}: exported from Toonzi 2D for Godot 4.

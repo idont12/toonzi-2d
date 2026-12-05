@@ -161,7 +161,8 @@
     chip(phone) {
       const h = SB.util.h, t = T.get();
       return h('button.tgt-chip' + (t === 'video' ? '' : '.limited'), { type: 'button', title: `Made for ${LIST[t].label}. Click to change.`, 'aria-label': `Made for ${LIST[t].label}`, html: SB.icon(LIST[t].icon) + (phone ? '' : `<span>${LIST[t].short}</span>`),
-        onclick: e => { const r = e.currentTarget.getBoundingClientRect(); SB.menu.open(r.left, r.bottom + 4, [{ head: 'Made for' }, ...CHOICES().map(k => ({ label: (k === t ? '✓ ' : '') + LIST[k].label, icon: LIST[k].icon, run: () => T.set(k) })), '-', { label: 'What does this change?', run: () => T.ask(null, { switching: true }) }]); } });
+        onclick: e => { const r = e.currentTarget.getBoundingClientRect(); SB.menu.open(r.left, r.bottom + 4, [{ head: 'Made for' }, ...CHOICES().map(k => ({ label: (k === t ? '✓ ' : '') + LIST[k].label, icon: LIST[k].icon, run: () => T.set(k) })), '-', { label: 'What does this change?', run: () => T.ask(null, { switching: true }) },
+          t === 'game' && SB.gamecheck ? (n => ({ label: `Game check${n ? ` (${n})` : ''}…`, icon: 'game', run: () => SB.gamecheck.open() }))(SB.gamecheck.count(SB.gamecheck.all())) : null]); } }); // what won't work in Unity and Godot (js/rig/gamecheck.js)
     },
   };
 })(window.SB);

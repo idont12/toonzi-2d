@@ -16,7 +16,7 @@
     const def = SB.types.get(o.type), many = tree.selected().length > 1, par = tree.parentOf(o);
     const name = h('input.name-in', { value: o.name, 'aria-label': 'Layer name' }); name.onchange = () => { o.name = name.value.trim() || o.name; SB.commit(); };
     return h('div', null,
-      h('div.insp-head', null, h('span.badge', { style: { '--c': `var(${def.color})` }, html: SB.icon(o.seq ? 'shot' : def.iconOf ? def.iconOf(o) : def.icon) + U.esc(o.seq ? 'Shot' : def.label + (o.type === 'shape' ? ': ' + (SB.SHAPE_NAMES[o.shape] || o.shape) : '')) }), ...I.badges.map(f => f(o)).filter(Boolean), h('span.spacer'),
+      h('div.insp-head', null, h('span.badge', { style: { '--c': `var(${def.color})` }, html: SB.icon(o.seq ? 'shot' : def.iconOf ? def.iconOf(o) : def.icon) + U.esc(o.seq ? 'Shot' : o.type === 'null' && o.tlDur ? 'Timeline controller' : def.label + (o.type === 'shape' ? ': ' + (SB.SHAPE_NAMES[o.shape] || o.shape) : '')) }), ...I.badges.map(f => f(o)).filter(Boolean), h('span.spacer'),
         W.iconBtn('copy', 'Duplicate (Ctrl+D)', () => SB.ops.duplicate(), 'sm'), W.iconBtn('trash', 'Delete (Del)', () => SB.ops.remove(), 'sm'), W.iconBtn('more', 'More actions', e => SB.menus.layer(o, e.currentTarget), 'sm'), W.iconBtn('x', 'Close (Esc)', () => tree.select([]), 'sm')),
       name,
       many ? h('div', { style: { padding: '0 14px 8px' } }, h('p.hint', null, `${tree.selected().length} layers selected. Changes apply to all of them.`), h('div.row', null, W.btn('Group', () => SB.ops.group(), { cls: 'sm' }), tree.selected().every(x => x.type === 'draw') ? W.btn('Join drawings', () => SB.ops.join(), { cls: 'sm' }) : null, W.btn('Use top as mask', () => SB.ops.makeMask(), { cls: 'sm' }))) : null,
@@ -132,7 +132,25 @@
   const fxPlayAll = () => document.querySelectorAll('button.fx-play').forEach(fxPlaySync);
   SB.on('play', fxPlayAll); SB.on('fxprev', fxPlayAll);
 
-  function fxItem(o, e) {
+  /** Move effect e up (-1) or down (+1) among the others in its list (they run top to bottom: the order changes the look). */
+  function fxMove(o, e, list, dir) {
+    const i = list.indexOf(e), other = list[i + dir]; if (i < 0 || !other) return;
+    const a = o.effects.indexOf(e), b = o.effects.indexOf(other); o.effects[a] = other; o.effects[b] = e; SB.commit();
+  }
+  /** Drag an effect by its grip onto another in the same list to put it there. */
+  function fxDrag(o, e, list, el) {
+    const grip = W.iconBtn('grip', 'Drag to change the order (effects work from top to bottom)', () => {}, 'sm.fx-grip');
+    grip.addEventListener('pointerdown', ev => {
+      ev.preventDefault(); const box = el.parentElement, items = [...box.querySelectorAll(':scope > .fxitem')]; let to = list.indexOf(e);
+      el.classList.add('fx-moving'); grip.setPointerCapture(ev.pointerId);
+      const mv = m => { const hit = items.findIndex(it => { const r = it.getBoundingClientRect(); return m.clientY >= r.top && m.clientY <= r.bottom; }); if (hit >= 0 && hit < list.length) { to = hit; items.forEach((it, k) => it.classList.toggle('fx-drop', k === to && k !== list.indexOf(e))); } };
+      const up = () => { grip.removeEventListener('pointermove', mv); el.classList.remove('fx-moving'); items.forEach(it => it.classList.remove('fx-drop'));
+        const from = list.indexOf(e); if (to === from || to < 0) return; const tgt = list[to], arr = o.effects; arr.splice(arr.indexOf(e), 1); arr.splice(arr.indexOf(tgt) + (to > from ? 1 : 0), 0, e); SB.commit(); };
+      grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', up, { once: true }); grip.addEventListener('pointercancel', up, { once: true });
+    });
+    return grip;
+  }
+  function fxItem(o, e, list) {
     const d = SB.effects.get(e.type), on = TR.now(o, `fx:${e.id}:on`);
     const same = o.effects.filter(x => x.type === e.type), name = same.length > 1 ? `${d.label} ${same.indexOf(e) + 1}` : d.label;
     const chk = W.check(on, name, v => { TR.set(o, `fx:${e.id}:on`, v); tree.others(o).forEach(x => (x.effects || []).filter(y => y.type === e.type).forEach(y => y.on = v)); SB.commit(); });
@@ -142,7 +160,10 @@
       : FL.row(o, { k: `fx:${e.id}:${k}`, label: p.label, type: 'range', min: p.min, max: p.max, step: p.step, anim: true, single: true }));
     const lost = !SB.fx.usable(d), warned = !lost && SB.fx.warned(d); // the project's target can't carry it (not exported), or only drawn into pictures (yellow)
     const wtxt = warned ? (SB.targets.get() === 'blender' ? `Not recommended for Blender: drawn frame by frame when exporting (heavier files, can’t be changed in Blender).` : `Not recommended for game engines: drawn onto the sprite (when it doesn’t change) or frame by frame when exporting. Heavier, and it can look a little different.`) : '';
-    return h('div.fxitem' + (on ? '' : '.off') + (lost ? '.lost' : '') + (warned ? '.warned' : ''), warned ? { title: wtxt } : null, lost ? h('p.hint.warn', null, `Not exported to ${SB.targets.short()}.`) : warned ? h('p.hint.bake.fx-nr.keep', { title: wtxt }, h('b', null, `(${SB.targets.NOT_REC}) `), SB.targets.get() === 'blender' ? 'Blender can’t make it: drawn frame by frame.' : 'Game engines can’t make it: drawn into the pictures.') : null, h('div.hd', null, h('span.row', null, FL.keyButton(o, `fx:${e.id}:on`), chk), d.designed ? W.iconBtn('edit', 'Edit this transition', () => SB.transitions.open((S.doc.transitions || []).find(t => 'tr:' + t.id === e.type)), 'sm') : d.fxDesign && SB.fxDesigner ? W.iconBtn('edit', 'Edit this effect in the designer', () => SB.fxDesigner.open(SB.fxDesigner.find(d.fxDesign)), 'sm') : null, SB.fx.timed(e) ? fxPlayBtn(o, e) : null, W.iconBtn('x', 'Remove', () => { SB.fx.remove(o, e.id); tree.others(o).forEach(x => (x.effects || []).filter(y => y.type === e.type).forEach(y => SB.fx.remove(x, y.id))); SB.commit(); }, 'sm')), ...rows);
+    const order = list && list.length > 1 ? h('span.fx-order', null, W.iconBtn('up', 'Move it up (it works before the ones below it)', () => fxMove(o, e, list, -1), 'sm' + (list[0] === e ? '.dis' : '')), W.iconBtn('down', 'Move it down', () => fxMove(o, e, list, 1), 'sm' + (list[list.length - 1] === e ? '.dis' : ''))) : null;
+    const el = h('div.fxitem' + (on ? '' : '.off') + (lost ? '.lost' : '') + (warned ? '.warned' : ''), warned ? { title: wtxt } : null, lost ? h('p.hint.warn', null, `Not exported to ${SB.targets.short()}.`) : warned ? h('p.hint.bake.fx-nr.keep', { title: wtxt }, h('b', null, `(${SB.targets.NOT_REC}) `), SB.targets.get() === 'blender' ? 'Blender can’t make it: drawn frame by frame.' : 'Game engines can’t make it: drawn into the pictures.') : null, h('div.hd', null, h('span.row', null, FL.keyButton(o, `fx:${e.id}:on`), chk), list && list.length > 1 ? h('span.fx-ordslot') : null, d.designed ? W.iconBtn('edit', 'Edit this transition', () => SB.transitions.open((S.doc.transitions || []).find(t => 'tr:' + t.id === e.type)), 'sm') : d.fxDesign && SB.fxDesigner ? W.iconBtn('edit', 'Edit this effect in the designer', () => SB.fxDesigner.open(SB.fxDesigner.find(d.fxDesign)), 'sm') : null, SB.fx.timed(e) ? fxPlayBtn(o, e) : null, W.iconBtn('x', 'Remove', () => { SB.fx.remove(o, e.id); tree.others(o).forEach(x => (x.effects || []).filter(y => y.type === e.type).forEach(y => SB.fx.remove(x, y.id))); SB.commit(); }, 'sm')), ...rows);
+    const slot = el.querySelector('.fx-ordslot'); if (slot && order) slot.replaceWith(h('span.fx-order', null, fxDrag(o, e, list, el), ...order.children));
+    return el;
   }
   /** "Add …" picker for some kinds of effects, grouped by kind. */
   function fxAdder(o, cats, text) {
@@ -158,7 +179,7 @@
     const list = o.effects.filter(e => { const d = SB.effects.get(e.type); return d && cats.includes(d.cat); });
     const timed = list.some(SB.fx.timed);
     const tgt = SB.targets ? SB.targets.get() : 'video';
-    return sec(title, [...list.map(e => fxItem(o, e)), fxAdder(o, cats, addText), tgt !== 'video' ? h('p.hint', null, tgt === 'game' || tgt === 'blender' ? `Made for ${SB.targets.LIST[tgt].short}: effects it can’t make itself still work, marked yellow (${SB.targets.NOT_REC}): they are drawn into pictures when exporting.` : `Made for ${SB.targets.LIST[tgt].short}: effects it can’t carry are greyed out.`) : null,
+    return sec(title, [...list.map(e => fxItem(o, e, list)), fxAdder(o, cats, addText), tgt !== 'video' ? h('p.hint', null, tgt === 'game' || tgt === 'blender' ? `Made for ${SB.targets.LIST[tgt].short}: effects it can’t make itself still work, marked yellow (${SB.targets.NOT_REC}): they are drawn into pictures when exporting.` : `Made for ${SB.targets.LIST[tgt].short}: effects it can’t carry are greyed out.`) : null,
       cats.includes('in') && SB.transitions ? h('div.row.btns', null, W.btn('Design a transition…', () => SB.transitions.open(null, tr => { SB.fx.add(tree.selected(), 'tr:' + tr.id); }), { cls: 'sm ghost', icon: 'plus' })) : null,
       cats.includes('loop') && SB.fxDesigner ? h('div.row.btns', null, W.btn('Design an effect…', () => SB.fxDesigner.open(null), { cls: 'sm ghost', icon: 'fx', title: 'Make your own effect: pick what changes and how, no code' })) : null,
       timed && !o.showProps ? h('div.row.btns', null, W.btn('Time them in the timeline', () => { o.showProps = true; SB.commit(); }, { cls: 'sm ghost', icon: 'rows' })) : null], { key, closed: !list.length, badge: list.length ? h('span.badge', null, String(list.length)) : null });

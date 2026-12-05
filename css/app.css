@@ -220,6 +220,10 @@ input[type=range] { accent-color: var(--brand); }
 [data-touch="1"] .kbtn { width: 24px; height: 24px; }
 .fxitem { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px 4px; margin: 0 0 8px; background: var(--panel-2); }
 .fxitem.off { opacity: .55; }
+.fxitem.tl-link { border-color: color-mix(in srgb, var(--c-ctrl) 45%, var(--line)); }
+.tl-link-ind { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 4px; font-size: 12.5px; }
+.tl-link-ind > span:first-child { display: block; } .tl-link-ind .dot { display: inline-block; margin-right: 7px; vertical-align: 1px; } .tl-link-ind .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c-ctrl); flex: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-ctrl) 22%, transparent); }
+.tl-link-ind small { color: var(--ink-2); padding-left: 14px; }
 .fxitem .hd { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 12.5px; gap: 6px; }
 .fxitem .f { grid-template-columns: 70px minmax(0, 1fr); margin: 4px 0; }
 .addsel { width: 100%; border: 1px dashed var(--line); background-color: var(--panel); border-radius: 9px; padding: 7px 8px; font-size: 12.5px; color: var(--ink-2); cursor: pointer; margin-top: 4px; }
@@ -1395,3 +1399,17 @@ body.ts-open .toast { z-index: 930; }
 .stage-area.am-ctl:not(.rec) { box-shadow: inset 0 0 0 3px #F59E0B; }
 .stage-area.am-ctl::before { content: attr(data-am); position: absolute; left: 10px; bottom: 10px; z-index: 3; padding: 3px 10px; border-radius: 7px; font-size: 12px; font-weight: 600; color: #fff; background: #F59E0B; pointer-events: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .act-name.act-main span:not(.act-dot) { font-weight: 600; }
+/* effects: change their order (they work from top to bottom) — js/ui/inspector.js fxMove, fxDrag */
+.fxitem .fx-order { display: inline-flex; align-items: center; gap: 0; margin-left: auto; }
+.fxitem .fx-order .ib { width: 24px; height: 24px; }
+.fxitem .fx-order .ib svg { width: 14px; height: 14px; }
+.fxitem .fx-order .ib.dis { opacity: .3; pointer-events: none; }
+.fxitem .fx-grip { cursor: grab; touch-action: none; }
+.fxitem.fx-moving { opacity: .6; outline: 2px dashed var(--accent); }
+.fxitem.fx-drop { box-shadow: 0 -3px 0 var(--accent); }
+/* a collision shape being edited (orange, js/rig/ui.js collider tool): Save or Back */
+.dock.am-col .actmode { background: color-mix(in srgb, #E8730C 14%, var(--panel)); color: color-mix(in srgb, #B4530C 80%, var(--ink)); border: 1px solid color-mix(in srgb, #E8730C 50%, transparent); }
+.dock.am-col .actmode .am-done { background: #E8730C; border-color: #E8730C; color: #fff; }
+.dock.am-col { box-shadow: inset 0 3px 0 #E8730C; }
+.stage-area.am-col:not(.rec) { box-shadow: inset 0 0 0 3px #E8730C; }
+.stage-area.am-col::before { content: attr(data-am); position: absolute; left: 10px; bottom: 10px; z-index: 3; padding: 3px 10px; border-radius: 7px; font-size: 12px; font-weight: 600; color: #fff; background: #E8730C; pointer-events: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

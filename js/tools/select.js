@@ -143,12 +143,21 @@
     tree.select(d.add ? [...new Set([...S.multi, ...found])] : found);
   }
 
+  /** The motion path runs right through the layer (it is where the layer is now): on the layer's body and on its
+      transform handles, the layer comes first, so you can still move, size and turn a keyed layer. Only a key point
+      that is not at the playhead, and a path handle, are taken there. */
+  function pathYields(o, ph, P, e) {
+    if (!o || ph.kind === 'hin' || ph.kind === 'hout') return false;
+    if (editable(o) && !SB.framebox.target() && !SB.groupBox.items() && handleAt(o, e)) return true; // a box handle
+    if (!scene.inside(o, P)) return false;
+    return ph.kind !== 'key' || Math.abs(ph.key.t - tree.localTime(o)) <= TR.tol();
+  }
   SB.tools.add({
     id: 'select', label: 'Select', icon: 'select', key: 'V', tip: 'Select, move, resize and rotate', cursor: 'default',
     down(P, e) {
       const o = tree.sel();
       for (const f of SB.select.pre) if (f(P, e)) return; // rigs, controllers, physics handles (also while recording)
-      if (!S.recording) { const ph = SB.motionPath.hit(P); if (ph && (ph.kind !== 'line' || !(o && scene.inside(o, P)))) return SB.motionPath.down(ph, P, e); }
+      if (!S.recording) { const ph = SB.motionPath.hit(P); if (ph && !pathYields(o, ph, P, e)) return SB.motionPath.down(ph, P, e); }
       // "This frame" in the drawing bar: the box changes the lines of this frame, not the layer
       if (SB.framebox.target()) { const t = SB.framebox.target(), hh = SB.framebox.hit(t, P, e), other = hh === 'move' && pick(P, e.altKey || e.ctrlKey || e.metaKey); if (hh && (!other || other === o)) return SB.framebox.start(t, hh, P); }
       else if (SB.groupBox.items()) { const gh = SB.groupBox.hit(e); if (gh && SB.groupBox.start(gh, P, e)) return; } // two or more layers: one box around all of them
@@ -186,6 +195,7 @@
     cancel() { const d = SB.tool.drag; if (d && d.cancel) d.cancel(); else if (d && d.moved) SB.revert(); S.guides = null; },
     hover(P, e) { const o = tree.sel(); const w = U.$('#stage'); if (SB.framebox.target()) { w.style.cursor = SB.framebox.cursor(P, e) || 'default'; return; } if (SB.groupBox.items()) { w.style.cursor = SB.groupBox.cursorOf(SB.groupBox.hit(e)) || 'default'; return; } if (editable(o)) { const hnd = handleAt(o, e); w.style.cursor = hnd === 'rotate' ? 'grab' : hnd === 'origin' ? 'move' : hnd ? 'nwse-resize' : 'default'; } },
     dbl(P, e) {
+      if (SB.select.ctrlDbl && SB.select.ctrlDbl(P)) return; // a timeline controller: open its timeline
       const ph = SB.motionPath.hit(P), on = tree.sel() && scene.inside(tree.sel(), P); if (ph && (ph.kind !== 'line' || !on)) return SB.motionPath.dbl(ph, e);
       const sel = tree.sel(), hit = pick(P, false, true);
       if (sel && sel.seq && hit === sel) return tree.enter(sel); // double-click a shot to open it

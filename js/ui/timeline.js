@@ -504,6 +504,8 @@
 
   SB.timeline = {
     colorPick, colorOf,
+    /** The timeline time under a pointer event (snapped to a frame). */
+    timeAt: e => { const f = S.project.fps || 24; return Math.round(tAt(e) * f) / f; },
     extraGroups: [], extraBadges: [], // stage 2 adds rows (bones, physics) and badges through these
     init() {
       tl = U.$('#tl'); inner = U.$('#tlInner');
@@ -534,7 +536,7 @@
       inner.addEventListener('contextmenu', e => { e.preventDefault(); SB.menus.timeline(e); });
       tl.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); SB.timeline.zoom(S.zoom * (e.deltaY < 0 ? 1.15 : 0.87)); } }, { passive: false });
       // long-press on touch opens the row menu
-      let lp = 0; inner.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') return; const x = e.clientX, y = e.clientY; clearTimeout(lp); lp = setTimeout(() => { drag = null; SB.menus.timeline({ target: e.target, clientX: x, clientY: y, preventDefault() {} }); }, 550); const cancel = ev => { if (ev.type !== 'pointermove' || Math.hypot(ev.clientX - x, ev.clientY - y) > 8) { clearTimeout(lp); inner.removeEventListener('pointermove', cancel); inner.removeEventListener('pointerup', cancel); } }; inner.addEventListener('pointermove', cancel); inner.addEventListener('pointerup', cancel); });
+      let lp = 0; inner.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') return; const x = e.clientX, y = e.clientY; clearTimeout(lp); lp = setTimeout(() => { drag = null; SB.menu.rightClick(); SB.menus.timeline({ target: e.target, clientX: x, clientY: y, preventDefault() {} }); }, 550); const cancel = ev => { if (ev.type !== 'pointermove' || Math.hypot(ev.clientX - x, ev.clientY - y) > 8) { clearTimeout(lp); inner.removeEventListener('pointermove', cancel); inner.removeEventListener('pointerup', cancel); } }; inner.addEventListener('pointermove', cancel); inner.addEventListener('pointerup', cancel); });
     },
     /** The Cut tool: while on, clicking a clip cuts it there. */
     razor(v = !cutMode()) { SB.tool.set(v ? 'cut' : 'select'); },

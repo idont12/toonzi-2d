@@ -1110,6 +1110,55 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 121 changes
+
+- **No "New box timeline controller"** in the right-click menus or the touch catalog: make a timeline controller, then set its Moves to Box (its keys are kept).
+- **Right-click menus have no icons**: every menu opened by a right-click or a long-press (and its submenus) is text only. Dropdowns (the logo menu and the like) keep their icons. `SB.menu` notes the right-click (a capture listener) and passes `plain` to the submenus; long-press and the touch Menu button call `SB.menu.rightClick()`.
+
+## Round 120 changes
+
+- **Make it a controller** (right-click a layer › Controller) shows only on Interactive screens (the top-bar chip), where it belongs: it turns a layer into something the viewer drags. On Video, Game Engine and Blender screens it is gone from the menu.
+
+## Round 119 changes
+
+- **Timeline controllers look different**: their own icon (a film strip over a slider; a box one has its own) in the layer list, timeline, panel and menus, the panel calls them "Timeline controller", and their knob on the stage has a play mark instead of the cross.
+- **A simpler link card**: a layer driven by a timeline controller shows only that it is connected, what it keys (per timeline) and Open its timeline. No points, On top / Exact, Smooth / Snap or influence (they don't apply to a timeline link).
+- **Box timeline controller** (right-click the stage, Drive with a controller, the touch catalog; or set Moves to Box): two timelines, Left–right (`tracks`, `tlDur`) and Up–down (`tracksY`, `tlDurY`). The amber bar and the panel switch between them; their changes add up as the knob moves diagonally. Game check and engine export include the second timeline (the pose grid samples both).
+- **Paste keyframes where you right-click**: right-click in the timeline (a layer's row, a value's row, or empty space) › Paste N keyframes here, at that time (snapped to a frame). On a layer's row they go into that layer; on a value's row into that value (copy X keys, paste them onto Y); on empty space back to their own layers.
+- **Double-click a timeline controller** on the stage to open its timeline; double-click again to close it.
+
+## Round 118 changes
+
+- **Unity and Godot: scale and rotation play right.** Scale and rotation were in the clips, but the controller scripts the export adds (`storyboard_controller.gd`, `StoryboardController.cs`) applied every controller again on top of the clip, each frame: "local" links moved twice as far, and "global" links froze bones at their first pose (only position seemed to move). They also measured from the controller's first frame instead of its rest point, and the Unity script did not compile (two fields named `look`). Now the clips also key where each controller is, and the scripts only add what you change by moving a controller in the engine; checked in Godot 4.3 (every layer within 0.08 px and 0.05° of the editor, the stick figure and robot examples included) and by evaluating Unity's curves.
+- **Flips stay flips, holds hold** in both engines (a flip was exported as a half turn; hold keys, Blink and on/off now jump on their frame instead of blending over one).
+- **Thick outlines were cut off** by about 3 px in every exported picture: pictures now have room for the outline.
+- **Frame by frame (no rig, no colliders)**, a new export option for Unity and Godot: each screen as one picture a frame (identical frames shared), nothing else. Godot splits big sheets instead of shrinking them.
+- **Effects as a shader.** Change color (fill, tint, multiply), Black & white and Rainbow that change over time go to Unity and Godot as a small shader on the sprite with keyed values, so the layer keeps its bones and keys (they used to make it frame by frame). Glow, outline, blur and shadows that change still go frame by frame (yellow).
+- **Game check** (a Game Engine screen): the top bar chip › Game check…, a block in the controller's panel, a note under each controller link and a box on a layer's panel list what won't work the same in Unity and Godot:
+  - controllers that change a color, a size, text or effect settings (an engine can't follow them): new ones aren't recorded in game mode (a toast says why and what to do instead), old ones are listed with "Remove them from the controller";
+  - controllers that fight over one value of a layer (two set its rotation; an exact position link hides keys on y…), with what to do instead;
+  - keyframes on looks an engine can't play.
+  A toast tells you when a change makes a new fight, and when a project opens or switches to game mode with problems. Nothing changes in video mode.
+- **Even outlines only for video.** A stretched drawing keeps an even outline in a Video or Web screen; in a Game Engine or Blender screen it stretches with the layer, as it will in the engine.
+- **Collision shape: Save and Back.** Editing a collision shape shows an orange bar above the timeline (and a frame on the stage), like a controller's timeline: **Save** keeps the shape, **Back** leaves and puts it back as it was.
+- **New timeline controller first.** It is the first item when you right-click the stage, and the first one under Drive with a controller.
+
+## Round 117 changes
+
+- **A keyed layer can be moved, sized and turned again.** Its motion path runs right through it (the path is where the layer is now), so pressing on the layer often grabbed the path instead: the round bend dot in the middle of a part, a tick, or the line, and then nothing moved ("key both X and Y to bend this part"), or the path bent. On the layer's body and on its box handles the layer comes first now; there the path only takes a key point that is not at the playhead, or a path handle. What a change does is as before:
+  - **Auto key on:** a keyframe at the playhead (made, or set if one is there).
+  - **Auto key off, a keyframe at the playhead:** that keyframe is set.
+  - **Auto key off, no keyframe there:** the change shows until you press Key (K), which keeps it as a keyframe, or move the playhead, which drops it.
+
+## Round 116 changes
+
+- **Stretching a drawing keeps its outline even, like a vector app.** A shape turned into an editable path (or any drawing) stretched one way (its width and height scaled differently, or skewed) used to stretch its outline too: thick on two sides, thin on the others. Now its lines are drawn at an even width: the width it had, times the smaller of the two scales (uniform scaling looks exactly as before). Paths and plain lines; brush lines with thin ends still follow the stretch.
+
+## Round 115 changes
+
+- **Turning the touch studio off hides its tool bar.** When the floating tool bar had wrapped into two columns, a rule that forced it to show stayed on after the touch studio was turned off, so its tools stayed on the stage. That rule now only counts in the touch studio.
+- **Change the order of effects.** Effects work from top to bottom (a glow before or after an outline looks different). Each effect card in the panel has ▲ ▼ to move it, and a grip (⠿) to drag it onto another card. Effects and Transitions keep their own lists.
+
 ## Round 114 changes
 
 - **"Toonzi 2D was updated" reads in the dark theme.** The note took the theme's text color for its background but kept white words, so in the dark theme it was white on near-white. It now flips like the other messages (dark with light words in the light theme, light with dark words in the dark one), and Later has a visible outline.

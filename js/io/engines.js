@@ -3,7 +3,8 @@
    screens by their link (o.link: kept when a screen is duplicated or a saved rig is placed, see
    rigs library in js/rig/library.js), or by their id.
 
-   SB.engines.collect(screens, { fps, prog, morphSteps }) → G:   (morphSteps: in-between pictures per morph, js/io/bake.js)
+   SB.engines.collect(screens, { fps, prog, morphSteps, flat }) → G:   (morphSteps: in-between pictures per morph, js/io/bake.js;
+     flat: every screen as a flipbook, one picture of the whole screen a frame, no rig, controllers or colliders)
      nodes   [{ key, name, kind, parent, o, … }] in tree order (front first), kinds:
                group   a group of layers
                layer   a picture layer: pics (one per drawing frame), mask { mode, visible } when it masks
@@ -18,6 +19,9 @@
              a frame is heavier and can't be changed in the engine, so the export marks them in yellow.
      still   names of layers whose still looks (an outline, shadow, glow… that doesn't change, opt.stillFx) are drawn
              into their sprite once: the layer keeps its bones, controllers and keys (nd.still: those effects).
+     shaded  names of layers whose effects a shader does (opt.shaderFx: Change color, Black & white, Rainbow that change):
+             nd.fx, and per frame track.fx = { tc, ta, tm, gray, hue }; the layer keeps its bones, controllers and keys.
+     clip.pose (a controller's grid): also restW, rightW, downW (the controller at the middle, right and bottom spots), ri.
    Writers turn world matrices into local ones under whatever parent they choose. */
 'use strict';
 (function (SB) {
@@ -30,17 +34,21 @@
   /** A layer's drawing frame f as a picture in its own space (x0, y0: where its top-left sits; k: pixels per unit). */
   function raster(info, f) {
     const o = info.o, v = info.v, mo = info.morph && info.morph.fi === f ? info.morph : null, ln = mo ? null : lineOf(f), fr = mo ? { strokes: mo.strokes, noBase: !!mo.noBase } : o.frames[ln ? ln.base : f] || o.frames[0] || { strokes: [] }, def = SB.types.get(o.type);
-    const b = mo ? SB.paths.bounds(mo.strokes) : SB.scene.bounds(v, info.lt, ln ? ln.base : f); if (!b || !isFinite(b.x0)) return null; const pad = ln ? 8 : 2, x0 = Math.floor(b.x0 - pad), y0 = Math.floor(b.y0 - pad), w = Math.ceil(b.x1 + pad) - x0, h = Math.ceil(b.y1 + pad) - y0;
-    const k = Math.min(2, 2048 / Math.max(w, h)), cv = U.h('canvas', { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) }), c = cv.getContext('2d');
+    const b = mo ? SB.paths.bounds(mo.strokes) : SB.scene.bounds(v, info.lt, ln ? ln.base : f); if (!b || !isFinite(b.x0)) return null;
+    // the box leaves outlines out (half a stroke past the edge, more at sharp corners): drawn with room around, then cut to what's drawn
+    const sw = Math.max(+v.strokeW || 0, v.outline ? (v.fontSize || 40) * (v.outlineW ?? 14) / 100 : 0, ...(fr.strokes || []).map(q => +q.s || 0)), pad = (ln ? 8 : 2) + Math.ceil(2 * sw), x0 = Math.floor(b.x0 - pad), y0 = Math.floor(b.y0 - pad), w = Math.ceil(b.x1 + pad) - x0, h = Math.ceil(b.y1 + pad) - y0;
+    const k = Math.min(2, 2048 / Math.max(w, h)), cv = U.h('canvas', { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) }), c = cv.getContext('2d', { willReadFrequently: true });
     c.setTransform(k, 0, 0, k, -x0 * k, -y0 * k); const st = SB.fx.state(v, info.lt, SB.tracks.transform(o, info.lt), { noFx: true });
     if (def.draw) def.draw.call(def, c, v, fr, st, {}); SB.strokes.draw(c, fr.strokes, ln ? { T: ln.j / LRATE * (v.lnSp ?? 1), amt: v.lnAmt ?? 1 } : {});
-    return { cv, x0, y0, w: cv.width / k, h: cv.height / k, k, f, label: mo ? mo.label : ln ? `${ln.base + 1} line ${ln.j + 1}` : null };
+    const label = mo ? mo.label : ln ? `${ln.base + 1} line ${ln.j + 1}` : null, cut = sw > 0 && !ln ? cropped(cv, k, x0, y0, 1) : null;
+    if (cut) { delete cut.hash; return Object.assign(cut, { f, label }); }
+    return { cv, x0, y0, w: cv.width / k, h: cv.height / k, k, f, label };
   }
   const dataBytes = url => { const b = atob(url.split(',')[1]), out = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i); return out; };
   const png = pic => pic.bytes || (pic.bytes = dataBytes(pic.cv.toDataURL('image/png')));
 
   // ---------- frame by frame: a layer with effects, or a whole pixel art screen, as one picture per frame
-  const BAKE_BASE = 2e9, PIXEL_KEY = 'toonzi-pixel-art';
+  const BAKE_BASE = 2e9, PIXEL_KEY = 'toonzi-pixel-art', FLAT_KEY = 'toonzi-frames';
   /** Effects on o that the game engines can't do (they are drawn into the pictures when baked). */
   const fxBad = (o, t = 'game') => (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); }).map(e => SB.effects.get(e.type).label).concat(o.warp && SB.warp && SB.warp.moves(o) ? ['Warp grid'] : []); // bending with a warp grid: frame by frame
   /** Still looks: effects that never change (Looks, not keyed), drawn into the layer's own picture (opt.stillFx). */
@@ -53,13 +61,28 @@
     const bad = (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); });
     return bad.length > 0 && bad.every(e => { const d = SB.effects.get(e.type); return d.cat === 'static' && !STILL_NO.includes(d.id) && !varies(o, e); });
   };
+  /** Effects the engines can draw with a small shader on the layer's own sprite (Unity, Godot), so the layer keeps its bones,
+      controllers and keys: Change color (one), Black & white, Rainbow. */
+  const SHADER_FX = ['recolor', 'grayscale', 'rainbow'];
+  const badFx = (o, t) => (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); });
+  /** o's effects as a shader (opt.shaderFx): when every effect the engine can't do is one of SHADER_FX (once each) and one of
+      them changes over time (still ones go onto the sprite once instead). Returns their labels, or null. */
+  const fxShader = (o, t = 'game') => {
+    if (o.type === 'group' || o.type === 'particles' || o.isMask || o.type === 'video' || o.type === 'audio' || (o.warp && SB.warp && SB.warp.moves(o)) || (SB.text && SB.text.keyed(o))) return null;
+    const bad = badFx(o, t); if (!bad.length || !bad.every(e => SHADER_FX.includes(e.type)) || SHADER_FX.some(k => bad.filter(e => e.type === k).length > 1)) return null;
+    if (fxStill(o, t)) return null; return bad.map(e => SB.effects.get(e.type).label);
+  };
+  /** What the shader needs at one frame, from the layer's render state: Change color (color, amount, mode 0 fill / 1 tint / 2 multiply), gray, hue (degrees). */
+  const fxVals = st => { const t = (st.tints || [])[0], hm = (st.filters || []).map(x => /^hue-rotate\((-?[\d.]+)deg\)/.exec(x)).find(Boolean);
+    return { tc: t ? t.color : null, ta: t ? U.clamp(t.amt, 0, 1) : 0, tm: t ? ({ fill: 0, tint: 1, multiply: 2 })[t.mode] ?? 0 : null, gray: (st.filters || []).some(x => /^grayscale\(/.test(x)) ? 1 : 0, hue: hm ? +hm[1] : 0 }; };
   const hashOf = (d) => { let a = 2166136261, b = 0; for (let i = 0; i < d.length; i += 4) { a = Math.imul(a ^ (d[i] | d[i + 1] << 8 | d[i + 2] << 16 | d[i + 3] << 24), 16777619); b = (b + a) | 0; } return (a >>> 0).toString(36) + (b >>> 0).toString(36); };
   const work = U.h('canvas', { width: 2, height: 2 });
   /** What a canvas holds, cut to what's drawn: a picture { cv, x0, y0, w, h, k } in stage units (ox, oy: where the canvas' corner sits), or null. */
-  function cropped(cv, k, ox, oy) {
+  function cropped(cv, k, ox, oy, margin = 0) {
     const W = cv.width, H = cv.height, d = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data; let x0 = W, y0 = H, x1 = -1, y1 = -1;
     for (let y = 0; y < H; y++) { const r = y * W * 4; for (let x = 0; x < W; x++) if (d[r + x * 4 + 3] > 2) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; } }
-    if (x1 < 0) return null; const w = x1 - x0 + 1, h = y1 - y0 + 1, out = U.h('canvas', { width: w, height: h }), c = out.getContext('2d', { willReadFrequently: true });
+    if (x1 < 0) return null; if (margin) { x0 = Math.max(0, x0 - margin); y0 = Math.max(0, y0 - margin); x1 = Math.min(W - 1, x1 + margin); y1 = Math.min(H - 1, y1 + margin); } // a clear pixel around: no smeared edges when scaled
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, out = U.h('canvas', { width: w, height: h }), c = out.getContext('2d', { willReadFrequently: true });
     c.drawImage(cv, x0, y0, w, h, 0, 0, w, h);
     return { cv: out, x0: ox + x0 / k, y0: oy + y0 / k, w: w / k, h: h / k, k, hash: hashOf(c.getImageData(0, 0, w, h).data) + ':' + x0 + ',' + y0 };
   }
@@ -105,10 +128,16 @@
     const c = work.getContext('2d', { willReadFrequently: true }); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, z.w, z.h);
     SB.scene.render(c, T, k, { noBg: true }); return cropped(work, k, 0, 0);
   }
+  /** The whole screen at time T (no background), k pixels per stage pixel, cut to what's drawn (opt.flat: a flipbook). */
+  function bakeScreen(T, k) {
+    const pr = S.project, W = Math.max(1, Math.round(pr.w * k)), H = Math.max(1, Math.round(pr.h * k)); if (work.width !== W || work.height !== H) { work.width = W; work.height = H; }
+    const c = work.getContext('2d', { willReadFrequently: true }); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, W, H);
+    SB.scene.render(c, T, k, { noBg: true }); return cropped(work, k, 0, 0);
+  }
 
   async function collect(screens, opt) {
-    const fps = opt.fps, nodes = [], byKey = new Map(), clips = [], warnings = new Set(), names = new Map(), baked = new Set(), stilled = new Set();
-    const PH = SB.physics, physics = opt.physics === 'engine' && PH ? { gravity: 1800, edges: 'none', w: screens[0].proj.w, h: screens[0].proj.h, keys: new Set(), notes: new Set() } : null; // the engine's own physics (opt.physics 'engine')
+    const fps = opt.fps, nodes = [], byKey = new Map(), clips = [], warnings = new Set(), names = new Map(), baked = new Set(), stilled = new Set(), shaded = new Set();
+    const PH = SB.physics, physics = opt.physics === 'engine' && PH && !opt.flat ? { gravity: 1800, edges: 'none', w: screens[0].proj.w, h: screens[0].proj.h, keys: new Set(), notes: new Set() } : null; // the engine's own physics (opt.physics 'engine')
     /** A drawing with animated lines (opt.lineFrames): its frame fi at lt is one of a loop of pictures. */
     const lineFi = (o, fi, lt) => (o.expLine ?? opt.lineFrames) > 0 && o.type === 'draw' && fi < B.MORPH_BASE && SB.lineMotion && SB.lineMotion(o) ? LINE_BASE + fi * 100 + Math.floor(lt * LRATE + 1e-4) % (o.expLine ?? opt.lineFrames) : fi;
     const unique = (nm, kind) => { const base = (nm || kind).replace(/[\/\\:."]/g, ' ').trim() || kind; let n = base, i = 2; const used = names.get(kind) || new Set(); names.set(kind, used); while (used.has(n)) n = `${base} ${i++}`; used.add(n); return n; };
@@ -119,7 +148,7 @@
     jobs.forEach(j => { let nm = j.name; if (used.has(nm)) nm = `${j.name} (${j.s.name})`; let k = 2; while (used.has(nm)) nm = `${j.name} ${k++}`; used.add(nm); j.name = nm; });
     // controllers that drive something: a grid of poses (the controller at each spot of its box or line), so the
     // game engines can show in their editor what moving the controller does (Unity and Godot preview scripts)
-    if (opt.poses !== false) { const posed = new Set(); for (const s of screens) { const all = tree.all(s.objects || []);
+    if (opt.poses !== false && !opt.flat) { const posed = new Set(); for (const s of screens) { const all = tree.all(s.objects || []);
       for (const c of all) { if (c.type !== 'null' || posed.has(keyOf(c))) continue; const links = all.flatMap(o => (o.drv || []).filter(l => l.ctrl === c.id)); if (!links.length) continue;
         const mo = c.ctype === 'custom' && c.lock ? c.lock : c.ctype || 'xy'; if (mo === 'free') continue; posed.add(keyOf(c));
         const nx = mo === 'y' ? 1 : 9, ny = mo === 'x' ? 1 : 9, rw = c.rw ?? c.range ?? 100, rh = c.rh ?? c.range ?? 100;
@@ -153,15 +182,18 @@
         // a pose grid: the controller sits at each spot in turn (row by row, top first), at the screen's start
         const pc = job.pose && tree.find(job.pose.ctrlId), keepC = pc && { live: pc._live };
         if (job.pose && !pc) return;
-        // a pixel art screen, frame by frame: one picture of the whole screen a frame, sharp pixels (opt.pixelFrames)
-        if (!pc && opt.pixelFrames && SB.pixel && SB.pixel.on()) {
-          const nd = add(PIXEL_KEY, { kind: 'layer', name: 'Pixel art', parent: null, o: { id: PIXEL_KEY, name: 'Pixel art', type: 'pixels', frames: [] }, pics: [], first: null, pixel: true, baked: true }), t = track(PIXEL_KEY);
-          baked.add(`${s.name} (pixel art screen)`);
+        // a pixel art screen, frame by frame: one picture of the whole screen a frame, sharp pixels (opt.pixelFrames);
+        // any screen with opt.flat: a flipbook, one picture a frame, nothing else (no rig, controllers or colliders)
+        const pix = !!(SB.pixel && SB.pixel.on()) && (opt.pixelFrames || opt.flat);
+        if (!pc && (pix || opt.flat)) {
+          const key = pix ? PIXEL_KEY : FLAT_KEY, name = pix ? 'Pixel art' : 'Frames', pr = S.project, k = Math.min(opt.flatScale || 1, 2048 / Math.max(pr.w, pr.h));
+          const nd = add(key, { kind: 'layer', name, parent: null, o: { id: key, name, type: pix ? 'pixels' : 'draw', frames: [] }, pics: [], first: null, pixel: pix || undefined, baked: true, flat: !!opt.flat }), t = track(key);
+          if (pix && !opt.flat) baked.add(`${s.name} (pixel art screen)`);
           for (let i = 0; i < n; i++) {
             if (S.cancelExport) throw 'cancel'; if (i % 6 === 0 && opt.prog) { opt.prog(0.7 * (done + i) / total, `${label}: frame ${i + 1} of ${n}`); await U.sleep(0); }
-            const pic = bakePixels(i / fps); t.W[i] = new DOMMatrix(); t.a[i] = 1; t.on[i] = !!pic; t.fi[i] = pic ? keep(nd, pic) : (t.fi[i - 1] ?? BAKE_BASE);
+            const pic = pix ? bakePixels(i / fps) : bakeScreen(i / fps, k); t.W[i] = new DOMMatrix(); t.a[i] = 1; t.on[i] = !!pic; t.fi[i] = pic ? keep(nd, pic) : (t.fi[i - 1] ?? BAKE_BASE);
           }
-          void nd; return;
+          return;
         }
         try {
         for (let i = 0; i < n; i++) {
@@ -174,7 +206,7 @@
             const o = info.o, key = K(o), def = SB.types.get(o.type);
             if (info.parent && under.has(info.parent.id)) { under.add(o.id); return; }
             if (o.type === 'video' || o.type === 'audio') { warnings.add('Video and sound'); return; }
-            const tk = SB.text.keyed(o), still = !tk && opt.stillFx && fxStill(o), bake = !still && !o.isMask && o.type !== 'particles' && ((opt.bakeFx && fxBad(o).length > 0) || tk); // text whose words or number change: frame by frame
+            const tk = SB.text.keyed(o), shade = !tk && opt.shaderFx && fxShader(o), still = !tk && !shade && opt.stillFx && fxStill(o), bake = !still && !shade && !o.isMask && o.type !== 'particles' && ((opt.bakeFx && fxBad(o).length > 0) || tk); // text whose words or number change: frame by frame
             if (o.type === 'group') { gm.set(o.id, { M: info.M, t: o.seq ? info.lt + (o.inPoint || 0) : o.start + info.lt }); if (bake) under.add(o.id); }
             let nd = byKey.get(key);
             if (!nd) {
@@ -182,6 +214,7 @@
               nd = add(key, { kind: bake ? 'layer' : o.type === 'group' ? 'group' : o.type === 'particles' ? 'particles' : 'layer', name: o.name, parent, o, pics: [], first: null, baked: bake || undefined });
               if (nd.kind === 'particles') { nd.ps = SB.particles.settings(o, info.lt); nd.prevLeaf = prev; if (SB.particles.keyed(o)) warnings.add('Keyframed particle settings (they export with their value at the start)'); }
               if (still && !nd.baked) { nd.still = fxBad(o); stilled.add(`${o.name} (${nd.still.join(', ')})`); }
+              if (shade && !nd.baked && nd.kind === 'layer') { nd.fx = shade; shaded.add(`${o.name} (${shade.join(', ')})`); } // a shader on its sprite: per frame values in track.fx
               const bk = bodies.get(o.id); if (bk && !nd.baked && (nd.kind === 'layer' || nd.kind === 'group') && !nd.mask) { // a body or surface the engine simulates: its collision shape and settings
                 const p = Object.assign(PH.DEFAULT(), o.phys); nd.body = { mode: bk.mode, moving: !!bk.moving, poly: (PH.hull(o, info.lt) || []).slice(), weight: p.weight, bounce: p.bounce, friction: p.friction, drag: p.drag, vx: p.vx || 0, vy: p.vy || 0, spin: p.spin || 0 }; physics.keys.add(key); }
               if (nd.baked) { nd.prevLeaf = prev; baked.add(`${o.name} (${fxBad(o).concat(tk ? ['text that changes'] : []).join(', ')})`); }
@@ -199,13 +232,13 @@
             }
             // animated lines (opt.lineFrames): the drawing becomes a loop of that many pictures
             if (nd.kind === 'layer' && !info.morph) info.fi = lineFi(o, info.fi, info.lt);
-            const t = track(key); t.W[i] = info.M; t.a[i] = info.alpha; t.fi[i] = info.fi; t.on[i] = info.visible;
+            const t = track(key); t.W[i] = info.M; t.a[i] = info.alpha; t.fi[i] = info.fi; t.on[i] = info.visible; if (nd.fx) (t.fx || (t.fx = []))[i] = fxVals(info.st);
             if (nd.kind === 'particles') { (t.em || (t.em = []))[i] = SB.particles.emitting(o, info.lt); prev = key; return; } // the engine makes them itself: a particle node with the same settings; em: Emitting, frame by frame
             if (nd.kind === 'layer') {
               prev = key;
               if (info.visible) { if (!nd.first) nd.first = info; if (!nd.pics.some(p => p.f === info.fi)) { const pic = (nd.still ? rasterStill : raster)(info, info.fi); if (pic) nd.pics.push(pic); } }
               rope(o, info, key, T, nd, i);
-              if (!nd.still) (o.effects || []).forEach(e => { const d = SB.effects.get(e.type); if (e.on !== false && d && SB.targets && !SB.targets.fxOk('game', d)) warnings.add(`The ${d.label} effect`); });
+              if (!nd.still && !nd.fx) (o.effects || []).forEach(e => { const d = SB.effects.get(e.type); if (e.on !== false && d && SB.targets && !SB.targets.fxOk('game', d)) warnings.add(`The ${d.label} effect`); });
               if (o.blend && o.blend !== 'normal') warnings.add('Blend modes');
               if (o.isMask === 'out') warnings.add('Masks that show the outside (Godot clips to the inside only)');
             }
@@ -252,6 +285,9 @@
           }
           if (fine) t.fev = ev.filter((e, k) => k === 0 || e[1] !== ev[k - 1][1]);
         }
+        // the controller's own place at the middle spot and at the right and bottom spots: the writers' rest and box size (in its parent's space)
+        if (pc) { const P = job.pose, ct = clip.tracks.get(P.key), at = (cx, cy) => ct && ct.W[cy * P.nx + cx], cx = (P.nx - 1) >> 1, cy = (P.ny - 1) >> 1;
+          P.ri = cy * P.nx + cx; P.restW = at(cx, cy); P.rightW = P.nx > 1 ? at(P.nx - 1, cy) : null; P.downW = P.ny > 1 ? at(cx, P.ny - 1) : null; }
         if (pc) [...clip.tracks.keys()].forEach(k => { const nd = byKey.get(k); if (nd && nd.kind === 'ctrl') clip.tracks.delete(k); }); // the poses never move the controllers themselves
         // bending layers: their mesh and weights, bound where the layer sits at the start
         for (const nd of nodes) if (nd.bend && !nd.baked && !nd.skin && clip.tracks.has(nd.key) && tree.find(nd.o.id) === nd.o) nd.skin = skinOf(nd, clip.tracks.get(nd.key), K, warnings);
@@ -263,7 +299,7 @@
     for (const nd of nodes) if (nd.kind === 'layer' || nd.kind === 'particles') { const at = nd.prevLeaf ? order.indexOf(nd.prevLeaf) : -1; order.splice(at + 1, 0, nd.key); }
     // a layer that rides on a bone, or bends: only once it has a picture
     if (physics) physics.notes = [...physics.notes];
-    return { fps, nodes, byKey, clips, order, warnings, baked: [...baked], still: [...stilled], w: screens[0].proj.w, h: screens[0].proj.h, png, physics };
+    return { fps, nodes, byKey, clips, order, warnings, baked: [...baked], still: [...stilled], shaded: [...shaded], w: screens[0].proj.w, h: screens[0].proj.h, png, physics, flat: !!opt.flat };
   }
 
   /** A grid over the picture, weighted like the stage weights it, for one bending layer. */
@@ -300,6 +336,22 @@
   const local = (W, P) => P ? P.inverse().multiply(W) : W;
   /** Fill gaps (frames where a node is absent) with the nearest value so curves stay smooth. */
   const filled = arr => { const out = arr.slice(); let last = arr.find(Boolean); for (let i = 0; i < out.length; i++) { if (out[i]) last = out[i]; else out[i] = last; } return out; };
+  /** Per-frame local values { x, y, rot, sx, sy } made continuous (new objects): a flip stays a negative scale instead of
+      becoming a half turn (rot ± 180° with both scales negated is the same matrix), so engines never spin it in between. */
+  function steady(L) {
+    let prev = null; const wrap = a => ((a % 360) + 540) % 360 - 180;
+    return L.map(l => { if (!l) return l; let q = l;
+      if (prev) { const alt = { x: l.x, y: l.y, rot: wrap(l.rot + 180), sx: -l.sx, sy: -l.sy }, cost = c => Math.abs(wrap(c.rot - prev.rot)) + 30 * (Math.abs(c.sx - prev.sx) + Math.abs(c.sy - prev.sy)); if (cost(alt) < cost(l) - 1e-6) q = alt; }
+      prev = q; return q; });
+  }
+  /** Frames i where a value jumps to frame i + 1 (a Hold key, a flip): much more than it moves around it. vals: arrays of numbers per frame; big: the least jump. */
+  function jumps(vals, big) {
+    const n = vals.length, d = i => i < 0 || i + 1 >= n ? 0 : Math.max(...vals[i].map((v, k) => Math.abs(vals[i + 1][k] - v))), out = new Set();
+    for (let i = 0; i + 1 < n; i++) { const di = d(i); if (di > big && di > 4 * Math.max(d(i - 1), d(i + 1))) out.add(i); }
+    return out;
+  }
+  /** simplify(), keeping both sides of every jump. */
+  const keepJumps = (k, js) => js.size ? [...new Set(k.concat([...js].flatMap(i => [i, i + 1])))].sort((a, b) => a - b) : k;
   /** A picture's name: its frame number, or an in-between of a morph. */
   const picName = pic => pic.label || String(pic.f + 1);
   /** A layer's picture changes in a clip: [[time, frame], …] (exact morph in-betweens when there are, else one per frame change). */
@@ -308,8 +360,9 @@
   function bakeList(screens, opt, t = 'game') {
     const out = [];
     for (const s of screens) {
+      if (opt.flat) continue; // a flipbook: chosen, nothing to warn about
       if (opt.pixelFrames && s.proj && s.proj.pixel && s.proj.pixel.on) { out.push(`${s.name} (pixel art screen)`); continue; }
-      if (!opt.bakeFx) continue; (function w(list, inBaked) { for (const o of list || []) { const bad = !inBaked && !o.isMask && o.type !== 'particles' && !(opt.stillFx && fxStill(o, t)) ? fxBad(o, t) : []; if (bad.length) out.push(`${o.name} (${bad.join(', ')})`); if (o.children) w(o.children, inBaked || bad.length > 0); } })(s.objects, false);
+      if (!opt.bakeFx) continue; (function w(list, inBaked) { for (const o of list || []) { const bad = !inBaked && !o.isMask && o.type !== 'particles' && !(opt.stillFx && fxStill(o, t)) && !(opt.shaderFx && t === 'game' && fxShader(o, t)) ? fxBad(o, t) : []; if (bad.length) out.push(`${o.name} (${bad.join(', ')})`); if (o.children) w(o.children, inBaked || bad.length > 0); } })(s.objects, false);
     }
     return [...new Set(out)];
   }
@@ -318,13 +371,13 @@
   function fxPlaces(screens, opt, t = 'game') {
     const out = [];
     for (const s of screens) {
-      if (opt.pixelFrames && s.proj && s.proj.pixel && s.proj.pixel.on) continue; // the whole screen goes as pictures
+      if (opt.flat || (opt.pixelFrames && s.proj && s.proj.pixel && s.proj.pixel.on)) continue; // the whole screen goes as pictures
       (function w(list, inBaked) { for (const o of list || []) {
-        const bad = !o.isMask && o.type !== 'particles' ? fxBad(o, t) : [], still = bad.length && opt.stillFx && fxStill(o, t), frames = !still && bad.length && opt.bakeFx;
-        if (bad.length && !inBaked) out.push({ screen: s.name, name: o.name, id: o.id, fx: bad, fxs: (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); }).map(e => ({ id: e.id, label: SB.effects.get(e.type).label })), how: still ? 'sprite' : frames ? 'frames' : 'out' });
+        const bad = !o.isMask && o.type !== 'particles' ? fxBad(o, t) : [], shade = bad.length && opt.shaderFx && t === 'game' && fxShader(o, t), still = bad.length && !shade && opt.stillFx && fxStill(o, t), frames = !still && !shade && bad.length && opt.bakeFx;
+        if (bad.length && !inBaked) out.push({ screen: s.name, name: o.name, id: o.id, fx: bad, fxs: (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); }).map(e => ({ id: e.id, label: SB.effects.get(e.type).label })), how: shade ? 'shader' : still ? 'sprite' : frames ? 'frames' : 'out' });
         if (o.children) w(o.children, inBaked || !!frames); } })(s.objects, false);
     }
     return out;
   }
-  SB.engines = { collect, raster, rasterStill, local, filled, keyOf, picName, picKeys, fxBad, fxStill, fxPlaces, bakeList, bakeLayer, keep, LINE_BASE, BAKE_BASE, PIXEL_KEY };
+  SB.engines = { collect, raster, rasterStill, local, filled, fxShader, SHADER_FX, steady, jumps, keepJumps, keyOf, picName, picKeys, fxBad, fxStill, fxPlaces, bakeList, bakeLayer, keep, LINE_BASE, BAKE_BASE, PIXEL_KEY, FLAT_KEY };
 })(window.SB);

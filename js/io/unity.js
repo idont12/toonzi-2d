@@ -9,7 +9,10 @@
      <name>.unity   a scene with the prefab and an orthographic camera framing the screen
    Layers that bend with a rig get a SpriteSkin (2D Animation package) driven by the bone GameObjects;
    their sprite bones and weights are set by Editor/StoryboardRigSetup.cs when the package is imported.
-   Layers that ride on a bone are children of that bone. All motion is baked frame by frame.
+   Layers that ride on a bone are children of that bone. All motion is baked frame by frame (a value that jumps holds).
+   Controllers have a StoryboardController: the clips already hold what they do, and key its animAt (where they put it);
+   moving it away from there adds the change of its grid of poses on top. Change color, Black & white and Rainbow are a
+   shader (Toonzi/Sprite FX) whose values ToonziSpriteFX gets from the clips. opt.flat: every screen as a flipbook.
    SB.unity.build(screens, { fps, base, prog }) → { files: [{ name, blob }], warnings } */
 'use strict';
 (function (SB) {
@@ -513,12 +516,13 @@ public class ToonziParticles : MonoBehaviour
 }
 `;
   const CTRL_CS = `// Toonzi 2D: a controller that drives the rig, in the editor and in the game.
-// Move this GameObject (drag it in the Scene view, animate it, or set its localPosition from your own
-// scripts) and what it drives follows, like in Toonzi 2D. It blends the poses recorded with the
-// controller at each spot of its box or line (row by row from the top) and sets them after the Animator,
-// so it also works while the exported animations play: with "adds" (parts & 8) the change goes on top of
-// the animation, otherwise it replaces it. Drawings it switches (sprites, shown or hidden, fading) take the
-// nearest spot. Its box is a gizmo: you see it in the editor only.
+// Move this GameObject (drag it in the Scene view, or set its localPosition from your own scripts) and what
+// it drives follows, like in Toonzi 2D. It blends the poses recorded with the controller at each spot of its
+// box or line (row by row from the top), after the Animator. The animations already hold what the controller
+// does where they put it ("animAt", keyed with it): only moving it away from there changes anything, and
+// that change goes on top of the animation (several controllers add up). Drawings it switches (sprites,
+// shown or hidden, fading) take the nearest spot. Its box is a gizmo: you see it in the editor only.
+using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine;
 
@@ -529,7 +533,7 @@ public class StoryboardController : MonoBehaviour
 {
     [Tooltip("What this controller moves.")]
     public Transform[] targets;
-    [Tooltip("Per target: 1 position, 2 rotation, 4 scale, 8 adds to the animation, 16 snaps to the nearest spot (added together).")]
+    [Tooltip("Per target: 1 position, 2 rotation, 4 scale, 16 snaps to the nearest spot (added together; 8 is from older exports).")]
     public int[] parts;
     [Tooltip("x y rotationZ scaleX scaleY per target, for each spot of the grid.")]
     [TextArea(1, 3)] public string poses;
@@ -542,20 +546,36 @@ public class StoryboardController : MonoBehaviour
     public int rows = 1;
     public Vector2 halfSize = Vector2.one;
     public Vector3 rest;
+    [Tooltip("Where the playing animation puts this controller (the animations key it): what it does there is already in them.")]
+    public Vector3 animAt = new Vector3(float.NaN, float.NaN, 0f);
     [Range(0f, 1f)] public float weight = 1f;
 
-    float[] data, look;
+    float[] data, lookData;
     string parsedPoses, parsedLooks;
-    // what the controller wrote last time, and what was there before it: so an added change never piles up
-    Vector3[] lastPos, basePos, lastScale, baseScale;
-    float[] lastRot, baseRot;
-    bool[] wrote;
+    // per driven Transform, shared by every controller: what was there before the controllers moved it (base),
+    // what they wrote, and each controller's change, so changes add up and never pile up
+    struct Change { public Vector3 pos; public float rot; public Vector2 scale; }
+    class Shared { public bool has; public Vector3 basePos, wrotePos, baseScale, wroteScale; public float baseRot, wroteRot; public readonly Dictionary<StoryboardController, Change> d = new Dictionary<StoryboardController, Change>(); }
+    static readonly Dictionary<Transform, Shared> shared = new Dictionary<Transform, Shared>();
+    class LookShared { public bool hasS, hasA, hasOn; public Sprite baseS, wroteS; public float baseA, wroteA; public bool baseOn, wroteOn; }
+    static readonly Dictionary<SpriteRenderer, LookShared> lookShared = new Dictionary<SpriteRenderer, LookShared>();
 
     void LateUpdate() { Apply(); }
+    void OnEnable()
+    {
 #if UNITY_EDITOR
-    // In the editor (not playing), Unity only updates when it repaints: follow the controller as you drag it, and on any change
-    void OnEnable() { UnityEditor.EditorApplication.update -= EditorTick; UnityEditor.EditorApplication.update += EditorTick; }
-    void OnDisable() { UnityEditor.EditorApplication.update -= EditorTick; }
+        // In the editor (not playing), Unity only updates when it repaints: follow the controller as you drag it, and on any change
+        UnityEditor.EditorApplication.update -= EditorTick; UnityEditor.EditorApplication.update += EditorTick;
+#endif
+    }
+    void OnDisable()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.update -= EditorTick;
+#endif
+        foreach (var s in shared.Values) s.d.Remove(this);
+    }
+#if UNITY_EDITOR
     void OnValidate() { parsedPoses = null; parsedLooks = null; if (!Application.isPlaying && isActiveAndEnabled) Apply(); }
     Vector3 lastSeen = new Vector3(float.NaN, 0f, 0f);
     void EditorTick()
@@ -567,86 +587,59 @@ public class StoryboardController : MonoBehaviour
     }
 #endif
 
-    /// <summary>Pose what it drives for where the controller is now.</summary>
-    // Born on a line, a ring or in a box: Unity's circle sends them the right way; each new one is then moved to its spot
-    ParticleSystem.Particle[] buf;
-    void LateUpdate()
-    {
-        if (bornOn < 2 || area <= 0f) return;
-        var ps = GetComponent<ParticleSystem>(); if (ps == null || ps.particleCount == 0) return;
-        if (buf == null || buf.Length < ps.main.maxParticles) buf = new ParticleSystem.Particle[ps.main.maxParticles];
-        int n = ps.GetParticles(buf); bool moved = false; float dt = Mathf.Max(Time.deltaTime, 0.0001f);
-        for (int i = 0; i < n; i++)
-        {
-            var p = buf[i]; if (p.startLifetime - p.remainingLifetime > dt) continue; // only the ones born this frame
-            Vector2 at;
-            if (bornOn == 2) at = new Vector2((Random.value - 0.5f) * area, 0f);
-            else if (bornOn == 3) { float a = Random.value * Mathf.PI * 2f; at = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * area / 2f; }
-            else at = new Vector2((Random.value - 0.5f) * area, (Random.value - 0.5f) * areaHeight);
-            Vector3 d = new Vector3(at.x / UNIT, -at.y / UNIT, 0f); // Toonzi 2D's y points down
-            if (ps.main.simulationSpace == ParticleSystemSimulationSpace.World) d = transform.TransformVector(d);
-            p.position += d; buf[i] = p; moved = true;
-        }
-        if (moved) ps.SetParticles(buf, n);
-    }
-
+    /// <summary>Pose what it drives for where the controller is now (compared with where the animation puts it).</summary>
     public void Apply()
     {
-        if (weight <= 0f) return;
         int cols = Mathf.Max(1, columns), rws = Mathf.Max(1, rows);
-        Vector3 p = transform.localPosition;
-        float u = halfSize.x > 0f ? Mathf.Clamp((p.x - rest.x) / halfSize.x, -1f, 1f) : 0f;
-        float v = halfSize.y > 0f ? Mathf.Clamp((rest.y - p.y) / halfSize.y, -1f, 1f) : 0f; // rows go down, like the stage
-        float fx = (u + 1f) * 0.5f * (cols - 1), fy = (v + 1f) * 0.5f * (rws - 1);
-        ApplyPoses(cols, rws, fx, fy);
-        ApplyLooks(cols, rws, fx, fy);
+        Vector3 at = float.IsNaN(animAt.x) || float.IsNaN(animAt.y) ? rest : animAt;
+        Vector2 f = Spot(transform.localPosition, cols, rws), f0 = Spot(at, cols, rws);
+        ApplyPoses(cols, rws, f, f0);
+        ApplyLooks(cols, rws, f, f0);
     }
 
-    void ApplyPoses(int cols, int rws, float fx, float fy)
+    /// <summary>Where p is on the grid of spots (column, row as fractions).</summary>
+    Vector2 Spot(Vector3 p, int cols, int rws)
+    {
+        float u = halfSize.x > 0f ? Mathf.Clamp((p.x - rest.x) / halfSize.x, -1f, 1f) : 0f;
+        float v = halfSize.y > 0f ? Mathf.Clamp((rest.y - p.y) / halfSize.y, -1f, 1f) : 0f; // rows go down, like the stage
+        return new Vector2((u + 1f) * 0.5f * (cols - 1), (v + 1f) * 0.5f * (rws - 1));
+    }
+
+    void ApplyPoses(int cols, int rws, Vector2 f, Vector2 f0)
     {
         if (targets == null || targets.Length == 0 || parts == null) return;
         if (data == null || !ReferenceEquals(parsedPoses, poses)) { data = Parse(poses); parsedPoses = poses; }
         int n = targets.Length;
         if (data.Length < cols * rws * n * 5) return;
-        if (wrote == null || wrote.Length != n)
-        {
-            lastPos = new Vector3[n]; basePos = new Vector3[n]; lastScale = new Vector3[n]; baseScale = new Vector3[n];
-            lastRot = new float[n]; baseRot = new float[n]; wrote = new bool[n];
-        }
-        float fx0 = 0.5f * (cols - 1), fy0 = 0.5f * (rws - 1); // the controller at rest
         for (int i = 0; i < n && i < parts.Length; i++)
         {
             Transform t = targets[i];
             if (t == null) continue;
-            float x, y, r, sx, sy, cx, cy, cr, csx, csy;
             int pt = parts[i];
-            if ((pt & 16) != 0) Sample(cols, rws, Mathf.Round(fx), Mathf.Round(fy), i, out x, out y, out r, out sx, out sy); // snaps: the nearest spot
-            else Sample(cols, rws, fx, fy, i, out x, out y, out r, out sx, out sy);
-            if ((pt & 8) != 0)
-            {
-                Sample(cols, rws, fx0, fy0, i, out cx, out cy, out cr, out csx, out csy);
-                if ((pt & 1) != 0)
-                {
-                    Vector3 cur = t.localPosition, b = wrote[i] && cur == lastPos[i] ? basePos[i] : cur;
-                    basePos[i] = b; t.localPosition = b + new Vector3(x - cx, y - cy, 0f) * weight; lastPos[i] = t.localPosition;
-                }
-                if ((pt & 2) != 0)
-                {
-                    float cur = t.localEulerAngles.z, b = wrote[i] && Mathf.Abs(Mathf.DeltaAngle(cur, lastRot[i])) < 0.001f ? baseRot[i] : cur;
-                    baseRot[i] = b; t.localRotation = Quaternion.Euler(0f, 0f, b + Mathf.DeltaAngle(cr, r) * weight); lastRot[i] = t.localEulerAngles.z;
-                }
-                if ((pt & 4) != 0)
-                {
-                    Vector3 cur = t.localScale, b = wrote[i] && cur == lastScale[i] ? baseScale[i] : cur;
-                    float kx = Mathf.Abs(csx) > 1e-5f ? sx / csx : 1f, ky = Mathf.Abs(csy) > 1e-5f ? sy / csy : 1f;
-                    baseScale[i] = b; t.localScale = new Vector3(b.x * Mathf.Lerp(1f, kx, weight), b.y * Mathf.Lerp(1f, ky, weight), b.z); lastScale[i] = t.localScale;
-                }
-                wrote[i] = true;
-                continue;
-            }
-            if ((pt & 1) != 0) { Vector3 lp = t.localPosition; t.localPosition = Vector3.Lerp(lp, new Vector3(x, y, lp.z), weight); }
-            if ((pt & 2) != 0) t.localRotation = Quaternion.Slerp(t.localRotation, Quaternion.Euler(0f, 0f, r), weight);
-            if ((pt & 4) != 0) { Vector3 ls = t.localScale; t.localScale = Vector3.Lerp(ls, new Vector3(sx, sy, ls.z), weight); }
+            bool snap = (pt & 16) != 0; // snaps: the nearest spot
+            float x, y, r, sx, sy, cx, cy, cr, csx, csy;
+            Sample(cols, rws, snap ? Mathf.Round(f.x) : f.x, snap ? Mathf.Round(f.y) : f.y, i, out x, out y, out r, out sx, out sy);
+            Sample(cols, rws, snap ? Mathf.Round(f0.x) : f0.x, snap ? Mathf.Round(f0.y) : f0.y, i, out cx, out cy, out cr, out csx, out csy);
+            float kx = Mathf.Abs(csx) > 1e-5f ? sx / csx : 1f, ky = Mathf.Abs(csy) > 1e-5f ? sy / csy : 1f;
+            Change ch;
+            ch.pos = (pt & 1) != 0 ? new Vector3(x - cx, y - cy, 0f) * weight : Vector3.zero;
+            ch.rot = (pt & 2) != 0 ? Mathf.DeltaAngle(cr, r) * weight : 0f;
+            ch.scale = (pt & 4) != 0 ? new Vector2(Mathf.Lerp(1f, kx, weight), Mathf.Lerp(1f, ky, weight)) : Vector2.one;
+            Shared s;
+            if (!shared.TryGetValue(t, out s)) shared[t] = s = new Shared();
+            Vector3 cp = t.localPosition, cs = t.localScale;
+            float cz = t.localEulerAngles.z;
+            if (!s.has || cp != s.wrotePos) s.basePos = cp; // the Animator (or something else) set it since: that is the new base
+            if (!s.has || Mathf.Abs(Mathf.DeltaAngle(cz, s.wroteRot)) > 0.001f) s.baseRot = cz;
+            if (!s.has || cs != s.wroteScale) s.baseScale = cs;
+            s.has = true; s.d[this] = ch;
+            Vector3 P = s.basePos, S = s.baseScale;
+            float R = s.baseRot;
+            foreach (var e in s.d.Values) { P += e.pos; R += e.rot; S = new Vector3(S.x * e.scale.x, S.y * e.scale.y, S.z); }
+            if (P != cp) t.localPosition = P;
+            if (Mathf.Abs(Mathf.DeltaAngle(R, cz)) > 0.0001f) t.localRotation = Quaternion.Euler(0f, 0f, R);
+            if (S != cs) t.localScale = S;
+            s.wrotePos = t.localPosition; s.wroteRot = t.localEulerAngles.z; s.wroteScale = t.localScale;
         }
     }
 
@@ -668,21 +661,47 @@ public class StoryboardController : MonoBehaviour
 
     float Val(int s, int i, int k) { return data[(s * targets.Length + i) * 5 + k]; }
 
-    void ApplyLooks(int cols, int rws, float fx, float fy)
+    /// <summary>Switches: what the animation shows, or the nearest spot's look when the controller is away from where the animation puts it.</summary>
+    void ApplyLooks(int cols, int rws, Vector2 f, Vector2 f0)
     {
         if (renderers == null || renderers.Length == 0) return;
-        if (look == null || !ReferenceEquals(parsedLooks, looks)) { look = Parse(looks); parsedLooks = looks; }
+        if (lookData == null || !ReferenceEquals(parsedLooks, looks)) { lookData = Parse(looks); parsedLooks = looks; }
         int m = renderers.Length;
-        if (look.Length < cols * rws * m * 3) return;
-        int s = Mathf.Clamp(Mathf.RoundToInt(fy), 0, rws - 1) * cols + Mathf.Clamp(Mathf.RoundToInt(fx), 0, cols - 1); // switches take the nearest spot
+        if (lookData.Length < cols * rws * m * 3) return;
+        int s = Mathf.Clamp(Mathf.RoundToInt(f.y), 0, rws - 1) * cols + Mathf.Clamp(Mathf.RoundToInt(f.x), 0, cols - 1); // switches take the nearest spot
+        int s0 = Mathf.Clamp(Mathf.RoundToInt(f0.y), 0, rws - 1) * cols + Mathf.Clamp(Mathf.RoundToInt(f0.x), 0, cols - 1);
+        bool away = s != s0 && weight > 0f;
         for (int j = 0; j < m; j++)
         {
             SpriteRenderer sr = renderers[j];
             if (sr == null) continue;
-            int b = (s * m + j) * 3, si = (int)look[b];
-            if (sprites != null && si >= 0 && si < sprites.Length && sr.sprite != sprites[si]) sr.sprite = sprites[si];
-            if (look[b + 1] >= 0f) { Color c = sr.color; c.a = Mathf.Lerp(c.a, look[b + 1], weight); sr.color = c; }
-            if (look[b + 2] >= 0f) { bool on = look[b + 2] > 0.5f; if (sr.gameObject.activeSelf != on) sr.gameObject.SetActive(on); }
+            LookShared L;
+            if (!lookShared.TryGetValue(sr, out L)) lookShared[sr] = L = new LookShared();
+            int b = (s * m + j) * 3, si = (int)lookData[b];
+            float a = lookData[b + 1], on = lookData[b + 2];
+            if (sprites != null && ((si >= 0 && si < sprites.Length) || L.hasS))
+            {
+                if (!L.hasS || sr.sprite != L.wroteS) L.baseS = sr.sprite;
+                Sprite want = away && si >= 0 && si < sprites.Length ? sprites[si] : L.baseS;
+                if (sr.sprite != want) sr.sprite = want;
+                L.wroteS = sr.sprite; L.hasS = true;
+            }
+            if (a >= 0f || L.hasA)
+            {
+                Color c = sr.color;
+                if (!L.hasA || Mathf.Abs(c.a - L.wroteA) > 0.0001f) L.baseA = c.a;
+                float want = away && a >= 0f ? Mathf.Lerp(L.baseA, a, weight) : L.baseA;
+                if (Mathf.Abs(c.a - want) > 0.0001f) { c.a = want; sr.color = c; }
+                L.wroteA = sr.color.a; L.hasA = true;
+            }
+            if (on >= 0f || L.hasOn)
+            {
+                bool cur = sr.gameObject.activeSelf;
+                if (!L.hasOn || cur != L.wroteOn) L.baseOn = cur;
+                bool want = away && on >= 0f ? on > 0.5f : L.baseOn;
+                if (cur != want) sr.gameObject.SetActive(want);
+                L.wroteOn = want; L.hasOn = true;
+            }
         }
     }
 
@@ -722,12 +741,125 @@ public class StoryboardController : MonoBehaviour
     }
 }
 `;
+  /** Change color, Black & white and Rainbow on a sprite: the same math as the editor (canvas "color" blend, CSS filters). */
+  const FX_SHADER = `// Toonzi 2D: Change color, Black & white and Rainbow, worked out on the sprite. ToonziSpriteFX sets the values
+// (the animations key them there), so the layer keeps its bones, controllers and keyframes.
+Shader "Toonzi/Sprite FX"
+{
+    Properties
+    {
+        [PerRendererData] _MainTex ("Sprite Texture", 2D) = "white" {}
+        _Color ("Tint", Color) = (1,1,1,1)
+        [PerRendererData] _TintColor ("Change color", Color) = (1,1,1,1)
+        [PerRendererData] _TintAmount ("Change color amount", Range(0,1)) = 0
+        [PerRendererData] _TintMode ("Change color mode (0 replace, 1 tint, 2 multiply)", Float) = 0
+        [PerRendererData] _Gray ("Black and white", Range(0,1)) = 0
+        [PerRendererData] _Hue ("Hue (degrees)", Float) = 0
+    }
+    SubShader
+    {
+        Tags { "Queue"="Transparent" "IgnoreProjector"="True" "RenderType"="Transparent" "PreviewType"="Plane" "CanUseSpriteAtlas"="True" }
+        Cull Off
+        Lighting Off
+        ZWrite Off
+        Blend One OneMinusSrcAlpha
+        Pass
+        {
+        CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #include "UnityCG.cginc"
+            struct appdata_t { float4 vertex : POSITION; float4 color : COLOR; float2 texcoord : TEXCOORD0; };
+            struct v2f { float4 vertex : SV_POSITION; fixed4 color : COLOR; float2 texcoord : TEXCOORD0; };
+            sampler2D _MainTex;
+            fixed4 _Color;
+            float4 _TintColor;
+            float _TintAmount, _TintMode, _Gray, _Hue;
+            v2f vert(appdata_t v) { v2f o; o.vertex = UnityObjectToClipPos(v.vertex); o.texcoord = v.texcoord; o.color = v.color * _Color; return o; }
+            float lum(float3 c) { return dot(c, float3(0.3, 0.59, 0.11)); }
+            float3 setLum(float3 c, float l)
+            {
+                c += l - lum(c);
+                float L = lum(c), n = min(min(c.r, c.g), c.b), x = max(max(c.r, c.g), c.b);
+                if (n < 0) c = L + (c - L) * L / (L - n);
+                if (x > 1) c = L + (c - L) * (1 - L) / (x - L);
+                return c;
+            }
+            fixed4 frag(v2f i) : SV_Target
+            {
+                fixed4 px = tex2D(_MainTex, i.texcoord);
+                float3 c = px.rgb;
+                if (_TintAmount > 0)
+                {
+                    float3 t = _TintColor.rgb;
+                    if (_TintMode > 0.5 && _TintMode < 1.5) t = setLum(_TintColor.rgb, lum(c));
+                    else if (_TintMode >= 1.5) t = c * _TintColor.rgb;
+                    c = lerp(c, t, saturate(_TintAmount));
+                }
+                if (_Gray > 0) c = lerp(c, dot(c, float3(0.2126, 0.7152, 0.0722)).xxx, saturate(_Gray));
+                if (_Hue != 0)
+                {
+                    float a = radians(_Hue), cs = cos(a), sn = sin(a);
+                    float3x3 m = float3x3(0.213 + cs * 0.787 - sn * 0.213, 0.715 - cs * 0.715 - sn * 0.715, 0.072 - cs * 0.072 + sn * 0.928,
+                                          0.213 - cs * 0.213 + sn * 0.143, 0.715 + cs * 0.285 + sn * 0.140, 0.072 - cs * 0.072 - sn * 0.283,
+                                          0.213 - cs * 0.213 - sn * 0.787, 0.715 - cs * 0.715 + sn * 0.715, 0.072 + cs * 0.928 + sn * 0.072);
+                    c = saturate(mul(m, c));
+                }
+                fixed4 o = fixed4(c, px.a) * i.color;
+                o.rgb *= o.a;
+                return o;
+            }
+        ENDCG
+        }
+    }
+}
+`;
+  const FX_CS = `// Toonzi 2D: Change color, Black & white and Rainbow on this sprite (shader Toonzi/Sprite FX). The animations key
+// these values; they go to the SpriteRenderer through a property block, so its material stays shared.
+using UnityEngine;
+
+[ExecuteAlways]
+[DisallowMultipleComponent]
+[RequireComponent(typeof(SpriteRenderer))]
+public class ToonziSpriteFX : MonoBehaviour
+{
+    [Tooltip("Change color: the color")] public Color tintColor = Color.white;
+    [Tooltip("Change color: how much (0 off)")] [Range(0f, 1f)] public float tintAmount = 0f;
+    [Tooltip("Change color: 0 replaces the color, 1 tints (keeps light and shade), 2 multiplies")] public float tintMode = 0f;
+    [Tooltip("Black and white (0 off, 1 all gray)")] [Range(0f, 1f)] public float gray = 0f;
+    [Tooltip("Rainbow: the hue turned by this many degrees")] public float hue = 0f;
+
+    SpriteRenderer sr;
+    MaterialPropertyBlock block;
+    static readonly int TintColorId = Shader.PropertyToID("_TintColor"), TintAmountId = Shader.PropertyToID("_TintAmount"), TintModeId = Shader.PropertyToID("_TintMode"), GrayId = Shader.PropertyToID("_Gray"), HueId = Shader.PropertyToID("_Hue");
+
+    void OnEnable() { Apply(); }
+    void OnValidate() { Apply(); }
+    void OnDidApplyAnimationProperties() { Apply(); }
+    void LateUpdate() { Apply(); }
+
+    public void Apply()
+    {
+        if (sr == null) sr = GetComponent<SpriteRenderer>();
+        if (sr == null) return;
+        if (block == null) block = new MaterialPropertyBlock();
+        sr.GetPropertyBlock(block);
+        block.SetColor(TintColorId, tintColor);
+        block.SetFloat(TintAmountId, tintAmount);
+        block.SetFloat(TintModeId, tintMode);
+        block.SetFloat(GrayId, gray);
+        block.SetFloat(HueId, hue);
+        sr.SetPropertyBlock(block);
+    }
+}
+`;
+  const FX_MAT = (shaderGuid) => `${HEAD}--- !u!21 &2100000\nMaterial:\n  serializedVersion: 8\n  m_ObjectHideFlags: 0\n  m_CorrespondingSourceObject: {fileID: 0}\n  m_PrefabInstance: {fileID: 0}\n  m_PrefabAsset: {fileID: 0}\n  m_Name: Toonzi Sprite FX\n  m_Shader: {fileID: 4800000, guid: ${shaderGuid}, type: 3}\n  m_Parent: {fileID: 0}\n  m_ModifiedSerializedProperties: 0\n  m_ValidKeywords: []\n  m_InvalidKeywords: []\n  m_LightmapFlags: 4\n  m_EnableInstancingVariants: 0\n  m_DoubleSidedGI: 0\n  m_CustomRenderQueue: -1\n  stringTagMap: {}\n  disabledShaderPasses: []\n  m_LockedProperties: \n  m_SavedProperties:\n    serializedVersion: 3\n    m_TexEnvs:\n    - _MainTex:\n        m_Texture: {fileID: 0}\n        m_Scale: {x: 1, y: 1}\n        m_Offset: {x: 0, y: 0}\n    m_Ints: []\n    m_Floats:\n    - _Gray: 0\n    - _Hue: 0\n    - _TintAmount: 0\n    - _TintMode: 0\n    m_Colors:\n    - _Color: {r: 1, g: 1, b: 1, a: 1}\n    - _TintColor: {r: 1, g: 1, b: 1, a: 1}\n  m_BuildTextureStacks: []\n`;
   const RIG_ASMDEF = JSON.stringify({ name: 'StoryboardStudio.Editor', rootNamespace: '', references: ['Unity.2D.Sprite.Editor'], includePlatforms: ['Editor'], excludePlatforms: [], allowUnsafeCode: false, overrideReferences: false, precompiledReferences: [], autoReferenced: false, defineConstraints: ['STORYBOARD_SPRITE_API'], versionDefines: [{ name: 'com.unity.2d.sprite', expression: '1.0.0', define: 'STORYBOARD_SPRITE_API' }], noEngineReferences: false }, null, 4);
   const SPRITE_SKIN_GUID = '57c008f954fe54a8bb972de1018a2cb8'; // UnityEngine.U2D.Animation.SpriteSkin (2D Animation)
 
   // ================= build
   async function build(screens, opt) {
-    const G = await E.collect(screens, opt), fps = G.fps, base = opt.base || 'animation', title = fileName(opt.title || base), warnings = new Set(G.warnings);
+    const G = await E.collect(screens, Object.assign({}, opt, { shaderFx: opt.shaderFx !== false })), fps = G.fps, base = opt.base || 'animation', title = fileName(opt.title || base), warnings = new Set(G.warnings);
     if (opt.prog) opt.prog(0.75, 'Building the Unity package…');
     const W0 = G.w, H0 = G.h, UNIT = 100; // 100 px = 1 unit
     const sub = String(opt.folder || '').split('/').filter(Boolean).map(fileName).join('/'); // opt.folder: a sub folder of Assets (Art/Characters); Unity makes missing parents itself
@@ -820,13 +952,19 @@ public class StoryboardController : MonoBehaviour
     for (const o of [rootObj, ...objs]) { const id = o === rootObj ? 'root' : (o.nd ? o.nd.key : o.path); o.go = await fileIdOf(base + '|go|' + id + '|' + o.path); o.tr = await fileIdOf(base + '|tr|' + id + '|' + o.path); }
 
     // ---------- clips: which values move in any screen (those get keys in every clip)
+    /** A layer's shader values per frame (track.fx from js/io/engines.js), gaps filled: { ta, tc: [r, g, b], tm, gray, hue (unwrapped) }. */
+    const fxSeries = (tr, cn) => { const out = []; let last = { ta: 0, tc: [1, 1, 1], tm: 0, gray: 0, hue: 0 };
+      for (let i = 0; i < cn; i++) { const v = tr && tr.fx && tr.fx[i]; if (v) last = { ta: v.ta, tc: v.tc ? B.rgba(v.tc).slice(0, 3) : last.tc, tm: v.tm ?? last.tm, gray: v.gray, hue: v.hue }; out.push(last); }
+      const h = B.unwrap(out.map(v => v.hue)); return out.map((v, i) => Object.assign({}, v, { hue: h[i] })); };
+    // ToonziSpriteFX fields: [field, value of a frame, steps (switches)]
+    const FXF = [['tintAmount', v => v.ta], ['tintColor.r', v => v.tc[0]], ['tintColor.g', v => v.tc[1]], ['tintColor.b', v => v.tc[2]], ['tintMode', v => v.tm, true], ['gray', v => v.gray], ['hue', v => v.hue]];
     const props = new Map(), series = [];
     G.clips.forEach((c, ci) => {
       const m = new Map(); series.push(m);
       for (const o of objs) {
         const tr = o.nd && c.tracks.get(o.nd.key), Ls = [], vis = [], a = [], fi = [], em = [];
         for (let i = 0; i < c.n; i++) { Ls.push(o.nd && o.nd.skin ? null : localAt(o, c, i)); vis.push(!!(tr && tr.on[i])); a.push(tr ? U.clamp(tr.a[i] || 0, 0, 1) : 0); fi.push(tr ? tr.fi[i] || 0 : 0); em.push(!(tr && tr.em && tr.em[i] === false)); }
-        m.set(o, { L: E.filled(Ls), vis, a, fi, em, here: !!tr });
+        m.set(o, { L: E.steady(E.filled(Ls)), vis, a, fi, em, here: !!tr, fx: o.layer && o.nd.fx && !o.nd.mask ? fxSeries(tr, c.n) : null }); // a flip stays a flip (negative scale), never a half turn
       }
     });
     // what moves in the animations (controller pose grids don't count: they live in their StoryboardController, and the
@@ -840,6 +978,7 @@ public class StoryboardController : MonoBehaviour
         if (Lf.some(l => Math.abs(l.x - l0.x) > 1e-4 || Math.abs(l.y - l0.y) > 1e-4)) P.add('pos'); if (Lf.some(l => Math.abs(l.rot - l0.rot) > 0.01)) P.add('rot'); if (Lf.some(l => Math.abs(l.sx - l0.sx) > 1e-4 || Math.abs(l.sy - l0.sy) > 1e-4)) P.add('scale');
         if (o.ptc && v.vis.some(x => !x)) P.add('active'); // a particles object turns on and off
         if (o.ptc && anim.some(s2 => s2.get(o).em.some(x => x !== v.em[0]))) P.add('emit'); // and starts and stops sending out particles (Emitting, keyed)
+        if (v.fx) for (const [k, get] of FXF) if (v.fx.some(x => Math.abs(get(x) - get(v.fx[0])) > 1e-4)) P.add('fx:' + k); // shader values that change
         if (o.layer) { if (v.vis.some(x => !x)) P.add('active'); if (v.a.some((x, i) => v.vis[i] && Math.abs(x - 1) > 0.004)) P.add('alpha'); if (!o.nd.skin && o.nd.pics.length > 1 && (new Set(v.fi.filter((f, i) => v.vis[i])).size > 1 || (G.clips[series.indexOf(s)].tracks.get(o.nd.key) || {}).fev)) P.add('sprite'); }
       }
     }
@@ -848,6 +987,11 @@ public class StoryboardController : MonoBehaviour
     const poseClips = G.clips.map((c, ci) => c.pose ? ci : -1).filter(ci => ci >= 0);
     const ctrlScript = objs.some(o => o.nd && o.nd.kind === 'ctrl') ? await guidOf('sb-shared|' + SHARED + '/StoryboardController.cs') : null; // every controller gets it (so it shows in the Scene view)
     const ctrlLook = o => { const c = o.nd.o, mo = c.ctype === 'custom' && c.lock ? c.lock : c.ctype || 'xy', col = B.rgba(c.color || '#FF8A1F'); return `  look: ${mo === 'free' ? 2 : c.ctype === 'custom' && c.cshape === 'circle' && mo !== 'x' && mo !== 'y' ? 1 : 0}\n  color: {r: ${n(col[0])}, g: ${n(col[1])}, b: ${n(col[2])}, a: 0.95}\n  label: ${ystr(c.label || c.name)}\n`; };
+    /** A controller's rest (the middle of its box) and half box size, in its parent's space (units): from where the pose grid put it. */
+    const ctrlRest = (o, c) => { const P = c.pose, PW = worldOf(o.parent, c, P.ri), at = W => W && trs(W, PW), r = at(P.restW), rt = at(P.rightW), dn = at(P.downW), l = L0.get(o) || { x: 0, y: 0 };
+      return r ? { x: r.x, y: r.y, hx: rt ? Math.abs(rt.x - r.x) : P.rw / UNIT, hy: dn ? Math.abs(dn.y - r.y) : P.rh / UNIT } : { x: l.x, y: l.y, hx: P.rw / UNIT, hy: P.rh / UNIT }; };
+    /** Where the animations put it at the start (they key animAt with it): the script only changes things when it is moved away. */
+    const animAtOf = o => { const l = L0.get(o) || { x: 0, y: 0 }; return `  animAt: {x: ${n(l.x)}, y: ${n(l.y)}, z: 0}\n`; };
     // ---------- prefab
     const doc = []; const D = (cls, id, body) => doc.push(`--- !u!${cls} &${id}\n${body}`);
     const comp = (o, cls, id) => o.comps.push({ cls, id });
@@ -856,7 +1000,11 @@ public class StoryboardController : MonoBehaviour
     const maskInteraction = new Map();
     for (const [gk, mo] of masksByGroup) for (const lk of leavesUnder(gk)) if (lk !== mo.nd.key) maskInteraction.set(lk, { mode: mo.nd.mask.mode === 'out' ? 2 : 1, mask: mo });
     const controllerGuid = await guidOf(base + '|' + `${root}/${title}.controller`);
-    const rendererBase = (o, fid, order, mats) => `  m_ObjectHideFlags: 0\n  m_CorrespondingSourceObject: {fileID: 0}\n  m_PrefabInstance: {fileID: 0}\n  m_PrefabAsset: {fileID: 0}\n  m_GameObject: ${ref(o.go)}\n  m_Enabled: 1\n  m_CastShadows: 0\n  m_ReceiveShadows: 0\n  m_DynamicOccludee: 1\n  m_MotionVectors: 1\n  m_LightProbeUsage: 1\n  m_ReflectionProbeUsage: 1\n  m_RenderingLayerMask: 1\n  m_RendererPriority: 0\n  m_Materials:\n  - {fileID: ${mats}, guid: 0000000000000000f000000000000000, type: 0}\n  m_StaticBatchInfo:\n    firstSubMesh: 0\n    subMeshCount: 0\n  m_StaticBatchRoot: {fileID: 0}\n  m_ProbeAnchor: {fileID: 0}\n  m_LightProbeVolumeOverride: {fileID: 0}\n  m_SortingLayerID: 0\n  m_SortingLayer: 0\n  m_SortingOrder: ${order}\n`;
+    // effects done by a shader (Change color, Black & white, Rainbow): one shared material, a ToonziSpriteFX on each such layer
+    const fxObjs = objs.filter(o => o.layer && o.nd.fx && !o.nd.mask); let fxScript = null, fxMat = null;
+    if (fxObjs.length) { await shared(SHARED, null, META.folder); const sg = await shared(SHARED + '/ToonziSpriteFX.shader', FX_SHADER, gg => META.plain(gg, 'ShaderImporter'));
+      fxMat = await shared(SHARED + '/Toonzi Sprite FX.mat', FX_MAT(sg), gg => META.native(gg, 2100000)); fxScript = await shared(SHARED + '/ToonziSpriteFX.cs', FX_CS, META.script); }
+    const rendererBase = (o, fid, order, mats) => `  m_ObjectHideFlags: 0\n  m_CorrespondingSourceObject: {fileID: 0}\n  m_PrefabInstance: {fileID: 0}\n  m_PrefabAsset: {fileID: 0}\n  m_GameObject: ${ref(o.go)}\n  m_Enabled: 1\n  m_CastShadows: 0\n  m_ReceiveShadows: 0\n  m_DynamicOccludee: 1\n  m_MotionVectors: 1\n  m_LightProbeUsage: 1\n  m_ReflectionProbeUsage: 1\n  m_RenderingLayerMask: 1\n  m_RendererPriority: 0\n  m_Materials:\n  - ${typeof mats === 'string' ? mats : `{fileID: ${mats}, guid: 0000000000000000f000000000000000, type: 0}`}\n  m_StaticBatchInfo:\n    firstSubMesh: 0\n    subMeshCount: 0\n  m_StaticBatchRoot: {fileID: 0}\n  m_ProbeAnchor: {fileID: 0}\n  m_LightProbeVolumeOverride: {fileID: 0}\n  m_SortingLayerID: 0\n  m_SortingLayer: 0\n  m_SortingOrder: ${order}\n`;
     for (const o of objs) {
       if (!o.layer) continue; const nd = o.nd, first = series[0].get(o), f0 = nd.skin ? nd.skin.pic.f : (first.here ? first.fi.find((f, i) => first.vis[i]) ?? nd.pics[0].f : nd.pics[0].f);
       const sg = spriteRef.get(`${nd.key}:${f0}`) || spriteRef.get(`${nd.key}:${nd.pics[0].f}`), pic = (nd.skin ? nd.skin.pic : nd.pics.find(p => p.f === f0)) || nd.pics[0], order = sortOrder.get(nd.key) || 0;
@@ -870,7 +1018,9 @@ public class StoryboardController : MonoBehaviour
         continue;
       }
       const rid = await fileIdOf(base + '|sr|' + nd.key); comp(o, 212, rid); o.sr = rid; const mi = maskInteraction.get(nd.key);
-      D(212, rid, `SpriteRenderer:\n${rendererBase(o, rid, order + 1, 10754)}  m_Sprite: ${ext(21300000, sg, 3)}\n  m_Color: {r: 1, g: 1, b: 1, a: ${n(first.here && first.vis[0] ? first.a[0] : 1)}}\n  m_FlipX: 0\n  m_FlipY: 0\n  m_DrawMode: 0\n  m_Size: {x: ${n(pic.w / UNIT)}, y: ${n(pic.h / UNIT)}}\n  m_AdaptiveModeThreshold: 0.5\n  m_SpriteTileMode: 0\n  m_WasSpriteAssigned: 1\n  m_MaskInteraction: ${mi ? mi.mode : 0}\n  m_SpriteSortPoint: 0\n`);
+      D(212, rid, `SpriteRenderer:\n${rendererBase(o, rid, order + 1, fxObjs.includes(o) ? ext(2100000, fxMat, 2) : 10754)}  m_Sprite: ${ext(21300000, sg, 3)}\n  m_Color: {r: 1, g: 1, b: 1, a: ${n(first.here && first.vis[0] ? first.a[0] : 1)}}\n  m_FlipX: 0\n  m_FlipY: 0\n  m_DrawMode: 0\n  m_Size: {x: ${n(pic.w / UNIT)}, y: ${n(pic.h / UNIT)}}\n  m_AdaptiveModeThreshold: 0.5\n  m_SpriteTileMode: 0\n  m_WasSpriteAssigned: 1\n  m_MaskInteraction: ${mi ? mi.mode : 0}\n  m_SpriteSortPoint: 0\n`);
+      if (fxObjs.includes(o)) { const v = series[0].get(o).fx[0], id = await fileIdOf(base + '|fx|' + nd.key); comp(o, 114, id); o.fxComp = true; // its shader values at the start
+        D(114, id, `MonoBehaviour:\n  m_ObjectHideFlags: 0\n  m_CorrespondingSourceObject: {fileID: 0}\n  m_PrefabInstance: {fileID: 0}\n  m_PrefabAsset: {fileID: 0}\n  m_GameObject: ${ref(o.go)}\n  m_Enabled: 1\n  m_EditorHideFlags: 0\n  m_Script: ${ext(11500000, fxScript, 3)}\n  m_Name: \n  m_EditorClassIdentifier: \n  tintColor: {r: ${n(v.tc[0])}, g: ${n(v.tc[1])}, b: ${n(v.tc[2])}, a: 1}\n  tintAmount: ${n(v.ta)}\n  tintMode: ${n(v.tm)}\n  gray: ${n(v.gray)}\n  hue: ${n(v.hue)}\n`); }
       if (nd.skin && o.skinBones) {
         const sid = await fileIdOf(base + '|skin|' + nd.key), bones = o.skinBones.map(k => byKey.get(k)).filter(Boolean); comp(o, 114, sid);
         const rootBone = bones.find(b => !bones.includes(b.parent)) || bones[0];
@@ -879,7 +1029,7 @@ public class StoryboardController : MonoBehaviour
     }
     // controllers that drive something: what they move, and how, at each spot of their box
     for (const ci of poseClips) {
-      const c = G.clips[ci], o = byKey.get(c.pose.key); if (!o) continue; const l = L0.get(o) || { x: 0, y: 0 }, PW = worldOf(o.parent, G.clips[0], 0), ps = Math.hypot(PW.a, PW.b) || 1, ser = series[ci];
+      const c = G.clips[ci], o = byKey.get(c.pose.key); if (!o) continue; const ser = series[ci], R = ctrlRest(o, c);
       const targets = [], parts = [], vals = [], owner = t => t.nd && (t.nd.o || (t.nd.rig && G.byKey.get(t.nd.rig) && G.byKey.get(t.nd.rig).o)), flags = t => { const o = owner(t), P = c.pose; return (o ? ((P.addIds || []).includes(o.id) ? 8 : 0) : (P.add ? 8 : 0)) | (o && (P.snapIds || []).includes(o.id) ? 16 : 0); };
       for (const t of objs) {
         if (t === o || !t.nd || t.nd.kind === 'ctrl' || t.shape || (t.nd.skin && !t.bone)) continue; const Ls = ser.get(t) && ser.get(t).L; if (!Ls || !Ls[0]) continue;
@@ -900,14 +1050,15 @@ public class StoryboardController : MonoBehaviour
       }
       const id = await fileIdOf(base + '|ctrl|' + c.pose.key); comp(o, 114, id); // (one that only switches nothing still shows in the Scene view)
       const arr = a => a.length ? '\n' + a.map(x => `  - ${x}`).join('\n') : ' []';
-      D(114, id, `MonoBehaviour:\n  m_ObjectHideFlags: 0\n  m_CorrespondingSourceObject: {fileID: 0}\n  m_PrefabInstance: {fileID: 0}\n  m_PrefabAsset: {fileID: 0}\n  m_GameObject: ${ref(o.go)}\n  m_Enabled: 1\n  m_EditorHideFlags: 0\n  m_Script: ${ext(11500000, ctrlScript, 3)}\n  m_Name: \n  m_EditorClassIdentifier: \n  targets:${arr(targets.map(t => ref(t.tr)))}\n  parts:${arr(parts)}\n  poses: '${vals.join(' ')}'\n  renderers:${arr(rends.map(R => ref(R.t.sr)))}\n  sprites:${arr(spr.map(g => ext(21300000, g, 3)))}\n  looks: '${looks.join(' ')}'\n  columns: ${c.pose.nx}\n  rows: ${c.pose.ny}\n  halfSize: {x: ${n(c.pose.rw / UNIT / ps)}, y: ${n(c.pose.rh / UNIT / ps)}}\n  rest: {x: ${n(l.x)}, y: ${n(l.y)}, z: 0}\n  weight: 1\n${ctrlLook(o)}`);
+      D(114, id, `MonoBehaviour:\n  m_ObjectHideFlags: 0\n  m_CorrespondingSourceObject: {fileID: 0}\n  m_PrefabInstance: {fileID: 0}\n  m_PrefabAsset: {fileID: 0}\n  m_GameObject: ${ref(o.go)}\n  m_Enabled: 1\n  m_EditorHideFlags: 0\n  m_Script: ${ext(11500000, ctrlScript, 3)}\n  m_Name: \n  m_EditorClassIdentifier: \n  targets:${arr(targets.map(t => ref(t.tr)))}\n  parts:${arr(parts)}\n  poses: '${vals.join(' ')}'\n  renderers:${arr(rends.map(R => ref(R.t.sr)))}\n  sprites:${arr(spr.map(g => ext(21300000, g, 3)))}\n  looks: '${looks.join(' ')}'\n  columns: ${c.pose.nx}\n  rows: ${c.pose.ny}\n  halfSize: {x: ${n(R.hx)}, y: ${n(R.hy)}}\n  rest: {x: ${n(R.x)}, y: ${n(R.y)}, z: 0}\n${animAtOf(o)}  weight: 1\n${ctrlLook(o)}`);
       o.ctrlComp = true;
     }
     // controllers that drive nothing (or move freely): the same script, weight 0, so they show and can be dragged in the Scene view
     for (const o of objs) {
-      if (!o.nd || o.nd.kind !== 'ctrl' || o.ctrlComp) continue; const c = o.nd.o, l = L0.get(o) || { x: 0, y: 0 }, PW = worldOf(o.parent, G.clips[0], 0), ps = Math.hypot(PW.a, PW.b) || 1, mo = c.ctype === 'custom' && c.lock ? c.lock : c.ctype || 'xy';
+      if (!o.nd || o.nd.kind !== 'ctrl' || o.ctrlComp) continue; const c = o.nd.o, l = L0.get(o) || { x: 0, y: 0 }, mo = c.ctype === 'custom' && c.lock ? c.lock : c.ctype || 'xy', rx = c.rx ?? c.x, ry = c.ry ?? c.y;
+      const PW = worldOf(o.parent, G.clips[0], 0), TW = o.parent === rootObj ? new DOMMatrix() : PW, r0 = trs(TW.multiply(new DOMMatrix().translateSelf(rx, ry)), PW), r1 = trs(TW.multiply(new DOMMatrix().translateSelf(rx + (c.rw ?? c.range ?? 100), ry + (c.rh ?? c.range ?? 100))), PW); // its rest and box in its parent's space (the stage's, at the top)
       const id = await fileIdOf(base + '|ctrl|' + o.nd.key); comp(o, 114, id);
-      D(114, id, `MonoBehaviour:\n  m_ObjectHideFlags: 0\n  m_CorrespondingSourceObject: {fileID: 0}\n  m_PrefabInstance: {fileID: 0}\n  m_PrefabAsset: {fileID: 0}\n  m_GameObject: ${ref(o.go)}\n  m_Enabled: 1\n  m_EditorHideFlags: 0\n  m_Script: ${ext(11500000, ctrlScript, 3)}\n  m_Name: \n  m_EditorClassIdentifier: \n  targets: []\n  parts: []\n  poses: ''\n  renderers: []\n  sprites: []\n  looks: ''\n  columns: ${mo === 'y' ? 1 : 9}\n  rows: ${mo === 'x' ? 1 : 9}\n  halfSize: {x: ${n((c.rw ?? c.range ?? 100) / UNIT / ps)}, y: ${n((c.rh ?? c.range ?? 100) / UNIT / ps)}}\n  rest: {x: ${n(l.x)}, y: ${n(l.y)}, z: 0}\n  weight: 0\n${ctrlLook(o)}`);
+      D(114, id, `MonoBehaviour:\n  m_ObjectHideFlags: 0\n  m_CorrespondingSourceObject: {fileID: 0}\n  m_PrefabInstance: {fileID: 0}\n  m_PrefabAsset: {fileID: 0}\n  m_GameObject: ${ref(o.go)}\n  m_Enabled: 1\n  m_EditorHideFlags: 0\n  m_Script: ${ext(11500000, ctrlScript, 3)}\n  m_Name: \n  m_EditorClassIdentifier: \n  targets: []\n  parts: []\n  poses: ''\n  renderers: []\n  sprites: []\n  looks: ''\n  columns: ${mo === 'y' ? 1 : 9}\n  rows: ${mo === 'x' ? 1 : 9}\n  halfSize: {x: ${n(Math.abs(r1.x - r0.x))}, y: ${n(Math.abs(r1.y - r0.y))}}\n  rest: {x: ${n(r0.x)}, y: ${n(r0.y)}, z: 0}\n${animAtOf(o)}  weight: 0\n${ctrlLook(o)}`); void l;
       o.ctrlComp = true;
     }
     // particles: a ToonziParticles script with the layer's settings; it makes and sets up the Particle System
@@ -955,23 +1106,30 @@ public class StoryboardController : MonoBehaviour
     function clipText(c, m, name) {
       const end = arr => arr.concat([arr[arr.length - 1]]), tAt = i => Math.min(i, c.n) / fps;
       const vec3 = [], euler = [], scale = [], floats = [], pptr = [], edF = [], edE = [], bind = [], mapping = [];
-      const linKeys = (vals, tol) => { const k = B.simplify(vals.map(v => Array.isArray(v) ? v : [v]), tol); return k.map((i, j) => { const prev = k[j - 1], next = k[j + 1], v = vals[i], s = (a, b) => (Array.isArray(v) ? v.map((_, d) => (vals[b][d] - vals[a][d]) / (tAt(b) - tAt(a))) : (vals[b] - vals[a]) / (tAt(b) - tAt(a))); const inS = prev != null ? s(prev, i) : next != null ? s(i, next) : (Array.isArray(v) ? v.map(() => 0) : 0), outS = next != null ? s(i, next) : inS; return { t: tAt(i), v, inS, outS }; }); };
+      // keys that redraw the values within tol (straight between them); a value that jumps (a Hold key, a flip: more than big) holds until the next frame
+      const linKeys = (vals, tol, big) => { const arr = vals.map(v => Array.isArray(v) ? v : [v]), js = big ? E.jumps(arr, big) : new Set(), k = E.keepJumps(B.simplify(arr, tol), js), INF = v => Array.isArray(v) ? v.map(() => Infinity) : Infinity;
+        return k.map((i, j) => { const prev = k[j - 1], next = k[j + 1], v = vals[i], s = (a, b) => (Array.isArray(v) ? v.map((_, d) => (vals[b][d] - vals[a][d]) / (tAt(b) - tAt(a))) : (vals[b] - vals[a]) / (tAt(b) - tAt(a))); const inS = prev != null ? s(prev, i) : next != null ? s(i, next) : (Array.isArray(v) ? v.map(() => 0) : 0), outS = next != null ? s(i, next) : inS;
+          const so = js.has(i) && next != null, si = prev != null && js.has(prev); return { t: tAt(i), v, inS: si ? INF(v) : inS, outS: so ? INF(v) : outS, si, so }; }); };
       const v3 = a => `{x: ${n(a[0])}, y: ${n(a[1])}, z: ${n(a[2])}}`;
       const key3 = k => `      - serializedVersion: 3\n        time: ${n(k.t)}\n        value: ${v3(k.v)}\n        inSlope: ${v3(k.inS)}\n        outSlope: ${v3(k.outS)}\n        tangentMode: 0\n        weightedMode: 0\n        inWeight: {x: 0.33333334, y: 0.33333334, z: 0.33333334}\n        outWeight: {x: 0.33333334, y: 0.33333334, z: 0.33333334}\n`;
-      const key1 = (k, step) => `      - serializedVersion: 3\n        time: ${n(k.t)}\n        value: ${n(k.v)}\n        inSlope: ${step ? 'Infinity' : n(k.inS)}\n        outSlope: ${step ? 'Infinity' : n(k.outS)}\n        tangentMode: ${step ? 103 : 69}\n        weightedMode: 0\n        inWeight: 0\n        outWeight: 0\n`;
+      const key1 = (k, step) => `      - serializedVersion: 3\n        time: ${n(k.t)}\n        value: ${n(k.v)}\n        inSlope: ${step ? 'Infinity' : n(k.inS)}\n        outSlope: ${step ? 'Infinity' : n(k.outS)}\n        tangentMode: ${step ? 103 : 1 | (k.si ? 3 : 2) << 1 | (k.so ? 3 : 2) << 5}\n        weightedMode: 0\n        inWeight: 0\n        outWeight: 0\n`;
       const curveV = (keys, path) => `  - curve:\n      serializedVersion: 2\n      m_Curve:\n${keys.map(key3).join('')}      m_PreInfinity: 2\n      m_PostInfinity: 2\n      m_RotationOrder: 4\n    path: ${ystr(path)}\n`;
       const curveF = (keys, attr, path, cls, step) => `  - curve:\n      serializedVersion: 2\n      m_Curve:\n${keys.map(k => key1(k, step)).join('')}      m_PreInfinity: 2\n      m_PostInfinity: 2\n      m_RotationOrder: 4\n    attribute: ${attr}\n    path: ${ystr(path)}\n    classID: ${cls}\n    script: {fileID: 0}\n`;
       const gb = (path, attr, typeID, pptr, custom = 0, script = '{fileID: 0}') => bind.push(`    - serializedVersion: 2\n      path: ${crc32(path)}\n      attribute: ${attr}\n      script: ${script}\n      typeID: ${typeID}\n      customType: ${custom}\n      isPPtrCurve: ${pptr ? 1 : 0}\n`);
       for (const o of objs) {
         if (c.pose && o.nd && o.nd.kind === 'ctrl') continue; // a pose never moves the controllers
         const P = props.get(o), s = m.get(o); if (!P || !P.size) continue; const l0 = L0.get(o), Ls = end(s.L.map(l => l || l0));
-        if (P.has('pos')) { const k = linKeys(Ls.map(l => [l.x, l.y, 0]), 1e-4); vec3.push(curveV(k, o.path)); ['x', 'y', 'z'].forEach((a, d) => edF.push(curveF(k.map(x => ({ t: x.t, v: x.v[d], inS: x.inS[d], outS: x.outS[d] })), `m_LocalPosition.${a}`, o.path, 4))); gb(o.path, 1, 4); }
-        if (P.has('rot')) { const r = B.unwrap(Ls.map(l => l.rot)), k = linKeys(r.map(z => [0, 0, z]), 0.01); euler.push(curveV(k, o.path)); ['x', 'y', 'z'].forEach((a, d) => { const ks = k.map(x => ({ t: x.t, v: x.v[d], inS: x.inS[d], outS: x.outS[d] })); edF.push(curveF(ks, `localEulerAnglesRaw.${a}`, o.path, 4)); edE.push(curveF(ks, `m_LocalEulerAngles.${a}`, o.path, 4)); }); gb(o.path, 4, 4); }
-        if (P.has('scale')) { const k = linKeys(Ls.map(l => [l.sx, l.sy, 1]), 1e-4); scale.push(curveV(k, o.path)); ['x', 'y', 'z'].forEach((a, d) => edF.push(curveF(k.map(x => ({ t: x.t, v: x.v[d], inS: x.inS[d], outS: x.outS[d] })), `m_LocalScale.${a}`, o.path, 4))); gb(o.path, 3, 4); }
+        if (P.has('pos')) { const k = linKeys(Ls.map(l => [l.x, l.y, 0]), 1e-4, 0.02); vec3.push(curveV(k, o.path)); ['x', 'y', 'z'].forEach((a, d) => edF.push(curveF(k.map(x => ({ t: x.t, v: x.v[d], inS: x.inS[d], outS: x.outS[d], si: x.si, so: x.so })), `m_LocalPosition.${a}`, o.path, 4))); gb(o.path, 1, 4);
+          if (o.ctrlComp && ctrlScript) { const scr = ext(11500000, ctrlScript, 3); ['x', 'y'].forEach((a, d) => { const cv = curveF(k.map(x => ({ t: x.t, v: x.v[d], inS: x.inS[d], outS: x.outS[d], si: x.si, so: x.so })), `animAt.${a}`, o.path, 114).replace('    script: {fileID: 0}\n', `    script: ${scr}\n`); floats.push(cv); edF.push(cv); gb(o.path, crc32(`animAt.${a}`), 114, false, 0, scr); }); } } // StoryboardController.animAt: where this animation puts it
+        if (P.has('rot')) { const r = B.unwrap(Ls.map(l => l.rot)), k = linKeys(r.map(z => [0, 0, z]), 0.01, 5); euler.push(curveV(k, o.path)); ['x', 'y', 'z'].forEach((a, d) => { const ks = k.map(x => ({ t: x.t, v: x.v[d], inS: x.inS[d], outS: x.outS[d], si: x.si, so: x.so })); edF.push(curveF(ks, `localEulerAnglesRaw.${a}`, o.path, 4)); edE.push(curveF(ks, `m_LocalEulerAngles.${a}`, o.path, 4)); }); gb(o.path, 4, 4); }
+        if (P.has('scale')) { const k = linKeys(Ls.map(l => [l.sx, l.sy, 1]), 1e-4, 0.05); scale.push(curveV(k, o.path)); ['x', 'y', 'z'].forEach((a, d) => edF.push(curveF(k.map(x => ({ t: x.t, v: x.v[d], inS: x.inS[d], outS: x.outS[d], si: x.si, so: x.so })), `m_LocalScale.${a}`, o.path, 4))); gb(o.path, 3, 4); }
         if (P.has('active')) { const vis = end(s.vis), ks = vis.map((v, i) => i).filter(i => i === 0 || i === vis.length - 1 || vis[i] !== vis[i - 1]).map(i => ({ t: tAt(i), v: vis[i] ? 1 : 0 })); const cv = curveF(ks, 'm_IsActive', o.path, 1, true); floats.push(cv); edF.push(cv); gb(o.path, crc32('m_IsActive'), 1); }
         if (P.has('emit')) { const em = end(s.em), ks = em.map((v, i) => i).filter(i => i === 0 || i === em.length - 1 || em[i] !== em[i - 1]).map(i => ({ t: tAt(i), v: em[i] ? 1 : 0 })), scr = ext(11500000, ptcScript, 3);
           const cv = curveF(ks, 'emitting', o.path, 114, true).replace('    script: {fileID: 0}\n', `    script: ${scr}\n`); floats.push(cv); edF.push(cv); gb(o.path, crc32('emitting'), 114, false, 0, scr); } // ToonziParticles.emitting
-        if (P.has('alpha') && o.sr) { const k = linKeys(end(s.a), 0.002); const cv = curveF(k, 'm_Color.a', o.path, 212); floats.push(cv); edF.push(cv); gb(o.path, crc32('m_Color.a'), 212); }
+        if (s.fx && o.fxComp) { const scr = ext(11500000, fxScript, 3); for (const [k, get, step] of FXF) { if (!P.has('fx:' + k)) continue; // ToonziSpriteFX fields
+          const vals = end(s.fx.map(get)), ks = step ? vals.map((v, i) => i).filter(i => i === 0 || i === vals.length - 1 || vals[i] !== vals[i - 1]).map(i => ({ t: tAt(i), v: vals[i] })) : linKeys(vals, k === 'hue' ? 0.05 : 5e-4, k === 'hue' ? 20 : 0.1);
+          const cv = curveF(ks, k, o.path, 114, !!step).replace('    script: {fileID: 0}\n', `    script: ${scr}\n`); floats.push(cv); edF.push(cv); gb(o.path, crc32(k), 114, false, 0, scr); } }
+        if (P.has('alpha') && o.sr) { const k = linKeys(end(s.a), 0.002, 0.2); const cv = curveF(k, 'm_Color.a', o.path, 212); floats.push(cv); edF.push(cv); gb(o.path, crc32('m_Color.a'), 212); }
         if (P.has('sprite') && o.sr) {
           const ks = E.picKeys(c.tracks.get(o.nd.key), c.n, fps).concat([[c.n / fps, null]]); ks[ks.length - 1][1] = ks[ks.length - 2][1]; // morph in-betweens at their own moments; a last key holds to the end
           const items = ks.map(([t, f]) => { const g = spriteRef.get(`${o.nd.key}:${f}`) || spriteRef.get(`${o.nd.key}:${o.nd.pics[0].f}`); mapping.push(`    - ${ext(21300000, g, 3)}`); return `    - time: ${n(t)}\n      value: ${ext(21300000, g, 3)}\n`; });
@@ -1011,6 +1169,7 @@ public class StoryboardController : MonoBehaviour
     const tips = G.nodes.some(nd => nd.skin) ? ['Bending layers use Sprite Skin: the Unity project needs the 2D Animation package (Window › Package Manager).'] : [];
     if (G.physics && G.physics.keys.size) tips.push(`Physics: ${G.physics.keys.size} layer${G.physics.keys.size === 1 ? '' : 's'} get Unity 2D physics (ToonziPhysics adds a Rigidbody2D and a collider when the game starts)${G.physics.notes.length ? '; as keyframes: ' + G.physics.notes.join(', ') : ''}.`);
     else if (G.physics && G.physics.notes.length) tips.push(`Physics as keyframes: ${G.physics.notes.join(', ')}.`);
+    if (G.flat) tips.push(`Frame by frame: ${G.nodes.reduce((t, nd) => t + (nd.pics ? nd.pics.length : 0), 0)} different pictures in all.`);
     if (opt.raw) return { assets, root, warnings: [...warnings], baked: G.baked, still: G.still, tips }; // buildGroups packs several of these together
     if (opt.prog) opt.prog(0.92, 'Packing…');
     const blob = await packOf(assets);
