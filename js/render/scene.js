@@ -336,15 +336,16 @@
       const M = X.world(o), l = M.inverse().transformPoint(U.pt(P.x, P.y)), pad = padPx / (SB.view ? SB.view.k() : 1) / U.matScale(M);
       return l.x >= b.x0 - pad && l.x <= b.x1 + pad && l.y >= b.y0 - pad && l.y <= b.y1 + pad;
     },
-    /** Top-most layer under a stage point (leaf layers; groups are entered). */
-    hit(P, list = tree.rootList()) {
+    /** Top-most layer under a stage point (leaf layers; groups are entered). noMask: skip mask layers (the layers they cut are what you want). */
+    hit(P, list = tree.rootList(), noMask) {
+      let mk = null; // a mask under P that isn't selected: the layers it cuts come first, the mask only if none of them is there
       for (const o of list) {
-        const def = SB.types.get(o.type); if (!def.visual || def.render === false || o.hidden || o.locked || tree.soloOut(o) || !tree.inRange(o) || (o.isMask && o.id !== S.sel && !o.maskVisible)) continue;
+        const def = SB.types.get(o.type); if (!def.visual || def.render === false || o.hidden || o.locked || tree.soloOut(o) || !tree.inRange(o) || (o.isMask && (noMask || (o.id !== S.sel && !o.maskVisible)))) continue;
         if (!TR.shown(o, tree.localTime(o))) continue;
-        if (o.type === 'group') { const r = scene.hit(P, o.children); if (r) return r; continue; }
-        if (scene.inside(o, P)) return o;
+        if (o.type === 'group') { const r = scene.hit(P, o.children, noMask); if (r) return r; continue; }
+        if (scene.inside(o, P)) { if (o.isMask && o.id !== S.sel) { mk = mk || o; continue; } return o; }
       }
-      return null;
+      return mk;
     },
   };
 })(window.SB);

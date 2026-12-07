@@ -142,6 +142,7 @@
     grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3" stroke-linecap="round"/>',
     weights: '<path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/><path d="M9 15a3 3 0 0 0 3 3"/>',
     ctrl: '<rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="3 2.5"/><circle cx="14" cy="10" r="3"/><path d="M14 4v3M14 13v7M4 10h7M17 10h3"/>',
+    pushbox: '<rect x="11" y="9" width="10" height="10" rx="1.5"/><circle cx="5.5" cy="14" r="3"/><path d="M2 21h20M8.5 14H11" /><path d="M13 7l2-2 2 2" stroke-dasharray="2 1.5"/>',
     ctrltl: '<rect x="3" y="3" width="18" height="9" rx="2"/><path d="M8 3v9M13 3v9M18 3v9"/><path d="M3 18.5h18" stroke-dasharray="3 2.5"/><circle cx="10" cy="18.5" r="2.6"/>',
     ctrltlbox: '<rect x="3" y="3" width="10" height="7" rx="1.5"/><path d="M6.5 3v7M10 3v7"/><rect x="3" y="13" width="18" height="8" rx="2" stroke-dasharray="3 2.5"/><path d="M16 3v8M13 7h7" stroke-dasharray="2 2"/><circle cx="15" cy="17" r="2.4"/>',
     phys: '<circle cx="9" cy="8" r="4"/><path d="M3 21h18"/><path d="M15 14l3 4M12 16v2" stroke-dasharray="1.5 2"/>',

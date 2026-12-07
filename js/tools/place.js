@@ -2,7 +2,8 @@
    you drag on the stage (the box you drag becomes the shape; Shift keeps it even, Alt grows it from the middle; a line
    follows the drag) or click (the usual size, centered there). Text: click where it goes (it grows with what you type),
    or drag a box (a text box: lines break to fit it, like Figma), then type. Afterwards it's back to Select. Esc or Done cancels.
-   On a pixel art screen a shape is drawn square by square on a Pixel art layer instead (SB.pixel.shapes, js/tools/pixelart.js).
+   On a pixel art screen a shape is drawn square by square: a Shape layer you can still change (pxArt), or, with Pixels
+   picked in the bar, squares painted on a Pixel art layer (SB.pixel.shapes, js/tools/pixelart.js).
    SB.place.shape(kind), SB.place.text(), SB.place.kind() ('shape' | 'text' | null) */
 'use strict';
 (function (SB) {
@@ -76,8 +77,8 @@
     leave() { if (SB.tool.drag && (SB.tool.drag.kind === 'place' || SB.tool.drag.kind === 'pxshape')) SB.tool.drag = null; arm = null; SB.invalidate('rail'); },
     bar() {
       const W = SB.w, txt = arm && arm.kind === 'text', PXS = !txt && SB.pixel && SB.pixel.on() ? SB.pixel.shapes : null;
-      if (PXS) return [h('span.lbl', null, h('b', null, SB.SHAPES[arm && arm.shape] || 'Shape')), W.check(PXS.on(), 'As pixels', v => { S.pxShapes = v; SB.invalidate('ctxbar'); }),
-        ...(PXS.on() ? [...PXS.bar(), SB.straightSwitch ? SB.straightSwitch() : null, h('span.lbl', null, 'Drag to draw it square by square on the Pixel art layer. Shift: even (a line: level, upright or 45°).')] : [h('span.lbl', null, 'A smooth shape: the screen turns it into pixels.')]),
+      if (PXS) return [h('span.lbl', null, h('b', null, SB.SHAPES[arm && arm.shape] || 'Shape')),
+        ...PXS.bar(), SB.straightSwitch ? SB.straightSwitch() : null, h('span.lbl', null, S.pxShapeTo === 'pixels' ? 'Drag to paint it square by square on the Pixel art layer. Shift: even.' : 'Drag to draw it, square by square. Select it later to change its colors, fill, outline or size. Shift: even.'),
         W.btn('Cancel', () => { arm = null; SB.tool.set('select'); }, { cls: 'sm ghost' })];
       return [h('span.lbl', null, h('b', null, txt ? 'Text' : SB.SHAPES[arm && arm.shape] || 'Shape')),
         h('span.lbl', null, txt ? 'Click where the text goes, or drag a box for a text box (lines break to fit), then type.' : 'Drag on the stage to draw it, or click for the usual size. Shift: even; Alt: from the middle.'),

@@ -1,14 +1,18 @@
 /* Physics. o.phys = { mode, on, vx, vy, weight, bounce, spin, friction, drag, edges, after, inherit, ... }
    mode 'dynamic'  falls, bounces off the floor/walls and static surfaces, tumbles
+        'push'     pushable: stays where its keyframes put it until a moving body hits it, then moves like a body
+                   (fall: false = no gravity once pushed, e.g. seen from above)
         'static'   a surface others collide with (it can still be animated)
         'hang'     hangs from a rig bone on a rope or spring and swings
+   Bodies bump into each other (bodies: true, on for new physics; pushables always): they run in one shared
+   simulation (world()), pushing by mass (mass, or the weight when missing).
    'phys:on', 'phys:vx' ... can be keyframed: switch physics on at a moment,
    aim the throw. The motion is simulated once per change and cached.
    Collision shapes follow the layer's outline (or a box, circle, or custom polygon). */
 'use strict';
 (function (SB) {
   const U = SB.util, S = SB.state, TR = SB.tracks, tree = SB.tree, X = SB.xf, R = SB.rig, pt = U.pt;
-  const DEFAULT = () => ({ on: true, mode: 'dynamic', vx: 0, vy: 0, weight: 1, bounce: 0.45, spin: 0, friction: 0.3, drag: 0.05, inherit: true, after: 'hold', edges: 'floor', path: true, rig: null, bone: null, rope: 0, ropeMode: 'rope', swing: true, drawRope: true });
+  const DEFAULT = () => ({ on: true, mode: 'dynamic', vx: 0, vy: 0, weight: 1, bounce: 0.45, spin: 0, friction: 0.3, drag: 0.05, inherit: true, after: 'hold', edges: 'floor', path: true, bodies: true, fall: true, rig: null, bone: null, rope: 0, ropeMode: 'rope', swing: true, drawRope: true });
 
   // 'phys:<key>' reads and writes o.phys; on a rig, 'phys:on' switches its dynamic bones
   TR.prefix('phys', {
@@ -30,8 +34,15 @@
     const F = R.boneFrameAt(rig, b.id, T); return F ? F.transformPoint(pt(b.len, 0)) : null;
   }
 
+  /** Bodies that bump into each other: simulated together. */
+  const inWorld = o => active(o) && mode(o) !== 'hang' && (mode(o) === 'push' || o.phys.bodies === true) && SB.types.get(o.type).visual && !tree.hidden(o);
+  const members = () => tree.all().filter(inWorld);
   function data(o) {
-    return R.cached(o, ':phys', o => { const r = o.phys.mode === 'hang' && tree.find(o.phys.rig); return JSON.stringify([o.phys, o.tracks, o.x, o.y, o.rot, o.scale, o.ax, o.ay, o.start, o.dur, o.w, o.h, o.fontSize, o.text, R.ancSig(o), S.project.w, S.project.h, S.project.gravity, staticSig(), r ? [r.bones, r.tracks, r.x, r.y, r.rot, r.scale, r.start, r.phys, R.ancSig(r), (r.drv || []).map(l => { const c = tree.find(l.ctrl); return c ? [l, c.x, c.y, c.tracks, c._live] : 0; })] : 0]); }, simulate);
+    if (inWorld(o)) { const d = world().get(o.id); if (d) return d; }
+    return R.cached(o, ':phys', sigOf, simulate);
+  }
+  function sigOf(o) {
+    { const r = o.phys.mode === 'hang' && tree.find(o.phys.rig); return JSON.stringify([o.phys, o.tracks, o.x, o.y, o.rot, o.scale, o.ax, o.ay, o.start, o.dur, o.w, o.h, o.fontSize, o.text, R.ancSig(o), S.project.w, S.project.h, S.project.gravity, staticSig(), r ? [r.bones, r.tracks, r.x, r.y, r.rot, r.scale, r.start, r.phys, R.ancSig(r), (r.drv || []).map(l => { const c = tree.find(l.ctrl); return c ? [l, c.x, c.y, c.tracks, c._live] : 0; })] : 0]); }
   }
   /** Stage position and angle from keyframes only (what physics starts from). */
   function worldPose(o, lt) { const PW = X.worldAt(tree.parentOf(o), mainT(o, lt)), k = TR.keyed(o, lt), p = PW.transformPoint(pt(k.x, k.y)); return { x: p.x, y: p.y, rot: k.rot + U.matAngle(PW) }; }
@@ -146,6 +157,94 @@
     return { n, dt, out };
   }
 
+  // ---------- bodies that bump into each other: one shared simulation (main time, 120 steps a second)
+  let wMemo = null, wCache = null;
+  /** Map of layer id → { n, dt, out } (the same as simulate() gives one layer, in its own time). Worked out once per change. */
+  function world() {
+    if (wMemo) return wMemo; const ms = members(), sig = JSON.stringify(ms.map(o => [o.id, sigOf(o)]));
+    if (!wCache || wCache.sig !== sig) wCache = { sig, res: simulateWorld(ms) };
+    wMemo = wCache.res; queueMicrotask(() => { wMemo = null; }); return wMemo;
+  }
+  const massOf = p => Math.max(0.05, p.mass != null ? +p.mass : Math.abs(p.weight ?? 1) || 1);
+  /** Where a body's outline is now, from its position and turn. */
+  const polyNow = b => { const ca = Math.cos((b.ang - b.rot0) * Math.PI / 180), sa = Math.sin((b.ang - b.rot0) * Math.PI / 180), wv = []; for (const [rx, ry] of b.rel) wv.push(b.x + rx * ca - ry * sa, b.y + rx * sa + ry * ca); return wv; };
+  const boxOf = wv => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let k = 0; k < wv.length; k += 2) { x0 = Math.min(x0, wv[k]); x1 = Math.max(x1, wv[k]); y0 = Math.min(y0, wv[k + 1]); y1 = Math.max(y1, wv[k + 1]); } return { x0, y0, x1, y1 }; };
+  /** Where polygon a overlaps polygon b: { pts: [[x, y, depth]], nx, ny (moves a out of b), d } or null. */
+  function overlap(a, b) {
+    const pts = []; let nx = 0, ny = 0, dmax = 0;
+    for (let k = 0; k < a.length; k += 2) if (inPoly(b, a[k], a[k + 1])) { const e = nearestEdge(b, a[k], a[k + 1]); pts.push([a[k], a[k + 1], e.d]); nx += e.nx * e.d; ny += e.ny * e.d; dmax = Math.max(dmax, e.d); }
+    for (let k = 0; k < b.length; k += 2) if (inPoly(a, b[k], b[k + 1])) { const e = nearestEdge(a, b[k], b[k + 1]); pts.push([b[k], b[k + 1], e.d]); nx -= e.nx * e.d; ny -= e.ny * e.d; dmax = Math.max(dmax, e.d); }
+    const ln = Math.hypot(nx, ny); return pts.length && ln > 1e-6 ? { pts, nx: nx / ln, ny: ny / ln, d: dmax } : null;
+  }
+  function simulateWorld(ms) {
+    const dt = 1 / 120, W = S.project.w, H = S.project.h, g = S.project.gravity ?? 1800, res = new Map();
+    const bodies = ms.map(o => { const p = Object.assign(DEFAULT(), o.phys), n = Math.max(2, Math.ceil(o.dur / dt) + 1); res.set(o.id, { n, dt, out: new Float32Array(n * 4) });
+      return { o, p, push: p.mode === 'push', m: massOf(p), sts: statics().filter(s => s !== o && !tree.isDesc(s, o) && !tree.isDesc(o, s)), on: false, held: null, sleep: false, x: 0, y: 0, vx: 0, vy: 0, ang: 0, w: 0, rot0: 0, rel: [], I: 1, ex: null, wv: null }; });
+    if (!bodies.length) return res;
+    const T0 = Math.min(...ms.map(o => tree.mainAt(o, 0))), T1 = Math.max(...ms.map(o => tree.mainAt(o, o.dur))), N = Math.min(120 * 600, Math.ceil((T1 - T0) / dt) + 1);
+    for (let k = 0; k < N; k++) {
+      const T = T0 + k * dt, live = [];
+      for (const b of bodies) {
+        const o = b.o, p = b.p; b.here = tree.inRange(o, T); if (!b.here) continue; const lt = U.clamp(tree.localTime(o, T), 0, o.dur), want = !!TR.value(o, 'phys:on', lt);
+        if (want && !b.on) { // switched on: start from the keyed pose (or where it was left)
+          const s = worldPose(o, lt), st = b.held || s; b.x = st.x; b.y = st.y; b.ang = st.rot; b.on = true; b.sleep = b.push && !b.held;
+          b.vx = TR.value(o, 'phys:vx', lt); b.vy = TR.value(o, 'phys:vy', lt);
+          if (p.inherit && !b.held && lt > 0 && !b.push) { const s0 = worldPose(o, Math.max(0, lt - 1 / 30)); b.vx += (s.x - s0.x) * 30; b.vy += (s.y - s0.y) * 30; }
+          b.w = TR.value(o, 'phys:spin', lt) * Math.PI / 180; b.ex = extents(o, lt); b.bnc = U.clamp(TR.value(o, 'phys:bounce', lt), 0, 1); b.mu = U.clamp(p.friction, 0, 1) * 1.2;
+          const M = X.worldAt(tree.parentOf(o), T).multiply(keyedMatrix(o, lt)), hp = worldPoly(M, hull(o, lt) || []);
+          b.rel = []; for (let q = 0; q < hp.length; q += 2) b.rel.push([hp[q] - s.x, hp[q + 1] - s.y]); b.rot0 = s.rot;
+          b.I = Math.max(1, b.rel.reduce((a, [rx, ry]) => a + rx * rx + ry * ry, 0) / Math.max(1, b.rel.length));
+        } else if (!want && b.on) { b.on = false; b.held = p.after === 'hold' ? { x: b.x, y: b.y, rot: b.ang } : null; }
+        b.lt = lt; if (!b.on) continue;
+        if (b.sleep) { // a pushable nobody has hit yet: where its keyframes put it (it can move them, as a moving surface would)
+          const s = worldPose(o, lt); b.vx = (s.x - b.x) / dt; b.vy = (s.y - b.y) / dt; if (k === 0 || b.vx * b.vx + b.vy * b.vy > 1e8) b.vx = b.vy = 0; b.x = s.x; b.y = s.y; b.ang = s.rot; b.w = 0; b.wv = polyNow(b); live.push(b); continue;
+        }
+        const wgt = (b.push && p.fall === false) ? 0 : TR.value(o, 'phys:weight', lt), bnc = U.clamp(TR.value(o, 'phys:bounce', lt), 0, 1), mu = U.clamp(p.friction, 0, 1) * 1.2, dk = Math.max(0, 1 - p.drag * dt * 3);
+        b.bnc = bnc; b.mu = mu;
+        b.vy += g * wgt * dt; b.vx *= dk; b.vy *= dk; b.w *= (1 - 0.3 * dt); b.x += b.vx * dt; b.y += b.vy * dt; b.ang += b.w * dt * 180 / Math.PI;
+        const wv = polyNow(b), groups = [], ex = b.ex;
+        const plane = (test, nx, ny, depthOf) => { const pts = []; let dmax = 0; for (let q = 0; q < wv.length; q += 2) if (test(wv[q], wv[q + 1])) { const d = depthOf(wv[q], wv[q + 1]); pts.push([wv[q], wv[q + 1], d]); if (d > dmax) dmax = d; } if (pts.length) groups.push({ pts, nx, ny, d: dmax }); };
+        if (p.edges !== 'none') plane((a, c) => c > H, 0, -1, (a, c) => c - H);
+        if (p.edges === 'box') { plane((a, c) => c < 0, 0, 1, (a, c) => -c); plane(a => a < 0, 1, 0, a => -a); plane(a => a > W, -1, 0, a => a - W); }
+        for (const s of b.sts) { const c = collider(s, T); if (!c || wv.length < 6) continue; const G = overlap(wv, c.poly); if (G) groups.push(G); }
+        for (const G of groups) contact(b, null, G);
+        b.wv = polyNow(b); live.push(b); void ex;
+      }
+      // bodies against each other (twice, so stacks settle)
+      for (let it = 0; it < 2; it++) for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) {
+        const A = live[i], B = live[j]; if (A.sleep && B.sleep) continue; if (A.wv.length < 6 || B.wv.length < 6) continue;
+        const ba = boxOf(A.wv), bb = boxOf(B.wv); if (ba.x1 < bb.x0 || bb.x1 < ba.x0 || ba.y1 < bb.y0 || bb.y1 < ba.y0) continue;
+        const G = overlap(A.wv, B.wv); if (!G) continue;
+        if (A.sleep) A.sleep = false; if (B.sleep) B.sleep = false; // hit: it wakes up and moves from here
+        contact(A, B, G); A.wv = polyNow(A); B.wv = polyNow(B);
+      }
+      for (const b of bodies) {
+        if (!b.here) continue; const r = res.get(b.o.id), i = U.clamp(Math.round(b.lt / dt), 0, r.n - 1), out = r.out;
+        if (b.on && !b.sleep) { out[i * 4] = b.x; out[i * 4 + 1] = b.y; out[i * 4 + 2] = b.ang; out[i * 4 + 3] = 1; }
+        else if (!b.on && b.held) { out[i * 4] = b.held.x; out[i * 4 + 1] = b.held.y; out[i * 4 + 2] = b.held.rot; out[i * 4 + 3] = 2; }
+      }
+    }
+    return res;
+  }
+  /** Push a body out of a contact and change its motion (B: the other body, or null for a surface or the screen edge). */
+  function contact(A, B, G) {
+    const deep = G.pts.filter(q => q[2] >= G.d * 0.6); let cx = 0, cy = 0; deep.forEach(q => { cx += q[0]; cy += q[1]; }); cx /= deep.length; cy /= deep.length;
+    const imA = 1 / A.m, imB = B ? 1 / B.m : 0, share = imA / (imA + imB);
+    A.x += G.nx * G.d * share; A.y += G.ny * G.d * share; if (B) { B.x -= G.nx * G.d * (1 - share); B.y -= G.ny * G.d * (1 - share); }
+    const IA = A.m * A.I, IB = B ? B.m * B.I : 1, rAx = cx - A.x, rAy = cy - A.y, rBx = B ? cx - B.x : 0, rBy = B ? cy - B.y : 0;
+    const vel = () => { const ax = A.vx - A.w * rAy, ay = A.vy + A.w * rAx, bx = B ? B.vx - B.w * rBy : 0, by = B ? B.vy + B.w * rBx : 0; return [ax - bx, ay - by]; };
+    let [vx, vy] = vel(); const vn = vx * G.nx + vy * G.ny; if (vn >= 0) return;
+    const bnc = B ? ((A.bnc ?? 0.45) + (B.bnc ?? 0.45)) / 2 : A.bnc ?? 0.45, mu = B ? ((A.mu ?? 0.36) + (B.mu ?? 0.36)) / 2 : A.mu ?? 0.36;
+    // a surface: the same push as before (as if the body weighed 1, so its mass doesn't change how it lands)
+    const mA = B ? imA : 1, iA = B ? IA : A.I;
+    const rnA = rAx * G.ny - rAy * G.nx, rnB = rBx * G.ny - rBy * G.nx, e = Math.abs(vn) < 60 ? 0 : bnc;
+    const j = -(1 + e) * vn / (mA + imB + rnA * rnA / iA + (B ? rnB * rnB / IB : 0));
+    A.vx += j * G.nx * mA; A.vy += j * G.ny * mA; A.w += rnA * j / iA; if (B) { B.vx -= j * G.nx * imB; B.vy -= j * G.ny * imB; B.w -= rnB * j / IB; }
+    [vx, vy] = vel(); const tx = -G.ny, ty = G.nx, vt = vx * tx + vy * ty, rtA = rAx * ty - rAy * tx, rtB = rBx * ty - rBy * tx;
+    let jt = -vt / (mA + imB + rtA * rtA / iA + (B ? rtB * rtB / IB : 0)); jt = U.clamp(jt, -mu * j, mu * j);
+    A.vx += jt * tx * mA; A.vy += jt * ty * mA; A.w += rtA * jt / iA; if (B) { B.vx -= jt * tx * imB; B.vy -= jt * ty * imB; B.w -= rtB * jt / IB; }
+  }
+
   // after keyframes, constraints and controllers: physics has the last word (order 40)
   TR.hook(40, (o, lt, r) => {
     if (!active(o) || (SB.physics.bypass && SB.physics.bypass.has(o.id))) return; const c = data(o), i = U.clamp(Math.round(lt / c.dt), 0, c.n - 1); if (!(c.out[i * 4 + 3] > 0)) return;
@@ -180,7 +279,7 @@
     if (!active(o)) return null;
     if (TR.animated(o, 'phys:on') || ['vx', 'vy', 'weight', 'bounce', 'spin'].some(k => TR.animated(o, 'phys:' + k))) return { why: 'its physics is keyframed (starts part-way)' };
     if (moves) return { why: 'it is also keyframed' };
-    return { mode: 'body' };
+    return { mode: 'body', sleep: m === 'push' }; // a pushable: a body that starts asleep (it wakes when something hits it)
   }
-  SB.physics = { DEFAULT, mode, active, data, hull, worldPoly, statics, collider, hangAnchor, add, remove, engineKind, bypass: null, VEL_K: 0.25 };
+  SB.physics = { DEFAULT, mode, active, data, world, inWorld, massOf, hull, worldPoly, statics, collider, hangAnchor, add, remove, engineKind, bypass: null, VEL_K: 0.25 };
 })(window.SB);

@@ -5,6 +5,7 @@
      'warp'            the points' offsets [dx0, dy0, dx1, dy1, …] (row by row, in its own space): keyable, and a
                        controller's points can each hold a different grid (it blends between them)
      layer.warp        the id of the grid a layer bends with
+     layer.warpAmt     how much it follows the bend, 0 to 1 (1 when missing): less for layers further back, an easy depth
    On the stage: select the grid and drag its points (Soft moves the points around too). The grid itself never shows in
    videos or exports. Game engines: an attached layer whose grid moves goes frame by frame (marked yellow).
    How it bends (o.bend): 'smooth' (the default: curves through the points), 'straight' (each cell bends on its own,
@@ -121,11 +122,11 @@
   /** For the scene: a map (x, y) → [x, y] in o's own space that bends it with its grid at main time T (null: no bend). */
   function mapFor(o, T, Mo, root) {
     const g = o.warp && tree.find(o.warp); if (!g || !tree.inRange(g, T)) return null;
-    let f;
+    const k = o.warpAmt == null ? 1 : U.clamp(+o.warpAmt || 0, 0, 1); if (k < 1e-3) return null; let f;
     if (g.mode === 'sphere') { f = sphereField(g, tree.localTime(g, T)); if (!f) return null; }
     else { const d = offsets(g, tree.localTime(g, T)); if (!d.some(v => Math.abs(v) > 1e-3)) return null; f = field(g, d); }
     const Gw = X.worldAt(g, T), Gi = Gw.inverse(), Lw = root.inverse().multiply(Mo), Li = Lw.inverse();
-    return (x, y) => { const s = Lw.transformPoint(U.pt(x, y)), q = Gi.transformPoint(s), dv = f(q.x, q.y), m = Gw.transformPoint(U.pt(q.x + dv[0], q.y + dv[1])), b = Li.transformPoint(m); return [b.x, b.y]; };
+    return (x, y) => { const s = Lw.transformPoint(U.pt(x, y)), q = Gi.transformPoint(s), dv = f(q.x, q.y), m = Gw.transformPoint(U.pt(q.x + dv[0] * k, q.y + dv[1] * k)), b = Li.transformPoint(m); return [b.x, b.y]; };
   }
   SB.scene.warper = mapFor;
   /** For the drawing tools: o's bend at the playhead in o's own space, both ways (null: no bend now).
@@ -313,5 +314,16 @@
       : h('label.lbl', { title: `Move the ${n} points by this much` }, `Move ${lbl} by `, W.num(0, { step: 1, label: lbl, change: v => { if (v) nudge(g, k ? 0 : v, k ? v : 0); } }));
     return [h('span.lbl', { title: one >= 0 ? `${ptName(g, one)}: how far it is from the straight grid` : '' }, h('b', null, one >= 0 ? ptName(g, one) : `${n} points`)), fx(0, 'x'), fx(1, 'y'), all, W.btn('None', () => setPicked(g, new Set()), { cls: 'sm ghost', title: 'Let the picked points go' })];
   }
+  // panel: a layer that bends with a grid says so, and how much it follows (100 % = all of the bend, 0 % = none)
+  SB.inspector.top.push(o => {
+    const g = o && o.warp && tree.find(o.warp); if (!g || g.type !== 'warp') return null; const h = U.h, W = SB.w, sel = () => tree.selected().filter(x => x.warp === g.id);
+    const set = (v, done) => { sel().concat(o).forEach(x => { if (v >= 100) delete x.warpAmt; else x.warpAmt = v / 100; }); done ? SB.commit() : SB.bump(); };
+    const rng = W.range(Math.round((o.warpAmt == null ? 1 : o.warpAmt) * 100), { min: 0, max: 100, label: 'Follows %', input: v => set(v, false), change: v => set(v, true) });
+    return SB.fields.section('Warp', [h('div.fxitem', null, h('div.hd', null,
+        h('button.linkbtn', { type: 'button', title: 'Select the grid', onclick: () => tree.select([g.id]) }, h('span', { html: SB.icon('warp') }), `Bends with ${g.name}`),
+        W.iconBtn('x', 'Stop bending with this grid', () => { sel().concat(o).forEach(detach); SB.commit(); }, 'sm')),
+      W.row('Follows', rng, W.info(['How much of the grid’s bend this layer follows: 100 % all of it, 50 % half, 0 % none.', 'For depth: give layers further back less (a far mountain 30 %, a near tree 100 %) and one grid moves them like layers at different distances.'], 'Follows')))],
+      { key: 'warpl', badge: o.warpAmt != null && o.warpAmt < 1 ? h('span.badge', null, `${Math.round(o.warpAmt * 100)} %`) : null });
+  });
   SB.warp = { attach, detach, grids, attached, moves, mapFor, toolMap, offsets, pickLayers, canBend, pointList, withPt, ptName, N };
 })(window.SB);

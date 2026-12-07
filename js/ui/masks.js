@@ -39,7 +39,10 @@
   SB.menus.maskItem = (o, items) => SB.types.get(o.type).fx && o.type !== 'rig' ? { label: 'Mask', sub: o.isMask
     ? [{ label: (o.isMask !== 'out' ? '✓ ' : '') + 'Show inside', run: () => M.setMode(o, 'in') }, { label: (o.isMask === 'out' ? '✓ ' : '') + 'Show outside', disabled: o.isMask !== 'out' && SB.targets && !SB.targets.allows('maskOut'), run: () => M.setMode(o, 'out') }, '-',
       { label: (o.maskVisible ? '✓ ' : '') + 'Mask shape visible', run: () => M.setVisible(o, !o.maskVisible) }, '-', { label: 'Stop using as mask', run: () => M.release(o) }]
-    : [{ label: items.length > 1 ? 'Mask with the top layer' : 'Use as mask for the layer below', disabled: SB.targets && !SB.targets.allows('mask'), run: () => SB.ops.makeMask() }] } : null;
+    : items.length > 1 ? [{ label: 'Mask with the top layer', disabled: SB.targets && !SB.targets.allows('mask'), run: () => SB.ops.makeMask() }]
+    : (() => { const l = tree.listOf(o), i = l.indexOf(o), no = SB.targets && !SB.targets.allows('mask');
+        return [{ label: 'Use as mask for the layer above', disabled: no || i < 1, title: i > 0 ? `Cuts ${l[i - 1].name}` : 'There is no layer above it', run: () => SB.ops.makeMask([o], 'above') },
+          { label: 'Use as mask for the layer below', disabled: no || !l[i + 1], title: l[i + 1] ? `Cuts ${l[i + 1].name}` : 'There is no layer below it', run: () => SB.ops.makeMask([o], 'below') }]; })() } : null;
   // stage: a dashed outline of the mask area whenever you work on something it cuts
   SB.overlays.extra.push(O => {
     if (S.playing) return; const sel = tree.sel(); if (!sel) return;

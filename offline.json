@@ -112,6 +112,7 @@
 "js/ui/framemorph.js",
 "js/ui/framesbar.js",
 "js/ui/fxdesigner.js",
+"js/ui/globalcolors.js",
 "js/ui/inspector.js",
 "js/ui/interact.js",
 "js/ui/keys.js",

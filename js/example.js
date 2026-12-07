@@ -265,7 +265,7 @@
         /* things that fall on the beat: Dynamics keyed on at their own moment */
         const drops = [[0.35, 'ellipse', 104, 104, SUN, 1060, 'circle', 40, 90], [0.65, 'round', 120, 120, ORANGE, 1130, 'box', 20, -120], [0.95, 'star', 138, 138, CREAM, 1085, 'auto', 10, 140], [1.25, 'ellipse', 84, 84, BRAND, 1150, 'circle', 50, -60], [1.55, 'triangle', 132, 120, VIOLET, 1100, 'auto', 30, 100], [1.85, 'ellipse', 96, 96, ORANGE, 1070, 'circle', 60, 80], [2.15, 'round', 100, 100, SUN, 1140, 'box', 10, -90]];
         drops.forEach(([t, kind, w, h, col, x, shapeKind, vx, spin], i) => {
-          const o = shape('Falling ' + kind + ' ' + (i + 1), kind, x, -70, w, h, col, { phys: phys({ on: false, vx, spin, bounce: 0.6, edges: 'box', colShape: shapeKind, friction: 0.12 }) });
+          const o = shape('Falling ' + kind + ' ' + (i + 1), kind, x, -70, w, h, col, { phys: phys({ on: false, vx, spin, bounce: 0.6, edges: 'box', colShape: shapeKind, friction: 0.12, bodies: false }) });
           o.tracks = { 'phys:on': [K(0, false, 'hold'), K(t, true, 'hold')] }; kids.push(o);
         });
         /* a pendulum: a ball hanging from a bone on a rope */

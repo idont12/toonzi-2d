@@ -254,7 +254,10 @@ using UnityEngine;
 public class ToonziPhysics : MonoBehaviour
 {
     [Tooltip("0 a body (falls, bounces, tumbles), 1 a surface (bodies land on it), 2 the screen's edges")] public int mode = 0;
-    [Tooltip("Heavier falls faster (x the gravity) and pushes harder")] public float weight = 1f;
+    [Tooltip("Heavier falls faster (x the gravity)")] public float weight = 1f;
+    [Tooltip("How hard it is to push (the Rigidbody2D's mass)")] public float mass = 1f;
+    [Tooltip("A pushable: still until something hits it")] public bool asleep;
+    [Tooltip("Gravity once it moves (off: it only slides)")] public bool falls = true;
     [Range(0f, 1f)] public float bounce = 0.45f;
     [Range(0f, 1f)] public float friction = 0.3f;
     [Tooltip("Air drag: slows it down as it flies")] public float drag = 0.05f;
@@ -287,8 +290,9 @@ public class ToonziPhysics : MonoBehaviour
         {
             var rb = GetComponent<Rigidbody2D>(); if (rb == null) rb = gameObject.AddComponent<Rigidbody2D>();
             rb.bodyType = RigidbodyType2D.Dynamic;
-            rb.mass = Mathf.Max(0.01f, weight);
-            rb.gravityScale = gravity * weight / UNIT / Mathf.Max(0.001f, -Physics2D.gravity.y);
+            rb.mass = Mathf.Max(0.01f, mass);
+            rb.gravityScale = falls ? gravity * weight / UNIT / Mathf.Max(0.001f, -Physics2D.gravity.y) : 0f;
+            if (asleep) { rb.sleepMode = RigidbodySleepMode2D.StartAsleep; }
             rb.sharedMaterial = mat;
             rb.interpolation = RigidbodyInterpolation2D.Interpolate;
 #if UNITY_6000_0_OR_NEWER
@@ -1068,7 +1072,7 @@ public class ToonziSpriteFX : MonoBehaviour
       const head = `MonoBehaviour:\n  m_ObjectHideFlags: 0\n  m_CorrespondingSourceObject: {fileID: 0}\n  m_PrefabInstance: {fileID: 0}\n  m_PrefabAsset: {fileID: 0}\n  m_GameObject: ${ref(o.go)}\n  m_Enabled: 1\n  m_EditorHideFlags: 0\n  m_Script: ${ext(11500000, physScript, 3)}\n  m_Name: \n  m_EditorClassIdentifier: \n`;
       if (o.edges) { D(114, id, head + `  mode: 2\n  weight: 1\n  bounce: 0.45\n  friction: 0.3\n  drag: 0\n  velocity: {x: 0, y: 0}\n  spin: 0\n  gravity: ${n(G.physics.gravity)}\n  moving: 0\n  points: []\n  screen: {x: ${n(G.physics.w / UNIT)}, y: ${n(G.physics.h / UNIT)}}\n  walls: ${o.edges === 'box' ? 1 : 0}\n`); continue; }
       const pts = []; for (let i = 0; i + 1 < b.poly.length; i += 2) pts.push(`  - {x: ${n(b.poly[i] / UNIT)}, y: ${n(-b.poly[i + 1] / UNIT)}}`);
-      D(114, id, head + `  mode: ${b.mode === 'body' ? 0 : 1}\n  weight: ${n(b.weight)}\n  bounce: ${n(b.bounce)}\n  friction: ${n(b.friction)}\n  drag: ${n(b.drag)}\n  velocity: {x: ${n(b.vx / UNIT)}, y: ${n(-b.vy / UNIT)}}\n  spin: ${n(-b.spin)}\n  gravity: ${n(G.physics.gravity)}\n  moving: ${b.moving ? 1 : 0}\n  points:${pts.length ? '\n' + pts.join('\n') : ' []'}\n  screen: {x: ${n(G.physics.w / UNIT)}, y: ${n(G.physics.h / UNIT)}}\n  walls: 0\n`);
+      D(114, id, head + `  mode: ${b.mode === 'body' ? 0 : 1}\n  weight: ${n(b.weight)}\n  mass: ${n(b.mass ?? 1)}\n  asleep: ${b.sleep ? 1 : 0}\n  falls: ${b.falls === false ? 0 : 1}\n  bounce: ${n(b.bounce)}\n  friction: ${n(b.friction)}\n  drag: ${n(b.drag)}\n  velocity: {x: ${n(b.vx / UNIT)}, y: ${n(-b.vy / UNIT)}}\n  spin: ${n(-b.spin)}\n  gravity: ${n(G.physics.gravity)}\n  moving: ${b.moving ? 1 : 0}\n  points:${pts.length ? '\n' + pts.join('\n') : ' []'}\n  screen: {x: ${n(G.physics.w / UNIT)}, y: ${n(G.physics.h / UNIT)}}\n  walls: 0\n`);
     }
     const ptcScript = objs.some(o => o.ptc) ? await guidOf('sb-shared|' + SHARED + '/ToonziParticles.cs') : null;
     for (const o of objs) {

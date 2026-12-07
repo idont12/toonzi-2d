@@ -216,7 +216,7 @@
               if (still && !nd.baked) { nd.still = fxBad(o); stilled.add(`${o.name} (${nd.still.join(', ')})`); }
               if (shade && !nd.baked && nd.kind === 'layer') { nd.fx = shade; shaded.add(`${o.name} (${shade.join(', ')})`); } // a shader on its sprite: per frame values in track.fx
               const bk = bodies.get(o.id); if (bk && !nd.baked && (nd.kind === 'layer' || nd.kind === 'group') && !nd.mask) { // a body or surface the engine simulates: its collision shape and settings
-                const p = Object.assign(PH.DEFAULT(), o.phys); nd.body = { mode: bk.mode, moving: !!bk.moving, poly: (PH.hull(o, info.lt) || []).slice(), weight: p.weight, bounce: p.bounce, friction: p.friction, drag: p.drag, vx: p.vx || 0, vy: p.vy || 0, spin: p.spin || 0 }; physics.keys.add(key); }
+                const p = Object.assign(PH.DEFAULT(), o.phys); nd.body = { mode: bk.mode, moving: !!bk.moving, poly: (PH.hull(o, info.lt) || []).slice(), weight: p.weight, mass: PH.massOf(p), sleep: !!bk.sleep, falls: !(bk.sleep && p.fall === false), bounce: p.bounce, friction: p.friction, drag: p.drag, vx: bk.sleep ? 0 : p.vx || 0, vy: bk.sleep ? 0 : p.vy || 0, spin: bk.sleep ? 0 : p.spin || 0 }; physics.keys.add(key); }
               if (nd.baked) { nd.prevLeaf = prev; baked.add(`${o.name} (${fxBad(o).concat(tk ? ['text that changes'] : []).join(', ')})`); }
               else if (nd.kind === 'layer') {
                 if (o.isMask) nd.mask = { mode: o.isMask, visible: !!o.maskVisible };

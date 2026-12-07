@@ -649,7 +649,7 @@
   /** How a layer is connected to a rig: a card like a controller's (what it follows, change it, remove it). */
   function bindSection(o) {
     const B = o.bind; if (!B || o.type === 'rig') return null;
-    const lockRow = h('div.rl-row', null, h('button.btn.sm.rl-btn' + (o.rigLock ? '.on' : ''), { type: 'button', 'aria-pressed': String(!!o.rigLock), title: o.rigLock ? 'Rig lock is on: dragging it poses the bones. Click to move it freely' : 'Rig lock is off: you can move, turn and scale it. Click to let the rig move it', html: SB.icon('rigLock') + '<span>Rig lock</span>', onclick: () => { o.rigLock = !o.rigLock; SB.commit(); SB.invalidate('inspector'); } }),
+    const lockRow = h('div.rl-row', null, h('button.btn.sm.rl-btn' + (o.rigLock ? '.on' : ''), { type: 'button', 'aria-pressed': String(!!o.rigLock), title: o.rigLock ? 'Rig lock is on: dragging it poses the bones. Click to move it freely' : 'Rig lock is off: you can move, turn and scale it. Click to let the rig move it', html: SB.icon('rigLock') + '<span>Rig lock</span>', onclick: () => { const v = !o.rigLock; tree.selected().concat(o).filter(x => x.bind).forEach(x => { x.rigLock = v; }); SB.commit(); SB.invalidate('inspector'); } }),
       W.info(['Rig lock: the rig moves this layer, so you can’t move, turn or scale it by accident. Dragging it on the stage poses the bones instead (it pulls the bone it is on).', 'You can still select it, draw on it, and right-click it for effects and everything else.', 'It turns on by itself when you attach a layer to a rig. Turn it off to place the layer again, then use Keep it here (or Rebind) to attach it where it is.'], 'What is Rig lock?'));
     if (B.mode === 'deform') {
       const rs = R.bindRigs(B).map(tree.find).filter(Boolean), more = R.rigs().filter(x => !rs.includes(x));
@@ -658,7 +658,7 @@
         W.iconBtn('x', 'Stop bending with this rig', () => { R.unbendFrom(o, r); SB.commit(); }, 'sm')), bendBonesRow(o, r)));
       return sec('Rig', [...cards,
         h('div.fxitem', null, FL.row(B, { k: 'soft', label: 'Softness', type: 'range', min: 10, max: 300, single: true }),
-          W.row('Smooth bend', W.check(R.smoothBend(B), 'Keep bends round and full', v => { B.dq = v; SB.commit(); }), W.info(['On: at a joint the drawing swings round it on a smooth arc, so the bend stays round and full (no pinched inside, no bumps outside).', 'Off: each point is a plain mix of where the bones would put it, the way Unity and Godot bend (so it is off by default in Game Engine projects).'], 'Smooth bend')), lockRow,
+          W.row('Smooth bend', W.check(R.smoothBend(B), 'Keep bends round and full', v => { SB.fields.peers(B).forEach(x => { x.dq = v; }); SB.commit(); }), W.info(['On: at a joint the drawing swings round it on a smooth arc, so the bend stays round and full (no pinched inside, no bumps outside).', 'Off: each point is a plain mix of where the bones would put it, the way Unity and Godot bend (so it is off by default in Game Engine projects).'], 'Smooth bend')), lockRow,
           row(btn('Rebind at this pose', () => { R.rebind(o); SB.commit(); }, 'ghost'), more.length ? btn('Also bend with…', () => pickBend([o]), 'ghost', 'target') : null)),
         note('It stretches with the bones. Paint where each bone moves it in the rig’s Bones list (Paint weights, Gradient).')], { key: 'bind', badge: h('span.badge', null, 'bends') });
     }
@@ -678,10 +678,10 @@
     const ph = o.phys, hasRig = R.rigs().length > 0;
     const pick = k => {
       if (k === 'hang') { if (!hasRig) return SB.toast('Add a rig with the Bones tool first.'); if (!ph) return pickHang(o); ph.mode = k; SB.commit(); if (!ph.rig) pickHang(o); return; }
-      if (!ph) { const items = k === 'static' ? tree.selected().filter(fxable) : [o]; (items.length ? items : [o]).forEach(x => PH.add(x, k === 'static' ? { mode: 'static' } : undefined)); if (!tree.inRange(o)) tree.goLocal(o, 0.0001); SB.commit(); if (k === 'dynamic') SB.toast('Physics on. Press play. Drag the orange handle to throw it.'); return; }
-      ph.mode = k; SB.commit();
+      if (!ph) { const items = k === 'static' || k === 'push' ? tree.selected().filter(fxable) : [o]; (items.length ? items : [o]).forEach(x => PH.add(x, k === 'dynamic' ? undefined : { mode: k })); if (!tree.inRange(o)) tree.goLocal(o, 0.0001); SB.commit(); if (k === 'dynamic') SB.toast('Physics on. Press play. Drag the orange handle to throw it.'); if (k === 'push') SB.toast('Pushable: it stays put until a body hits it. Give another layer Body physics and throw it at this one.'); return; }
+      const all = tree.selected().filter(x => x.phys && x.type !== 'rig'); (all.includes(o) ? all : [o]).forEach(x => { x.phys.mode = k; }); SB.commit(); // every selected layer with physics
     };
-    return h('div.ph-kinds', null, [['dynamic', 'phys', 'Body', 'Falls and bounces'], ['static', 'collider', 'Surface', 'Others land on it'], ['hang', 'bone', 'Hang', hasRig ? 'Swings from a bone' : 'Needs a rig']].map(([k, icon, label, tip]) =>
+    return h('div.ph-kinds', null, [['dynamic', 'phys', 'Body', 'Falls and bounces'], ['push', 'pushbox', 'Pushable', 'Still until a body hits it'], ['static', 'collider', 'Surface', 'Others land on it'], ['hang', 'bone', 'Hang', hasRig ? 'Swings from a bone' : 'Needs a rig']].map(([k, icon, label, tip]) =>
       h('button.ph-kind' + (m === k ? '.on' : '') + (k === 'hang' && !hasRig ? '.off' : ''), { type: 'button', title: tip, 'aria-pressed': String(m === k), onclick: () => pick(k) }, h('span', { html: SB.icon(icon) }), h('b', null, label), h('small', null, tip))));
   }
   /** Physics: what kind, on or off, the few settings that matter most, the rest folded away. */
@@ -702,9 +702,14 @@
       f.push(h('div.subhead', null, 'Motion'),
         FL.row(o, { k: 'phys:weight', label: 'Weight', type: 'range', min: -2, max: 5, step: 0.05, anim: true, single: true }), FL.row(o, { k: 'phys:bounce', label: 'Bounce %', type: 'range', min: 0, max: 100, anim: true, single: true }),
         FL.row(ph, { k: 'edges', label: 'Hits', type: 'seg', single: true, options: [['floor', 'Ground', 'It lands on the bottom of the screen'], ['box', 'Ground + walls', 'The screen edges keep it in'], ['none', 'Only surfaces', 'It falls through the bottom: only layers set as Solid stop it']], get: x => x.edges || 'floor' }),
+        m !== 'hang' ? FL.row(ph, { label: 'Heaviness', type: 'range', min: 0.1, max: 10, step: 0.1, single: true, get: x => U.r2(PH.massOf(x)), set: (x, v) => x.mass = v }) : null,
+        m !== 'hang' ? h('div.ph-checks', null, m === 'push' ? FL.row(ph, { label: '', type: 'check', single: true, text: 'Falls once pushed', get: x => x.fall !== false, set: (x, v) => x.fall = v })
+          : FL.row(ph, { label: '', type: 'check', single: true, text: 'Bumps into other bodies', get: x => x.bodies === true, set: (x, v) => x.bodies = v }),
+          W.info(m === 'push' ? ['A pushable stays where its keyframes put it until a moving body hits it. Then it moves like a body: it is pushed, bounces, tumbles and falls.', 'Heaviness: a heavy one barely moves when a light body hits it; a light one flies off.', 'Falls once pushed off: no gravity after the hit, it only slides (a game seen from above, things in space). Raise Air drag in More to make it stop sooner.']
+            : ['On: bodies push each other and bounce off each other, and they push pushables. Heavier pushes harder.', 'Off: it passes through other bodies (only surfaces and the screen edges stop it).'], m === 'push' ? 'Pushable' : 'Bumps')) : null,
         m === 'dynamic' ? FL.row(o, { k: 'phys:spin', label: 'Spin °/s', type: 'range', min: -720, max: 720, step: 5, anim: true, single: true }) : null,
-        h('div.ph-throw', null, FL.row(o, { k: 'phys:vx', label: 'Throw →', type: 'num', anim: true, single: true, step: 10 }), FL.row(o, { k: 'phys:vy', label: '↓', type: 'num', anim: true, single: true, step: 10 })),
-        note('Drag the orange handle on the stage to aim the throw.'));
+        m !== 'push' ? h('div.ph-throw', null, FL.row(o, { k: 'phys:vx', label: 'Throw →', type: 'num', anim: true, single: true, step: 10 }), FL.row(o, { k: 'phys:vy', label: '↓', type: 'num', anim: true, single: true, step: 10 })) : null,
+        m !== 'push' ? note('Drag the orange handle on the stage to aim the throw.') : null);
     }
     const more = h('details.ph-more', null, h('summary', null, 'More'),
       FL.row(ph, { k: 'colShape', label: 'Shape', type: 'select', single: true, options: { auto: 'Its outline', box: 'Box', circle: 'Circle', custom: 'Custom' }, get: x => x.colShape || 'auto' }),
@@ -715,8 +720,9 @@
         FL.row(ph, { k: 'inherit', label: 'Start', type: 'check', single: true, text: 'Keep the keyframed motion' }), FL.row(ph, { label: 'Path', type: 'check', single: true, text: 'Show the predicted path', get: x => x.path !== false, set: (x, v) => x.path = v }),
         FL.row(S.project, { k: 'gravity', label: 'Gravity', type: 'range', min: 0, max: 5000, step: 50, single: true, get: p => p.gravity ?? 1800 })] : null);
     if (SB.fields.open['phmore']) more.open = true; more.addEventListener('toggle', () => { SB.fields.open['phmore'] = more.open; });
-    f.push(more, row(btn('Remove physics', () => { PH.remove(o); SB.commit(); }, 'ghost', 'trash')));
-    return sec('Physics', f, { key: 'physics', badge: TR.animated(o, 'phys:on') ? h('span.badge', null, 'keyed') : null });
+    const withPh = tree.selected().filter(x => x.phys && x.type !== 'rig');
+    f.push(more, row(btn(withPh.length > 1 ? `Remove physics (${withPh.length} layers)` : 'Remove physics', () => { (withPh.includes(o) ? withPh : [o]).forEach(x => PH.remove(x)); SB.commit(); }, 'ghost', 'trash')));
+    return sec('Physics', f, { key: 'physics', badge: withPh.length > 1 ? h('span.badge', { title: 'A change here goes to every selected layer with physics' }, `${withPh.length} layers`) : TR.animated(o, 'phys:on') ? h('span.badge', null, 'keyed') : null });
   }
   function controllerSection(o) {
     if (o.type !== 'null') return null; const [u, v] = C.value(o, S.time), users = C.usersOf(o), t = C.motion(o);
@@ -740,7 +746,7 @@
   }
   /** The controller's own timeline: anything keyed there plays as its knob goes from one end to the other. */
   function tlBlock(c) {
-    if (c.toggle || c.frameSwitch) return null; const users = C.tlUsers(c), ed = S.project.ctlEdit, open = ed && ed.cid === c.id, mo = C.motion(c), line = mo === 'x' || mo === 'y' || mo === 'xy', box = mo === 'xy', A = C.tlAxes(c);
+    if (c.toggle || c.frameSwitch || !c.tlDur) return null; /* a normal controller: no timeline section (New timeline controller makes one) */ const users = C.tlUsers(c), ed = S.project.ctlEdit, open = ed && ed.cid === c.id, mo = C.motion(c), line = mo === 'x' || mo === 'y' || mo === 'xy', box = mo === 'xy', A = C.tlAxes(c);
     const len = A.map(a => c[a.dk] ? `${box ? a.name + ' ' : ''}${U.r2(c[a.dk])} s` : '').filter(Boolean).join(' · ');
     const info = W.info([box ? 'A box has two timelines: left–right plays as the knob goes from the left (0 %) to the right (100 %), up–down from the top to the bottom. Moving the knob diagonally plays both, their changes add up.'
       : `Opens a timeline of its own (${c.tlDur ? U.r2(c.tlDur) : 1} s, change it like any length). Key anything there: moves, bones, colors, frames, several layers at once.`,
@@ -856,6 +862,7 @@
     const ph = items.filter(fxable), on = ph.some(x => x.phys);
     const phys = ph.length ? { label: 'Physics', sub: [
       { label: 'Body (falls and bounces)', run: () => { ph.forEach(x => PH.add(x, Object.assign({}, x.phys || {}, { mode: 'dynamic', on: true }))); if (!tree.inRange(o)) tree.goLocal(o, 0.0001); SB.commit(); SB.toast('Physics on. Press play.'); } },
+      { label: 'Pushable (still until a body hits it)', run: () => { ph.forEach(x => PH.add(x, Object.assign({}, x.phys || {}, { mode: 'push', on: true }))); if (!tree.inRange(o)) tree.goLocal(o, 0.0001); SB.commit(); SB.toast('Pushable: it stays put until a body hits it.'); } },
       { label: 'Surface (others land on it)', run: () => { ph.forEach(x => PH.add(x, Object.assign({}, x.phys || {}, { mode: 'static' }))); SB.commit(); } },
       { label: 'Hang from a bone…', disabled: !R.rigs().length, run: () => pickHang(ph[0]) },
       on ? { label: 'Remove physics', run: () => { ph.forEach(x => { if (x.phys) PH.remove(x); }); SB.commit(); } } : null].filter(Boolean) } : null;

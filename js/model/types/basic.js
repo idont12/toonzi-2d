@@ -40,7 +40,7 @@
     defaults: () => ({ shape: 'round', radius: 18, w: 400, h: 260, fill: '#7B5CFF', fillOn: true, stroke: '#24213F', strokeW: 0, play: 'library' }), // frames hold until a keyframe picks another; each frame has its own shape (frames.js)
     asPath(v) { const line = v.shape === 'line'; return { b: 1, subs: G.shape(v.shape, v.w, v.h, v.radius, v.sides), c: v.stroke, s: line ? Math.max(1, v.strokeW || 6) : v.strokeW, fc: !line && v.fillOn ? v.fill : null, lj: 'round' }; },
     bounds(o) { return o.shape === 'line' ? { x0: -o.w / 2, y0: -Math.max(10, o.strokeW), x1: o.w / 2, y1: Math.max(10, o.strokeW) } : { x0: -o.w / 2, y0: -o.h / 2, x1: o.w / 2, y1: o.h / 2 }; },
-    draw(c, v, fr, st, opt) { if (fr && fr.noBase) return; SB.strokes.draw(c, [this.asPath(v)], opt); }, // noBase: a morph already drew the outline
+    draw(c, v, fr, st, opt) { if (fr && fr.noBase) return; if (v.pxArt && SB.pixel && SB.pixel.drawShape && SB.pixel.drawShape(c, v)) return; SB.strokes.draw(c, [this.asPath(v)], opt); }, // noBase: a morph already drew the outline; pxArt: square by square on a pixel art screen
     props: o => [['w', 'Width'], ['h', 'Height'], ...(o && o.shape === 'round' ? [['radius', 'Corner roundness']] : []), ['fill', 'Fill'], ['stroke', 'Outline'], ['strokeW', 'Outline width']],
     sections: o => [{ title: 'Shape', fields: [
       { k: 'shape', label: 'Kind', type: 'select', options: SB.shapeKinds(o), rerender: true },

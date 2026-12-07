@@ -197,7 +197,11 @@
     dbl(P, e) {
       if (SB.select.ctrlDbl && SB.select.ctrlDbl(P)) return; // a timeline controller: open its timeline
       const ph = SB.motionPath.hit(P), on = tree.sel() && scene.inside(tree.sel(), P); if (ph && (ph.kind !== 'line' || !on)) return SB.motionPath.dbl(ph, e);
-      const sel = tree.sel(), hit = pick(P, false, true);
+      const sel = tree.sel(), hit = pick(P, false, true), top = scene.hit(P);
+      if (top && top.isMask) { // a mask (selected or shown) is on top: double-click picks the layer it cuts there, not the mask
+        const g = tree.parentOf(top), leaf = scene.hit(P, g ? g.children : undefined, true);
+        if (leaf) { let x = leaf; while (x && tree.parentOf(x) !== g) x = tree.parentOf(x); tree.select([(x || leaf).id]); return; }
+      }
       if (sel && sel.seq && hit === sel) return tree.enter(sel); // double-click a shot to open it
       if (sel && sel.type === 'group' && hit && hit !== sel) return tree.select([hit.id]);
       const leaf = scene.hit(P); if (!leaf) return;

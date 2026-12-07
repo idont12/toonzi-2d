@@ -111,6 +111,7 @@
       SB.hasSides(o) ? [subh(o.shape === 'star' ? 'Points' : 'Corners'), sidesRow(o)] : null,
       subh('Fill'), paintRow(o, 'fill', 'Fill', 'fillOn'),
       subh('Stroke'), paintRow(o, 'stroke', 'Stroke'), h('div.g2', null, cfield(o, 'strokeW', '≡', { title: 'Stroke width', unit: 'px' })),
+      SB.pixel && SB.pixel.on() ? FL.row(o, { k: 'pxArt', label: '', type: 'check', text: 'Square by square (crisp pixels)', help: ['On: drawn on the screen’s own pixels, crisp, with its outline along the inside of the edge (Outline width in pixels).', 'Off: a smooth shape that the pixel art screen turns into pixels.'] }) : null,
       h('div.row.btns', null, W.btn('Convert to editable path', () => SB.ops.shapeToPath(o), { cls: 'sm ghost' }))], { key: 'shape' });
   }
   /** How many corners (polygon) or points (star), like Figma's Count: − and + buttons, a number, or drag the slider. */

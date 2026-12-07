@@ -1110,6 +1110,45 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 129 changes
+
+- **Shapes on a pixel art screen stay editable**: the Shape tool now makes a Shape layer drawn square by square (`pxArt`, js/tools/pixelart.js `PX.drawShape`): select it to change its fill and outline colors, turn the fill off for an outline only, change the outline width (in pixels, along the inside of the edge), its size, turn or kind. It is drawn on the screen's own pixels wherever it is, so it stays crisp (only its own colors, no blended edges). The bar's new **Shape layer | Pixels** choice keeps the old way (squares painted on the Pixel art layer, to fill and paint over). The shape panel has *Square by square (crisp pixels)* to make one smooth again. The pixel art tutorial picks Pixels, since it fills the house.
+
+## Round 128 changes
+
+- **Color panel**: no Recent row any more (Global colors, Palette, In this project). A pencil next to Global colors opens the Global colors section of the side panel (it clears the selection, since that section lives in the project panel) to rename, change or remove them (`SB.gcolors.open()`).
+
+## Round 127 changes
+
+- **Global colors** (new js/ui/globalcolors.js; saved in the project as `doc.colors`): a named palette for the whole project. The side panel with nothing selected has a Global colors section: add one (from the colors the project uses, most used first, or a new one), rename it, see how many places use it, change it, or let it go. Every color panel shows the global colors first, with a + that makes the color you have global. Changing a global color changes every value in the project that holds that exact color, on every screen: layer colors, outlines, drawing lines and fills, pixel art (see-through kept), gradients, effects, keyframes, screen backgrounds, designed transitions. While you drag, the places found when you started are the ones that change, so passing through another color never picks it up. One undo puts it all back.
+- Menus can show a color chip on an item (`dot`).
+
+## Round 126 changes
+
+- **Change several layers at once in the side panel**: with several layers selected, every setting goes to each selected layer that has it, in every section. A layer's own values: layers of the same type, or any layer for opacity, turn, size, blend and shown. Physics (`phys:…` and every physics setting, the kind tiles, Remove physics): every selected layer with physics (the section says "3 layers"). Effects: the same effect on each (same type, in the same order). Constraints, controller links, rig binds (also Rig lock and Smooth bend): the same part on each. Keyframe diamonds key them all. Names and words stay on one layer. (`SB.fields.targetsOf` / `peers` in js/ui/fields.js.)
+
+## Round 125 changes
+
+- **Physics: Pushable** (a fourth kind beside Body, Surface and Hang; also right-click › Physics): it stays where its keyframes put it until a moving body hits it, then it is pushed, bounces, tumbles and falls like a body. **Falls once pushed** off: no gravity after the hit (top-down games, space).
+- **Bodies bump into each other**: bodies and pushables now run in one shared simulation (`SB.physics.world()`, main time, 120 steps a second, two passes for stacks) and push each other by **Heaviness** (`phys.mass`; the weight when missing). New physics has `bodies: true`; older projects keep their bodies passing through each other (Bumps into other bodies, off) so their animations don't change.
+- **Unity and Godot physics**: a pushable exports as a body that starts asleep (Unity `sleepMode = StartAsleep`; Godot puts it to sleep on its first physics frame), with its mass and Falls once pushed. Checked in Godot 4.3: the box on the floor gets pushed, the floating box stays until a ball hits it.
+
+## Round 124 changes
+
+- **Mask menu**: Use as mask for the layer above comes first, then the layer below.
+- **Warp: how much a layer follows** (`warpAmt`, 0 to 1, 1 when missing): an attached layer's panel has a Warp section (Bends with <grid>, select it or let go) with a Follows slider, 100 % to 0 %. Less for layers further back gives depth from one grid (works for sphere warps too, and in exports, which draw attached layers frame by frame).
+
+## Round 123 changes
+
+- **Masks don't steal clicks**: where a mask (its shape visible, or on top) covers a layer it cuts, clicking or dragging picks that layer. The mask is picked only where nothing it cuts is under the pointer, or when the mask itself is selected (`scene.hit` keeps an unselected mask as a fallback).
+- **Mask › Use as mask for the layer above**, next to the layer below (`ops.makeMask(items, 'above')`). Each is greyed out when there is no layer there.
+
+## Round 122 changes
+
+- **Double-click a masked layer**: when the mask is on top (selected, or its shape visible), double-clicking picks the layer it cuts there, not the mask (`scene.hit(P, list, noMask)`). In a nested group it picks the group's own child.
+- **A normal controller has no Timeline section** in its panel; only timeline controllers show it.
+- **Stage right-click**: New timeline controller sits right under Add a controller (it was the first item).
+
 ## Round 121 changes
 
 - **No "New box timeline controller"** in the right-click menus or the touch catalog: make a timeline controller, then set its Moves to Box (its keys are kept).

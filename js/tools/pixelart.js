@@ -163,8 +163,10 @@
     if (!opt.outline) return [...out];
     return [...out].filter(k => { const [x, y] = cellsOf(k); return !(out.has((x + 1) + ',' + y) && out.has((x - 1) + ',' + y) && out.has(x + ',' + (y + 1)) && out.has(x + ',' + (y - 1))); });
   };
-  /** The layer a shape goes on: the selected Pixel art layer, else the screen's, else none yet (it is made on release). */
-  const shapeLayer = () => { const s = tree.sel(); return ok(s) ? s : tree.all(tree.rootList()).find(x => ok(x) && tree.inRange(x)) || null; };
+  /** The layer a shape goes on: the selected Pixel art layer, else the screen's, else none yet (it is made on release).
+      Making shape layers (the default): none, the screen's own grid. */
+  const toPixels = () => S.pxShapeTo === 'pixels';
+  const shapeLayer = () => { if (!toPixels()) return null; const s = tree.sel(); return ok(s) ? s : tree.all(tree.rootList()).find(x => ok(x) && tree.inRange(x)) || null; };
   const gridOf = o => o ? { M: X.world(o), cs: o.cs || 1 } : { M: new DOMMatrix(), cs: PX.size().cs };
   const cellIn = (g, P) => { const l = g.M.inverse().transformPoint(U.pt(P.x, P.y)); return [Math.floor(l.x / g.cs), Math.floor(l.y / g.cs)]; };
   PX.shapes = {
@@ -180,13 +182,65 @@
       for (const k of ks) { const [i, j] = cellsOf(k); [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].forEach(([x, y], n) => { const q = g.M.transformPoint(U.pt(x * cs, y * cs)), [px, py] = O.P(q.x, q.y); n ? c.lineTo(px, py) : c.moveTo(px, py); }); c.closePath(); }
       c.globalAlpha = 0.75; c.fillStyle = S.brush.color; c.fill(); c.restore();
     },
-    /** Draw it on the Pixel art layer (made when there is none). Returns the layer. */
+    /** Draw it: a Shape layer drawn square by square (you can still change its colors, outline and size), or, with
+        "Pixels" picked, squares painted on the Pixel art layer. Returns the layer. */
     put(kind, A, B, e) {
+      if (!toPixels()) return PX.shapes.make(kind, A, B, e);
       const o = shapeLayer() || PX.addLayer(); SB.frames.autoFrame(o); const fr = SB.frames.current(o); if (!fr) return o; const px = fr.px || (fr.px = {});
       for (const k of PX.shapes.keys(kind, A, B, e, o)) px[k] = S.brush.color; SB.commit(); return o;
     },
-    bar: () => [W.colorBtn(S.brush.color, { label: 'Color', paint: true, input: c => { S.brush.color = c; } }),
+    /** A Shape layer covering squares a to b, drawn square by square (o.pxArt). */
+    make(kind, A, B, e) {
+      const g = gridOf(null); let a = cellIn(g, A), b = cellIn(g, B), cs = g.cs;
+      if (a[0] === b[0] && a[1] === b[1]) { const n = kind === 'line' ? 12 : 6; b = kind === 'line' ? [a[0] + n, a[1]] : [a[0] + n - 1, a[1] + n - 1]; a = kind === 'line' ? a : [a[0] - n, a[1] - n]; }
+      const even = !!(e && e.shiftKey) || !!S.straightLock, col = S.brush.color, out = S.pxShapeMode === 'outline';
+      const o = tree.make('shape', { name: SB.SHAPES[kind] || 'Shape', shape: kind, pxArt: true, fill: col, stroke: col });
+      if (kind === 'line') {
+        let [x0, y0] = a, [x1, y1] = b; if (even) { const dx = x1 - x0, dy = y1 - y0, ax = Math.abs(dx), ay = Math.abs(dy); if (ax > 2 * ay) y1 = y0; else if (ay > 2 * ax) x1 = x0; else { const m = Math.max(ax, ay); x1 = x0 + Math.sign(dx || 1) * m; y1 = y0 + Math.sign(dy || 1) * m; } }
+        const ax0 = (x0 + 0.5) * cs, ay0 = (y0 + 0.5) * cs, ax1 = (x1 + 0.5) * cs, ay1 = (y1 + 0.5) * cs;
+        Object.assign(o, { w: U.r2(Math.max(cs, Math.hypot(ax1 - ax0, ay1 - ay0))), h: cs, rot: U.r2(Math.atan2(ay1 - ay0, ax1 - ax0) * 180 / Math.PI), x: U.r2((ax0 + ax1) / 2), y: U.r2((ay0 + ay1) / 2), strokeW: U.r2(brush() * cs), fillOn: false });
+      } else {
+        let [i0, j0] = a, [i1, j1] = b; if (even) { const m = Math.max(Math.abs(i1 - i0), Math.abs(j1 - j0)); i1 = i0 + Math.sign(i1 - i0 || 1) * m; j1 = j0 + Math.sign(j1 - j0 || 1) * m; }
+        const x0 = Math.min(i0, i1) * cs, y0 = Math.min(j0, j1) * cs, w = (Math.abs(i1 - i0) + 1) * cs, h2 = (Math.abs(j1 - j0) + 1) * cs;
+        Object.assign(o, { w: U.r2(w), h: U.r2(h2), x: U.r2(x0 + w / 2), y: U.r2(y0 + h2 / 2), fillOn: !out, strokeW: out ? U.r2(cs) : 0 });
+        if (kind === 'round') o.radius = 30;
+      }
+      const q = tree.ctx(); if (q) { const m = X.world(q).inverse().transformPoint(U.pt(o.x, o.y)); o.x = U.r2(m.x); o.y = U.r2(m.y); } // inside an open shot: its space
+      tree.add(o); SB.commit(); return o;
+    },
+    bar: () => [W.seg(toPixels() ? 'pixels' : 'layer', [['layer', 'Shape layer', 'A shape you can still change: select it to change its colors, fill or outline and size. Drawn square by square.'], ['pixels', 'Pixels', 'Squares painted on the Pixel art layer (then you can fill, erase or paint over them)']], v => { S.pxShapeTo = v; SB.invalidate('ctxbar'); }),
+      W.colorBtn(S.brush.color, { label: 'Color', paint: true, input: c => { S.brush.color = c; } }),
       W.seg(S.pxShapeMode || 'fill', [['fill', 'Filled', 'A solid shape'], ['outline', 'Outline', 'Only its edge, one pixel thick']], v => { S.pxShapeMode = v; SB.invalidate('ctxbar'); })],
+  };
+
+  /** A Shape layer with pxArt on a pixel art screen: drawn square by square on the screen's own pixels (any size, turn
+      or position), the fill inside and the outline (its width in pixels) along the inside of the edge. Only while the
+      screen is drawn small (the pixel filter); otherwise false, and the shape draws smooth. */
+  PX.drawShape = (c, v) => {
+    if (!busy || !PX.on()) return false;
+    const M = c.getTransform(), k = Math.sqrt(Math.abs(M.a * M.d - M.b * M.c)) || 1, line = v.shape === 'line';
+    const t = Math.round((v.strokeW || 0) * k), cells = new Set(), mc = U.measureCtx;
+    if (line) {
+      const p0 = M.transformPoint(U.pt(-v.w / 2, 0)), p1 = M.transformPoint(U.pt(v.w / 2, 0));
+      PX.shapeCells('line', [Math.floor(p0.x), Math.floor(p0.y)], [Math.floor(p1.x), Math.floor(p1.y)], { size: Math.max(1, t || 1) }).forEach(q => cells.add(q));
+    } else {
+      const pth = new Path2D(); SB.paths.trace(pth, SB.paths.shape(v.shape, v.w, v.h, v.radius, v.sides));
+      const b = U.emptyBox(); [[-v.w / 2, -v.h / 2], [v.w / 2, -v.h / 2], [v.w / 2, v.h / 2], [-v.w / 2, v.h / 2]].forEach(([x, y]) => { const q = M.transformPoint(U.pt(x, y)); U.growBox(b, q.x, q.y); });
+      const x0 = Math.floor(b.x0), y0 = Math.floor(b.y0), x1 = Math.ceil(b.x1), y1 = Math.ceil(b.y1); if ((x1 - x0) * (y1 - y0) > 1e6) return false;
+      mc.save(); mc.setTransform(M);
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (mc.isPointInPath(pth, x + 0.5, y + 0.5)) cells.add(x + ',' + y);
+      mc.restore();
+    }
+    let inside = cells, edge = [];
+    if (!line && t > 0) { inside = new Set(cells); for (let i = 0; i < t && inside.size; i++) { const ring = [...inside].filter(q => { const [x, y] = cellsOf(q); return !(inside.has((x + 1) + ',' + y) && inside.has((x - 1) + ',' + y) && inside.has(x + ',' + (y + 1)) && inside.has(x + ',' + (y - 1))); }); ring.forEach(q => inside.delete(q)); edge.push(...ring); } }
+    const paint = (list, col) => { // the squares as a clip, filled with the paint (a gradient or a pattern too)
+      if (!list.length || !col) return; const r = new Path2D(); for (const q of list) { const [x, y] = cellsOf(q); r.rect(x, y, 1, 1); }
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clip(r); c.setTransform(M); c.fillStyle = SB.paint.kind(col) === 'solid' ? col : SB.paint.style(c, col, { x0: -v.w / 2, y0: -v.h / 2, x1: v.w / 2, y1: v.h / 2 });
+      c.fillRect(-v.w / 2 - v.w, -v.h / 2 - v.h - 4, v.w * 3, v.h * 3 + 8); c.restore();
+    };
+    if (line) paint([...cells], v.stroke);
+    else { if (v.fillOn !== false) paint([...inside], v.fill); if (t > 0) paint(edge, v.stroke); }
+    return true;
   };
 
   // ---------- the grid and the brush square on the stage

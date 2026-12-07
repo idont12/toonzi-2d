@@ -73,7 +73,7 @@
   W.swatchCss = swatchCss;
   /** Fields whose color can also be a gradient or a pattern (what layers fill or outline with); other colors (glows, shadows) stay plain. */
   const PAINTABLE = new Set(['fill', 'stroke', 'color', 'outlineColor']);
-  /** A color chip that opens one panel: Color (palette, recent and project colors, a picker, a hex box, see-through and Transparent),
+  /** A color chip that opens one panel: Color (global colors, palette and project colors, a picker, a hex box, see-through and Transparent),
       and with o.paint also Gradient and Texture. o.noAlpha: plain opaque colors only. */
   W.colorBtn = (v, o = {}) => {
     const b = h('button.colorbtn', { type: 'button', title: o.label || 'Color', 'aria-label': o.label || 'Color' }, o.text ? h('span', null, o.text) : null); showPaint(b, v);
@@ -95,7 +95,7 @@
         const drop = window.EyeDropper ? W.iconBtn('dropper', 'Pick a color from the screen', async () => { try { const r = await new window.EyeDropper().open(); pick(r.sRGBHex); SB.popover.close(); } catch (e) {} }, 'sm') : null;
         const alphaRow = o.noAlpha ? null : h('div.cp-row.cp-alpha', null,
           h('span.cp-lbl', null, 'Opacity'), W.range(Math.round(a * 100), { min: 0, max: 100, label: 'How much you can see this color', input: x => { a = x / 100; const out = P().withAlpha(P().split(P().kind(v) === 'solid' ? v : P().solid(v)).hex, a); hex.value = out; set(out, false); }, change: () => set(v, true) }));
-        return [grid('Palette', SB.PALETTE_FULL), grid('Recent', S.recentColors || []), grid('In this project', projectColors()), h('div.cp-row', null, h('label.swatch.big', { style: { '--sw': cur.hex } }, nat), hex, drop), alphaRow];
+        return [SB.gcolors ? SB.gcolors.pickerRow(cur.hex, pick) : null, grid('Palette', SB.PALETTE_FULL), grid('In this project', projectColors()), h('div.cp-row', null, h('label.swatch.big', { style: { '--sw': cur.hex } }, nat), hex, drop), alphaRow];
       }
       // ---- a gradient: linear or radial, its angle, its color stops
       function gradPane() {
@@ -137,15 +137,52 @@
   };
 
   // ---------- binding fields to the selected objects
-  const sameType = o => tree.selected().filter(x => x.type === o.type && x !== o);
+  /* Several layers selected: a change goes to every selected layer that has the same setting.
+     A layer's own value: layers of the same type (or any layer, for opacity, turn, size, blend, shown);
+     its physics (phys:…): every selected layer with physics; an effect's amount (fx:<id>:…): the same effect on each.
+     A part of a layer (its physics, an effect, a constraint, a controller link, its bind…): the same part on each
+     selected layer (matched by kind: the same effect type, constraint type or controller, in the same order). */
+  const COMMON = new Set(['opacity', 'rot', 'scale', 'scx', 'scy', 'blend', 'vis']), ONLY = new Set(['name', 'label', 'text']);
+  const isLayer = o => !!(o && o.id && o.type && tree.find(o.id) === o);
+  const SKIP = new Set(['children', 'tracks', 'frames', 'bones', 'media', 'states']);
+  const kindOf = y => y && typeof y === 'object' ? (y.type ?? y.ctrl ?? null) : null;
+  function pathTo(L, part) {
+    for (const k of Object.keys(L)) {
+      if (SKIP.has(k)) continue; const v = L[k]; if (!v || typeof v !== 'object') continue;
+      if (v === part) return [k];
+      if (Array.isArray(v)) { if (v.includes(part) && kindOf(part) != null) return [k]; }
+      else for (const k2 of Object.keys(v)) if (v[k2] === part && !Array.isArray(part)) return [k, k2];
+    }
+    return null;
+  }
+  function samePart(x, path, part, owner) {
+    const a = owner[path[0]], v = x[path[0]]; if (!v || typeof v !== 'object') return null;
+    if (Array.isArray(a)) { if (!Array.isArray(v)) return null; const k = kindOf(part), nth = a.filter(y => kindOf(y) === k).indexOf(part); return v.filter(y => kindOf(y) === k)[nth] || null; }
+    if (path.length === 1) return Array.isArray(v) ? null : v;
+    const w = v[path[1]]; return w && typeof w === 'object' && !Array.isArray(w) ? w : null;
+  }
+  /** [[object, key]] that a change to field f of o goes to. */
+  function targetsOf(o, f) {
+    const k = f.k || '', sel = tree.selected(), me = [[o, k]]; if (sel.length < 2 || f.only) return me;
+    if (isLayer(o)) {
+      const others = sel.filter(x => x !== o);
+      if (k.startsWith('fx:')) { const [, id, prm] = k.split(':'), e = (o.effects || []).find(y => y.id === id); if (!e) return me; const nth = o.effects.filter(y => y.type === e.type).indexOf(e);
+        return me.concat(others.map(x => { const e2 = (x.effects || []).filter(y => y.type === e.type)[nth]; return e2 ? [x, `fx:${e2.id}:${prm}`] : null; }).filter(Boolean)); }
+      if (k.startsWith('phys:')) return me.concat(others.filter(x => x.phys && x.type !== 'rig').map(x => [x, k]));
+      if (k.includes(':') || ONLY.has(k) || (f.single && !f.k)) return me; // bones, words: this layer only
+      return me.concat(others.filter(x => x.type === o.type || COMMON.has(k)).map(x => [x, k]));
+    }
+    const owner = sel.find(x => pathTo(x, o)); if (!owner || ONLY.has(k)) return me; const path = pathTo(owner, o);
+    return me.concat(sel.filter(x => x !== owner).map(x => samePart(x, path, o, owner)).filter(Boolean).map(t => [t, k]));
+  }
+  const sameType = o => targetsOf(o, { k: '' }).slice(1).map(([t]) => t).filter(isLayer);
   const readField = (o, f) => { if (f.get) return f.get(o); if (!f.anim) return o[f.k]; const v = TR.now(o, f.k); return typeof v === 'number' ? v * TR.uiMul(f.k) : v; };
   function writeField(o, f, v, final) {
-    const targets = [o].concat(f.single ? [] : sameType(o));
-    for (const t of targets) {
+    for (const [t, k] of targetsOf(o, f)) {
       if (f.set) f.set(t, v);
-      else if (f.anim && typeof v === 'boolean' && TR.animated(t, f.k)) TR.put(t, f.k, tree.localTime(t), v); // a keyed on/off switch: clicking it keys it here (nothing in between to preview)
-      else if (f.anim) { let val = typeof v === 'number' ? v / TR.uiMul(f.k) : v; if (f.k === 'opacity') val = U.clamp(val, 0, 1); TR.set(t, f.k, val); }
-      else t[f.k] = v;
+      else if (f.anim && typeof v === 'boolean' && TR.animated(t, k)) TR.put(t, k, tree.localTime(t), v); // a keyed on/off switch: clicking it keys it here (nothing in between to preview)
+      else if (f.anim) { let val = typeof v === 'number' ? v / TR.uiMul(k) : v; if (k === 'opacity') val = U.clamp(val, 0, 1); TR.set(t, k, val); }
+      else t[k] = v;
     }
     SB.bump();
     if (final) { SB.commit(); if (f.after) f.after(o); if (f.rerender) SB.invalidate('inspector'); }
@@ -154,7 +191,7 @@
   function keyButton(o, id) {
     const b = h('button.kbtn', { type: 'button', 'aria-label': 'Keyframe ' + id });
     const refresh = () => { const lt = tree.localTime(o); b.classList.toggle('anim', TR.animated(o, id)); b.classList.toggle('on', !!TR.keyAt(o.tracks[id], lt)); b.title = TR.animated(o, id) ? 'Add or remove a keyframe here' : 'Animate this'; };
-    b.onclick = () => { const r = TR.toggleKey(o, id); sameType(o).forEach(x => { const has = !!TR.keyAt(x.tracks[id], tree.localTime(x)); if ((r === 'added') !== has) TR.toggleKey(x, id); }); if (r === 'added' && !o._keyHint) { o._keyHint = 1; SB.toast('Keyframe added. Change the value at another time to animate it.'); } SB.commit(); };
+    b.onclick = () => { const r = TR.toggleKey(o, id); targetsOf(o, { k: id }).slice(1).forEach(([x, k]) => { if (!isLayer(x)) return; const has = !!TR.keyAt((x.tracks || {})[k], tree.localTime(x)); if ((r === 'added') !== has) TR.toggleKey(x, k); }); if (r === 'added' && !o._keyHint) { o._keyHint = 1; SB.toast('Keyframe added. Change the value at another time to animate it.'); } SB.commit(); };
     refresh(); b._refresh = refresh; b.dataset.live = '1'; return b;
   }
   function control(o, f) {
@@ -201,7 +238,9 @@
     return h('div.f', null, label, ctl);
   }
   SB.fields = {
-    row: fieldRow, read: readField, write: writeField, keyButton,
+    row: fieldRow, read: readField, write: writeField, keyButton, targetsOf,
+    /** The same part (o.phys, an effect, a link…) on every selected layer that has one, this one first. */
+    peers: part => targetsOf(part, { k: '' }).map(([t]) => t),
     /** A collapsible inspector section. */
     section(title, body, opt = {}) {
       const key = opt.key || title, open = SB.fields.open[key] ?? !opt.closed;

@@ -32,7 +32,10 @@
 extends Node2D
 
 @export_enum("Body", "Surface", "Screen edges") var mode := 0
-@export var weight := 1.0
+@export var weight := 1.0 ## how strongly gravity pulls it (x the gravity)
+@export var mass := 1.0 ## how hard it is to push
+@export var asleep := false ## a pushable: still until something hits it
+@export var falls := true ## gravity once it moves (off: it only slides)
 @export_range(0.0, 1.0) var bounce := 0.45
 @export_range(0.0, 1.0) var friction := 0.3
 @export var drag := 0.05
@@ -44,6 +47,7 @@ extends Node2D
 @export var walls := false ## screen edges: walls and a ceiling too (off: only the floor)
 
 var body: PhysicsBody2D
+var _start_asleep := true
 
 func _ready() -> void:
 	if Engine.is_editor_hint():
@@ -77,8 +81,8 @@ func _ready() -> void:
 	shape.polygon = pts
 	if mode == 0:
 		var rb := RigidBody2D.new()
-		rb.mass = max(0.01, weight)
-		rb.gravity_scale = gravity * weight / float(ProjectSettings.get_setting("physics/2d/default_gravity", 980.0))
+		rb.mass = max(0.01, mass)
+		rb.gravity_scale = (gravity * weight / float(ProjectSettings.get_setting("physics/2d/default_gravity", 980.0))) if falls else 0.0
 		rb.linear_damp = drag * 3.0
 		rb.angular_damp = 0.3
 		rb.linear_velocity = velocity
@@ -96,6 +100,10 @@ func _ready() -> void:
 func _physics_process(_dt: float) -> void:
 	if body == null or not body.is_inside_tree():
 		return
+	if _start_asleep: # a pushable: still until something hits it (set once it is in the scene)
+		_start_asleep = false
+		if mode == 0 and asleep:
+			(body as RigidBody2D).sleeping = true
 	if mode == 0: # the layer follows its body
 		global_position = body.global_position
 		global_rotation = body.global_rotation
@@ -503,7 +511,7 @@ void fragment() {
       ext.push('[ext_resource type="Script" path="toonzi_physics.gd" id="phys_script"]'); files.push({ name: `${dir}/toonzi_physics.gd`, data: new TextEncoder().encode(PHYS_GD) });
       const ph = G.physics, common = [`gravity = ${fl(ph.gravity)}`, `screen = Vector2(${f(ph.w)}, ${f(ph.h)})`];
       for (const [key, g] of gnode) { const b = g.nd && g.nd.key === key && g.nd.body; if (!b || g.type !== 'Node2D') continue;
-        g.props.push('script = ExtResource("phys_script")', `mode = ${b.mode === 'body' ? 0 : 1}`, `weight = ${fl(b.weight)}`, `bounce = ${fl(b.bounce)}`, `friction = ${fl(b.friction)}`, `drag = ${fl(b.drag)}`,
+        g.props.push('script = ExtResource("phys_script")', `mode = ${b.mode === 'body' ? 0 : 1}`, `weight = ${fl(b.weight)}`, `mass = ${fl(b.mass ?? 1)}`, `asleep = ${!!b.sleep}`, `falls = ${b.falls !== false}`, `bounce = ${fl(b.bounce)}`, `friction = ${fl(b.friction)}`, `drag = ${fl(b.drag)}`,
           `velocity = Vector2(${f(b.vx)}, ${f(b.vy)})`, `spin = ${fl(b.spin)}`, `points = PackedVector2Array(${b.poly.map(v => f(v)).join(', ')})`, ...common); }
       if (ph.edges !== 'none') { const e = mk(root, 'Screen edges', 'Node2D'); e.props.push('script = ExtResource("phys_script")', 'mode = 2', ...common, `walls = ${ph.edges === 'box'}`); }
     }

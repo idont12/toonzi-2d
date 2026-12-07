@@ -206,12 +206,13 @@
     },
 
     // ---------- masks
-    makeMask(items = tree.selected()) {
+    /** way: 'below' (default) masks the layer under it, 'above' the layer over it (one layer selected). */
+    makeMask(items = tree.selected(), way = 'below') {
       if (!items.length) return; if (SB.targets && !SB.targets.allows('mask')) return SB.targets.blocked('Masks'); const list = tree.listOf(items[0]); let mask, g;
       if (items.length >= 2) { items.sort((a, b) => list.indexOf(a) - list.indexOf(b)); mask = items[0]; g = ops.group(items); }
       else { // always a new group: the mask and the one layer under it (also inside a group: the new group sits where they were)
-        mask = items[0]; const below = list[list.indexOf(mask) + 1];
-        if (!below) return toast('Put a layer below this one first, then make the mask.'); g = ops.group([mask, below]); if (g) g.name = 'Masked ' + below.name;
+        mask = items[0]; const other = list[list.indexOf(mask) + (way === 'above' ? -1 : 1)];
+        if (!other) return toast(`Put a layer ${way === 'above' ? 'above' : 'below'} this one first, then make the mask.`); g = ops.group([mask, other]); if (g) g.name = 'Masked ' + other.name;
       }
       if (!g) return; g.children.forEach(c => { delete c.isMask; delete c.maskVisible; }); const m = g.children.find(c => c.id === mask.id); if (!m) return;
       m.isMask = 'in'; m.maskVisible = false; g.collapsed = false; tree.select([m.id]); SB.commit(); toast(`${m.name} is now a mask. Choose Inside or Outside, and whether its shape shows.`);
