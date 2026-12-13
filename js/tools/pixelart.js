@@ -17,34 +17,52 @@
 'use strict';
 (function (SB) {
   const U = SB.util, S = SB.state, tree = SB.tree, W = SB.w, h = U.h, X = SB.xf, scene = SB.scene;
-  const SIZES = [32, 48, 64, 96, 128, 160, 192, 256, 320, 480, 640];
+  const SIZES = [8, 16, 24, 32, 48, 64, 96, 128, 160, 192, 256, 320, 480, 640];
 
   const PX = SB.pixel = {
     SIZES,
     on: () => !!(S.project.pixel && S.project.pixel.on),
     /** The screen's pixel grid: w × h pixels, each cs screen units wide. */
-    size(p = S.project) { const w = U.clamp(Math.round((p.pixel && p.pixel.w) || 160), 8, 1024); return { w, h: Math.max(1, Math.round(w * p.h / p.w)), cs: p.w / w }; },
+    size(p = S.project) { const w = U.clamp(Math.round((p.pixel && p.pixel.w) || 160), 1, Math.max(1, Math.min(1024, Math.round(p.w)))); return { w, h: Math.max(1, Math.round(w * p.h / p.w)), cs: p.w / w }; }, // never finer than the screen itself
+    /** The size of one square for the pixel brush: a pixel of the pixel art grid, or with pixel art off, one real pixel of the screen. */
+    cell(p = S.project) { return p.pixel && p.pixel.on ? PX.size(p).cs : 1; },
     set(v) { S.project.pixel = Object.assign({ on: false, w: 160, hard: true }, S.project.pixel, v); SB.commit(); SB.invalidate('inspector', 'ctxbar'); SB.dirty(); },
   };
 
   // ---------- the screen filter: draw small, show big
   const R0 = scene.render, buf = document.createElement('canvas'), bgBuf = document.createElement('canvas'); let busy = false;
   const fit = (cv, w, h) => { if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } const c = cv.getContext('2d', { willReadFrequently: true }); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, w, h); return c; };
+  /** Layers drawn smooth on a pixel art screen (o.pxSmooth: a reference picture or video), back to front, split into runs:
+      [{ smooth, set }]. One pixel run, no smooth layers: null. */
+  function runs() {
+    const leaves = []; (function walk(list) { for (let i = list.length - 1; i >= 0; i--) { const x = list[i]; if (x.hidden) continue; if (x.type === 'group') walk(x.children || []); else if (!x.isMask) leaves.push(x); } })(S.objects);
+    if (!leaves.some(x => x.pxSmooth)) return null; const out = [];
+    for (const x of leaves) { const sm = !!x.pxSmooth, last = out[out.length - 1]; if (last && last.smooth === sm) last.set.add(x); else out.push({ smooth: sm, set: new Set([x]) }); }
+    return out;
+  }
   scene.render = function (ctx, t, sc, opt = {}) {
     if (!PX.on() || busy || opt.noPixel) return R0.call(this, ctx, t, sc, opt);
-    const z = PX.size(), o = opt.origin || [0, 0], k = z.w / S.project.w, lc = fit(buf, z.w, z.h);
-    busy = true; try { R0.call(this, lc, t, k, Object.assign({}, opt, { origin: [0, 0], noBg: true })); } finally { busy = false; } // the layers, on their own…
-    if (S.project.pixel.hard !== false) { const id = lc.getImageData(0, 0, z.w, z.h), d = id.data; for (let i = 3; i < d.length; i += 4) d[i] = d[i] < 110 ? 0 : 255; lc.putImageData(id, 0, 0); } // …so their edges can be fully on or off
-    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = false;
-    if (!opt.noBg) { SB.stamp++; const bc = fit(bgBuf, z.w, z.h); scene.drawBackground(bc, t, k, [0, 0]); ctx.drawImage(bgBuf, o[0], o[1], S.project.w * sc, S.project.h * sc); } // …and the background under them, in pixels too
-    ctx.drawImage(buf, o[0], o[1], S.project.w * sc, S.project.h * sc); ctx.restore();
+    const z = PX.size(), o = opt.origin || [0, 0], k = z.w / S.project.w, rs = runs();
+    const pixelRun = leaf => { // these layers, small, on their own, their edges fully on or off; then shown big
+      const lc = fit(buf, z.w, z.h);
+      busy = true; try { R0.call(this, lc, t, k, Object.assign({}, opt, { origin: [0, 0], noBg: true, leaf })); } finally { busy = false; }
+      if (S.project.pixel.hard !== false) { const id = lc.getImageData(0, 0, z.w, z.h), d = id.data; for (let i = 3; i < d.length; i += 4) d[i] = d[i] < 110 ? 0 : 255; lc.putImageData(id, 0, 0); }
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(buf, o[0], o[1], S.project.w * sc, S.project.h * sc); ctx.restore();
+    };
+    if (!opt.noBg) { SB.stamp++; const bc = fit(bgBuf, z.w, z.h); scene.drawBackground(bc, t, k, [0, 0]); ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false; ctx.drawImage(bgBuf, o[0], o[1], S.project.w * sc, S.project.h * sc); ctx.restore(); } // the background, in pixels too
+    if (!rs) return pixelRun(opt.leaf);
+    for (const r of rs) { // in order, back to front: smooth layers drawn as they are, the rest in pixels
+      const leaf = x => r.set.has(x) && (!opt.leaf || opt.leaf(x));
+      if (r.smooth) { ctx.save(); R0.call(this, ctx, t, sc, Object.assign({}, opt, { noBg: true, leaf })); ctx.restore(); } else pixelRun(leaf);
+    }
   };
 
   // ---------- the Pixel art layer
   const cellsOf = k => { const n = k.indexOf(','); return [+k.slice(0, n), +k.slice(n + 1)]; };
   SB.types.add({
     id: 'pixels', label: 'Pixel art', icon: 'pixel', color: '--c-draw', visual: true, frames: true, fx: true,
-    defaults: () => ({ play: 'library', cs: PX.size().cs }),
+    defaults: () => ({ play: 'library', cs: PX.cell() }),
     bounds(o) { const b = U.emptyBox(), cs = o.cs || 1; for (const f of o.frames || []) for (const k in f.px || {}) { const [i, j] = cellsOf(k); U.growBox(b, i * cs, j * cs); U.growBox(b, (i + 1) * cs, (j + 1) * cs); } return U.boxOk(b) ? b : null; },
     draw(c, v, fr) {
       const px = fr && fr.px; if (!px) return; const cs = v.cs || 1, by = new Map();
@@ -54,8 +72,85 @@
     hit(o, l, fi) { const f = o.frames && o.frames[fi], cs = o.cs || 1; return !!(f && f.px && f.px[Math.floor(l.x / cs) + ',' + Math.floor(l.y / cs)]); },
   });
 
+  // ---------- morphing between two frames of a Pixel art layer (a Frame keyframe with Morph on, like a drawing's)
+  // Each color's squares become a distance field (how far inside or outside each square is). Part-way, the two frames'
+  // fields blend, slid and stretched along the way the color's middle and size change, and a square takes the color it is deepest inside. So
+  // shapes grow, shrink, split and travel, and the in-betweens stay crisp squares. A color found in only one frame is
+  // paired with the nearest such color of the other (their squares swap through an ordered dither); else it shrinks or grows.
+  const BIG = 1e20;
+  function edt1(f, n, d, v, z) {
+    let k = 0; v[0] = 0; z[0] = -BIG; z[1] = BIG;
+    for (let q = 1; q < n; q++) { let s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); while (s <= z[k] && k > 0) { k--; s = ((f[q] + q * q) - (f[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); } k++; v[k] = q; z[k] = s; z[k + 1] = BIG; }
+    k = 0; for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; d[q] = (q - v[k]) * (q - v[k]) + f[v[k]]; }
+  }
+  /** Squared distance from every square of a w×h grid to the nearest square where feat is 1. */
+  function edt(feat, w, h) {
+    const n = Math.max(w, h), f = new Float64Array(n), d = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1), out = new Float64Array(w * h);
+    for (let i = 0; i < w * h; i++) out[i] = feat[i] ? 0 : BIG;
+    for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = out[y * w + x]; edt1(f, h, d, v, z); for (let y = 0; y < h; y++) out[y * w + x] = d[y]; }
+    for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = out[y * w + x]; edt1(f, w, d, v, z); for (let x = 0; x < w; x++) out[y * w + x] = d[x]; }
+    return out;
+  }
+  const fieldMemo = new WeakMap();
+  const sigOf = px => { let t = 0, n = 0; for (const k in px) { n++; const c = px[k] || ''; let q = 7; for (let i = 0; i < k.length; i++) q = (q * 33 + k.charCodeAt(i)) | 0; for (let i = 0; i < c.length; i++) q = (q * 33 + c.charCodeAt(i)) | 0; t = (t + q * 2654435761) | 0; } return n + ':' + t; };
+  /** The distance fields of one frame, by color: { sig, box: [i0, j0, i1, j1], by: Map(color → { F, x0, y0, w, h, cx, cy, n }) }. */
+  function fieldsOf(fr) {
+    const px = fr.px || {}, sig = sigOf(px), m = fieldMemo.get(fr); if (m && m.sig === sig) return m;
+    const groups = new Map(); let i0 = Infinity, j0 = Infinity, i1 = -Infinity, j1 = -Infinity;
+    for (const k in px) { const c = px[k]; if (!c) continue; const [i, j] = cellsOf(k); if (!groups.has(c)) groups.set(c, []); groups.get(c).push(i, j); if (i < i0) i0 = i; if (j < j0) j0 = j; if (i > i1) i1 = i; if (j > j1) j1 = j; }
+    const by = new Map();
+    for (const [c, L] of groups) {
+      let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity, sx = 0, sy = 0; const n = L.length / 2;
+      for (let q = 0; q < L.length; q += 2) { const i = L[q], j = L[q + 1]; sx += i; sy += j; if (i < a0) a0 = i; if (j < b0) b0 = j; if (i > a1) a1 = i; if (j > b1) b1 = j; }
+      const x0 = a0 - 2, y0 = b0 - 2, w = a1 - a0 + 5, hh = b1 - b0 + 5, inside = new Uint8Array(w * hh), outside = new Uint8Array(w * hh).fill(1);
+      for (let q = 0; q < L.length; q += 2) { const p = (L[q + 1] - y0) * w + (L[q] - x0); inside[p] = 1; outside[p] = 0; }
+      const dIn = edt(outside, w, hh), dOut = edt(inside, w, hh), F = new Float32Array(w * hh);
+      for (let p = 0; p < w * hh; p++) F[p] = inside[p] ? -(Math.sqrt(dIn[p]) - 0.5) : Math.sqrt(dOut[p]) - 0.5;
+      by.set(c, { F, x0, y0, w, h: hh, cx: sx / n, cy: sy / n, n, bw: a1 - a0 + 1, bh: b1 - b0 + 1 });
+    }
+    const r = { sig, box: isFinite(i0) ? [i0, j0, i1, j1] : null, by }; fieldMemo.set(fr, r); return r;
+  }
+  /** A field's value at (x, y) in squares: inside < 0. Off its grid: the nearest edge value plus the distance to it. */
+  function sample(G, x, y) {
+    const lx = x - G.x0, ly = y - G.y0, cx = U.clamp(lx, 0, G.w - 1), cy = U.clamp(ly, 0, G.h - 1), ex = Math.hypot(lx - cx, ly - cy);
+    const xa = Math.floor(cx), ya = Math.floor(cy), xb = Math.min(G.w - 1, xa + 1), yb = Math.min(G.h - 1, ya + 1), fx = cx - xa, fy = cy - ya, F = G.F;
+    const top = F[ya * G.w + xa] * (1 - fx) + F[ya * G.w + xb] * fx, bot = F[yb * G.w + xa] * (1 - fx) + F[yb * G.w + xb] * fx; return top * (1 - fy) + bot * fy + ex;
+  }
+  const morphMemo = new Map();
+  /** The squares of o part-way (u) from frame a to frame b: { 'i,j': color }. */
+  PX.morph = (o, a, b, u) => {
+    const fa = o.frames[a] || { px: {} }, fb = o.frames[b] || { px: {} }, A = fieldsOf(fa), B = fieldsOf(fb), key = o.id + ':' + a + ':' + b + ':' + Math.round(u * 240) + ':' + A.sig + ':' + B.sig;
+    if (morphMemo.has(key)) return morphMemo.get(key);
+    const items = [], ua = [], ub = [];
+    for (const [c, G] of A.by) if (B.by.has(c)) items.push({ ga: G, gb: B.by.get(c), ca: c, cb: c }); else ua.push([c, G]);
+    for (const [c, G] of B.by) if (!A.by.has(c)) ub.push([c, G]);
+    const pairs = []; ua.forEach(([c, G], x) => ub.forEach(([d, H], y) => pairs.push([Math.hypot(G.cx - H.cx, G.cy - H.cy) + Math.abs(G.n - H.n) * 0.01, x, y]))); pairs.sort((p, q) => p[0] - q[0]);
+    const usedA = new Set(), usedB = new Set(); for (const [, x, y] of pairs) { if (usedA.has(x) || usedB.has(y)) continue; usedA.add(x); usedB.add(y); items.push({ ga: ua[x][1], gb: ub[y][1], ca: ua[x][0], cb: ub[y][0] }); }
+    ua.forEach(([c, G], x) => { if (!usedA.has(x)) items.push({ ga: G, gb: null, ca: c, cb: c }); }); ub.forEach(([c, G], y) => { if (!usedB.has(y)) items.push({ ga: null, gb: G, ca: c, cb: c }); });
+    const out = {}, bx = A.box && B.box ? [Math.min(A.box[0], B.box[0]), Math.min(A.box[1], B.box[1]), Math.max(A.box[2], B.box[2]), Math.max(A.box[3], B.box[3])] : A.box || B.box;
+    if (bx) {
+      const ABSENT = 4;
+      items.forEach(it => { // where the color's middle is and how big it is part-way; each frame's field is read stretched to that size
+        const g = it.ga && it.gb; it.Cx = g ? U.lerp(it.ga.cx, it.gb.cx, u) : 0; it.Cy = g ? U.lerp(it.ga.cy, it.gb.cy, u) : 0;
+        if (g) { const W = U.lerp(it.ga.bw, it.gb.bw, u), H = U.lerp(it.ga.bh, it.gb.bh, u); it.ax = it.ga.bw / W; it.ay = it.ga.bh / H; it.bx = it.gb.bw / W; it.by = it.gb.bh / H; it.ka = Math.sqrt(1 / (it.ax * it.ay)); it.kb = Math.sqrt(1 / (it.bx * it.by)); }
+      });
+      for (let j = bx[1]; j <= bx[3]; j++) for (let i = bx[0]; i <= bx[2]; i++) {
+        let best = 0, pick = null;
+        for (const it of items) {
+          let va = ABSENT, vb = ABSENT;
+          if (it.ga && it.gb) { va = sample(it.ga, it.ga.cx + (i - it.Cx) * it.ax, it.ga.cy + (j - it.Cy) * it.ay) * it.ka; vb = sample(it.gb, it.gb.cx + (i - it.Cx) * it.bx, it.gb.cy + (j - it.Cy) * it.by) * it.kb; }
+          else if (it.ga) va = sample(it.ga, i, j); else vb = sample(it.gb, i, j);
+          const val = va * (1 - u) + vb * u;
+          if (val < best) { best = val; pick = it; }
+        }
+        if (pick) out[i + ',' + j] = pick.ca === pick.cb ? pick.ca : (BAYER[((j & 3) << 2) | (i & 3)] + 0.5) / 16 < u ? pick.cb : pick.ca;
+      }
+    }
+    if (morphMemo.size > 96) morphMemo.delete(morphMemo.keys().next().value); morphMemo.set(key, out); return out;
+  };
+
   // ---------- painting
-  const ok = o => o && o.type === 'pixels' && !tree.locked(o) && !tree.hidden(o);
+  const ok = o => o && o.type === 'pixels' && !tree.locked(o) && !tree.hidden(o) && !(SB.rigLib && SB.rigLib.isInstance(o)); // not a Library instance (its master is edited)
   /** The Pixel art layer to paint on: the selected one, the one under the pointer, or a new one (at the screen's corner, so its squares sit on the screen's grid). */
   function target(P, create) {
     let o = tree.sel(); if (ok(o)) return o;
@@ -67,7 +162,7 @@
   /** A new Pixel art layer on top (in the shot that is open, or the main timeline), its squares on the screen's grid. */
   PX.addLayer = () => {
     const q = tree.ctx(), c = q ? X.world(q).inverse().transformPoint(U.pt(0, 0)) : { x: 0, y: 0 }, n = tree.all().filter(x => x.type === 'pixels').length + 1;
-    const o = tree.make('pixels', { name: 'Pixel art ' + n, x: U.r1(c.x), y: U.r1(c.y), ax: 0, ay: 0, cs: PX.size().cs, frames: [{ strokes: [], px: {} }] });
+    const o = tree.make('pixels', { name: 'Pixel art ' + n, x: U.r1(c.x), y: U.r1(c.y), ax: 0, ay: 0, cs: PX.cell(), frames: [{ strokes: [], px: {} }] });
     tree.rootList().unshift(o); tree.reindex(); tree.select([o.id]); return o;
   };
   /** Square under stage point P in o's grid. */
@@ -84,7 +179,7 @@
     for (let y = j - a; y < j - a + n; y++) for (let x = i - a; x < i - a + n; x++) { put(x, y); if (MX) put(...twin(x, y)); }
   }
   /** With the mirror on, a line on the pixel grid stays symmetric: snap the mirror line to the edges and middles of the squares. */
-  function snapMirror(o) { const m = SB.mirror.state, cs = (o && o.cs) || PX.size().cs, half = cs / 2; m.x = Math.round(m.x / half) * half; m.y = Math.round(m.y / half) * half; }
+  function snapMirror(o) { const m = SB.mirror.state, cs = (o && o.cs) || PX.cell(), half = cs / 2; m.x = Math.round(m.x / half) * half; m.y = Math.round(m.y / half) * half; }
   /** Every square from (i0, j0) to (i1, j1), so a quick stroke has no gaps. */
   function line(fr, i0, j0, i1, j1, erase, col) {
     let dx = Math.abs(i1 - i0), dy = -Math.abs(j1 - j0), sx = i0 < i1 ? 1 : -1, sy = j0 < j1 ? 1 : -1, err = dx + dy, n = 0;
@@ -120,6 +215,7 @@
   PX.fillAllCheck = () => W.check(!!S.pxFillAll, 'All layers', v => { S.pxFillAll = v; SB.invalidate('ctxbar'); }, { title: 'Fill what the screen shows (every layer holds it in), not only the selected layer\'s own squares' });
   function down(P, e, eraseTool) {
     const mode = eraseTool ? 'erase' : S.pxMode || 'draw', o = target(P, mode !== 'erase'); if (!o) return SB.toast('Select a Pixel art layer to erase on.');
+    if (Math.abs((o.cs || 1) - PX.cell()) > 1e-6 && !(o.frames || []).some(f => f.px && Object.keys(f.px).length)) o.cs = PX.cell(); // an empty layer takes the screen's squares (1 px brush = 1 screen pixel)
     const [i, j] = cellAt(o, P);
     if (e && e.altKey && !eraseTool) { const fr = SB.frames.current(o), c = fr && fr.px && fr.px[i + ',' + j]; if (c) { S.brush.color = c; SB.invalidate('ctxbar'); SB.toast('Color picked.'); } return; }
     if (mode !== 'erase') SB.frames.autoFrame(o); const fr = SB.frames.current(o); if (!fr) return;
@@ -161,13 +257,16 @@
     const c = U.measureCtx; c.setTransform(1, 0, 0, 1, 0, 0); const cx = x0 + Wd / 2, cy = y0 + Ht / 2;
     for (let y = y0; y < y0 + Ht; y++) for (let x = x0; x < x0 + Wd; x++) if (kind === 'rect' || c.isPointInPath(pth, x + 0.5 - cx, y + 0.5 - cy)) out.add(x + ',' + y);
     if (!opt.outline) return [...out];
-    return [...out].filter(k => { const [x, y] = cellsOf(k); return !(out.has((x + 1) + ',' + y) && out.has((x - 1) + ',' + y) && out.has(x + ',' + (y + 1)) && out.has(x + ',' + (y - 1))); });
+    const rest = new Set(out), edge = []; // the edge, opt.outline squares thick (true = 1), peeled from the outside in
+    for (let i = 0, n = Math.max(1, Math.round(+opt.outline || 1)); i < n && rest.size; i++) { const ring = [...rest].filter(k => { const [x, y] = cellsOf(k); return !(rest.has((x + 1) + ',' + y) && rest.has((x - 1) + ',' + y) && rest.has(x + ',' + (y + 1)) && rest.has(x + ',' + (y - 1))); }); ring.forEach(k => rest.delete(k)); edge.push(...ring); }
+    return edge;
   };
   /** The layer a shape goes on: the selected Pixel art layer, else the screen's, else none yet (it is made on release).
       Making shape layers (the default): none, the screen's own grid. */
   const toPixels = () => S.pxShapeTo === 'pixels';
+  const outW = () => U.clamp(Math.round(S.pxOutline || 1), 1, 32); // the outline's width in pixels (the Shape tool's bar)
   const shapeLayer = () => { if (!toPixels()) return null; const s = tree.sel(); return ok(s) ? s : tree.all(tree.rootList()).find(x => ok(x) && tree.inRange(x)) || null; };
-  const gridOf = o => o ? { M: X.world(o), cs: o.cs || 1 } : { M: new DOMMatrix(), cs: PX.size().cs };
+  const gridOf = o => o ? { M: X.world(o), cs: o.cs || 1 } : { M: new DOMMatrix(), cs: PX.cell() };
   const cellIn = (g, P) => { const l = g.M.inverse().transformPoint(U.pt(P.x, P.y)); return [Math.floor(l.x / g.cs), Math.floor(l.y / g.cs)]; };
   PX.shapes = {
     /** Shapes draw as pixels on a pixel art screen (the switch in the Shape tool's bar turns it off). */
@@ -175,7 +274,7 @@
     keys(kind, A, B, e, o) {
       const g = gridOf(o); let a = cellIn(g, A), b = cellIn(g, B);
       if (a[0] === b[0] && a[1] === b[1]) { const n = kind === 'line' ? 12 : 6; b = kind === 'line' ? [a[0] + n, a[1]] : [a[0] + n - 1, a[1] + n - 1]; a = kind === 'line' ? a : [a[0] - n, a[1] - n]; } // a click: the usual size
-      return PX.shapeCells(kind, a, b, { even: !!(e && e.shiftKey) || !!S.straightLock, outline: S.pxShapeMode === 'outline' && kind !== 'line', size: brush() });
+      return PX.shapeCells(kind, a, b, { even: !!(e && e.shiftKey) || !!S.straightLock, outline: S.pxShapeMode === 'outline' && kind !== 'line' ? outW() : false, size: brush() });
     },
     preview(O, kind, A, B, e) {
       const o = shapeLayer(), g = gridOf(o), ks = PX.shapes.keys(kind, A, B, e, o), c = O.c, cs = g.cs; c.save(); c.beginPath();
@@ -202,7 +301,7 @@
       } else {
         let [i0, j0] = a, [i1, j1] = b; if (even) { const m = Math.max(Math.abs(i1 - i0), Math.abs(j1 - j0)); i1 = i0 + Math.sign(i1 - i0 || 1) * m; j1 = j0 + Math.sign(j1 - j0 || 1) * m; }
         const x0 = Math.min(i0, i1) * cs, y0 = Math.min(j0, j1) * cs, w = (Math.abs(i1 - i0) + 1) * cs, h2 = (Math.abs(j1 - j0) + 1) * cs;
-        Object.assign(o, { w: U.r2(w), h: U.r2(h2), x: U.r2(x0 + w / 2), y: U.r2(y0 + h2 / 2), fillOn: !out, strokeW: out ? U.r2(cs) : 0 });
+        Object.assign(o, { w: U.r2(w), h: U.r2(h2), x: U.r2(x0 + w / 2), y: U.r2(y0 + h2 / 2), fillOn: !out, strokeW: out ? U.r2(cs * outW()) : 0 });
         if (kind === 'round') o.radius = 30;
       }
       const q = tree.ctx(); if (q) { const m = X.world(q).inverse().transformPoint(U.pt(o.x, o.y)); o.x = U.r2(m.x); o.y = U.r2(m.y); } // inside an open shot: its space
@@ -210,7 +309,8 @@
     },
     bar: () => [W.seg(toPixels() ? 'pixels' : 'layer', [['layer', 'Shape layer', 'A shape you can still change: select it to change its colors, fill or outline and size. Drawn square by square.'], ['pixels', 'Pixels', 'Squares painted on the Pixel art layer (then you can fill, erase or paint over them)']], v => { S.pxShapeTo = v; SB.invalidate('ctxbar'); }),
       W.colorBtn(S.brush.color, { label: 'Color', paint: true, input: c => { S.brush.color = c; } }),
-      W.seg(S.pxShapeMode || 'fill', [['fill', 'Filled', 'A solid shape'], ['outline', 'Outline', 'Only its edge, one pixel thick']], v => { S.pxShapeMode = v; SB.invalidate('ctxbar'); })],
+      W.seg(S.pxShapeMode || 'fill', [['fill', 'Filled', 'A solid shape'], ['outline', 'Outline', 'Only its edge, as many pixels thick as the number next to it']], v => { S.pxShapeMode = v; SB.invalidate('ctxbar'); }),
+      S.pxShapeMode === 'outline' ? h('label.lbl.pxw', { title: 'How many pixels thick the outline is' }, 'Width', W.num(outW(), { min: 1, max: 32, step: 1, label: 'Outline width in pixels', input: v => { S.pxOutline = U.clamp(Math.round(v) || 1, 1, 32); SB.dirty(); } }), 'px') : null],
   };
 
   /** A Shape layer with pxArt on a pixel art screen: drawn square by square on the screen's own pixels (any size, turn
@@ -254,7 +354,7 @@
     c.stroke(); c.restore();
   }
   function cursor(O, erase) {
-    if (!S.hover) return; const o = ok(tree.sel()) ? tree.sel() : null, cs = o ? o.cs || 1 : PX.size().cs, M = o ? X.world(o) : new DOMMatrix();
+    if (!S.hover) return; const o = ok(tree.sel()) ? tree.sel() : null, cs = o ? o.cs || 1 : PX.cell(), M = o ? X.world(o) : new DOMMatrix();
     const l = M.inverse().transformPoint(U.pt(S.hover.x, S.hover.y)), n = erase ? Math.max(1, Math.round(S.pxSize || 1)) : brush(), a = Math.floor((n - 1) / 2), i = Math.floor(l.x / cs) - a, j = Math.floor(l.y / cs) - a;
     const pts = [[i, j], [i + n, j], [i + n, j + n], [i, j + n]].map(([x, y]) => M.transformPoint(U.pt(x * cs, y * cs))).map(p => O.P(p.x, p.y));
     const c = O.c; c.save(); c.beginPath(); pts.forEach(([x, y], k) => k ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath();
@@ -264,17 +364,25 @@
   SB.overlays.extra.push(grid);
 
   /** The screen's pixel art switch and size, for the tool bar and the panel. */
-  function sizeSelect(cls) {
-    const z = PX.size(), opts = SIZES.includes(z.w) ? SIZES : SIZES.concat(z.w).sort((a, b) => a - b);
-    return W.select(String(z.w), opts.map(v => [String(v), `${v} × ${Math.round(v * S.project.h / S.project.w)} pixels`]), v => PX.set({ w: +v, on: true }), 'Pixels across the screen');
+  function sizeSelect(cls, set = PX.set) {
+    const z = PX.size(), fit = SIZES.filter(v => v <= S.project.w), opts = fit.includes(z.w) ? fit : fit.concat(z.w).sort((a, b) => a - b);
+    return W.select(String(z.w), opts.map(v => [String(v), `${v} × ${Math.round(v * S.project.h / S.project.w)} pixels`]), v => set({ w: +v, on: true }), 'Pixels across the screen');
   }
+  // panel: on a pixel art screen any layer can stay smooth (a reference to draw over), and be left out of exports
+  SB.inspector.top.push(o => {
+    if (!PX.on() || !o || !SB.types.get(o.type).visual || o.type === 'group') return null; const FL = SB.fields;
+    return FL.section('Pixel art', [
+      FL.row(o, { k: 'pxSmooth', label: '', type: 'check', text: 'Smooth, not pixelated', help: ['Drawn as it is, at full sharpness, not turned into the screen’s pixels: a picture or video to use as a reference, a guide.', 'It keeps its place in front of or behind the other layers.'] }),
+      FL.row(o, { k: 'refOnly', label: '', type: 'check', text: 'Reference only (left out of exports)', help: ['Shows while you work, but no export includes it: videos, GIFs, pictures, game engines and the rest.'] }),
+    ], { key: 'pxref', badge: o.pxSmooth || o.refOnly ? h('span.badge', null, o.refOnly ? 'reference' : 'smooth') : null });
+  });
   SB.tools.add({
     id: 'pixel', label: 'Pixel brush', icon: 'pixel', key: 'Shift+B', tip: 'Pixel art: paints squares on the pixel grid (Alt-click picks a color)', cursor: 'crosshair',
     down: (P, e) => { if (SB.mirror.down(P)) return; down(P, e, false); }, move: (P, e) => move(P, e), up, cancel: () => SB.revert(),
     overlay(O) { cursor(O, (S.pxMode || 'draw') === 'erase'); SB.mirror.overlay(O); },
     bar() {
       return [W.colorBtn(S.brush.color, { label: 'Color', paint: true, input: c => { S.brush.color = c; } }), h('span.vsep'),
-        W.popSlider('Size', brush(), { min: 1, max: 32, unit: ' px', title: 'Brush size in pixels of the grid', input: v => { S.pxSize = v; SB.dirty(); } }),
+        W.popSlider('Size', brush(), { min: 1, max: 32, unit: ' px', title: PX.on() ? 'Brush size in pixels of the screen’s pixel art grid (1 = one of its pixels)' : 'Brush size in real pixels of the screen', input: v => { S.pxSize = v; SB.dirty(); } }),
         W.seg(S.pxMode || 'draw', [['draw', 'Draw', 'Paint squares (Shift: a level or upright line)'], ['erase', 'Erase', 'Remove squares'], ['fill', 'Fill', 'Fill the joined squares of one color (or an empty area)']], v => { S.pxMode = v; SB.invalidate('ctxbar'); }),
         (S.pxMode || 'draw') === 'fill' ? (PX.on() ? PX.fillAllCheck() : null) : SB.straightSwitch ? SB.straightSwitch() : null,
         h('span.vsep'), ...SB.mirror.bar(), h('span.vsep'), W.check(PX.on(), 'Pixel art screen', v => PX.set({ on: v })), PX.on() ? sizeSelect() : null,
@@ -501,17 +609,19 @@
     };
   }
 
-  // ---------- the panel: Pixel art for this screen
-  if (SB.inspector) (SB.inspector.project = SB.inspector.project || []).push(() => {
-    const p = S.project, on = PX.on(), z = PX.size();
-    return SB.fields.section('Pixel art', [
-      W.row('', W.check(on, 'This screen is pixel art', v => PX.set({ on: v }))),
-      on ? W.row('Size', sizeSelect()) : null,
-      on ? W.row('Pixels across', W.num(z.w, { min: 8, max: 1024, step: 1, label: 'Pixels across the screen (any number)', change: v => PX.set({ w: U.clamp(Math.round(+v || z.w), 8, 1024) }) }), h('span.hint', null, `× ${z.h} down`)) : null,
-      on ? W.row('Each pixel', W.num(U.r2(z.cs), { min: 1, max: p.w / 8, step: 0.5, label: 'Screen px per pixel (the pixel ratio)', change: v => PX.set({ w: U.clamp(Math.round(p.w / Math.max(1, +v || z.cs)), 8, 1024) }) }), h('span.hint', null, 'screen px')) : null,
-      on ? W.row('', W.check(p.pixel.hard !== false, 'Sharp edges (each pixel on or off)', v => PX.set({ hard: v }))) : null,
+  // ---------- the panel (and Screen settings): Pixel art for this screen
+  /** The Pixel art rows. after: run after each change (a dialog redraws itself). */
+  PX.rows = after => {
+    const p = S.project, on = PX.on(), z = PX.size(), set = v => { PX.set(v); if (after) after(); };
+    return [
+      W.row('', W.check(on, 'This screen is pixel art', v => set({ on: v }))),
+      on ? W.row('Size', sizeSelect(null, set)) : null,
+      on ? W.row('Pixels across', W.num(z.w, { min: 1, max: Math.min(1024, S.project.w), step: 1, label: 'Pixels across the screen (any number)', change: v => set({ w: U.clamp(Math.round(+v || z.w), 1, Math.min(1024, Math.round(S.project.w))) }) }), h('span.hint', null, `× ${z.h} down`)) : null,
+      on ? W.row('Each pixel', W.num(U.r2(z.cs), { min: 1, max: p.w, step: 0.5, label: 'Screen px per pixel (the pixel ratio)', change: v => set({ w: U.clamp(Math.round(p.w / Math.max(1, +v || z.cs)), 1, Math.min(1024, Math.round(p.w))) }) }), h('span.hint', null, 'screen px')) : null,
+      on ? W.row('', W.check(p.pixel.hard !== false, 'Sharp edges (each pixel on or off)', v => set({ hard: v }))) : null,
       h('p.hint', null, on ? `${z.w} × ${z.h} pixels; each one is ${U.r1(z.cs)} screen px. Everything on this screen turns into pixels, on the stage and in exports. Draw with the Pixel brush (Shift+B).`
         : 'Turn it on to make everything on this screen pixels on one grid (shapes, text and drawings too), then draw with the Pixel brush (Shift+B).'),
-    ], { key: 'pixelart', closed: !on });
-  });
+    ];
+  };
+  if (SB.inspector) (SB.inspector.project = SB.inspector.project || []).push(() => SB.fields.section('Pixel art', PX.rows(), { key: 'pixelart', closed: !PX.on() }));
 })(window.SB);

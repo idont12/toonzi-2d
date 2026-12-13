@@ -1110,6 +1110,72 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 141 changes
+
+- **Perspective grid** (new layer type `persp`, js/model/types/persp.js): 1, 2 or 3 vanishing points, a horizon, *Lines from the points* or *A tiled floor*, line count, area, color and width; round handles on the stage drag the vanishing points, a square the horizon. Everything can be keyed (the camera moves). *Brush snaps to it* (`S.perspSnap`): a brush stroke that starts heading toward a vanishing point (or across / up where the grid has those) runs straight along it (`SB.persp.snap`, in the brush's straight-line path). *Make it a drawing* turns its lines into a drawing; *Morph between these* works with grids (each line kept, so two grids with as many lines morph line by line). Added from the stage menu (*Add a perspective grid* › 1-, 2-, 3-point) and the touch studio's new-layer menu; it is picked by its horizon or vanishing points only, so what's under it stays easy to click.
+
+## Round 140 changes
+
+- **Library of masters (symbols)**: Saved objects are now the *Library*: a saved object is a **master**, every placed copy an **instance** (logo menu › *Library (masters)…*, right-click › *Library*). An instance's drawings come from its master: drawing, erasing, filling, pixel, pen, gradient and point tools refuse to work on an instance (a message points at the master), new drawing targets skip instances, and **double-clicking an instance opens its master** for editing. *Save and update everywhere* updates every instance in every screen (screens made from templates and shots too); instances always take the master's drawings, shapes, text and bones (`opt.always` in `SB.templates.syncInto`), and keep their own animation. The *Update the saved object from this copy* button and menu item are gone. An instance's drawings are the same in every action (not per action).
+- **Fix: copies following their original after drawing** (templates and the Library): the renderer leaves small cache fields on strokes (`_flatK`), which made a drawn copy look changed by hand, so it stopped following. Comparisons now ignore fields that start with `_`.
+
+## Round 139 changes
+
+- **Each action has its own drawings** (Drawing and Pixel art layers): switching actions stores the layer's frames (and how they play: Frame library / Loop…, fps) in the action you leave and loads the ones of the action you go to (`act.frames`, `act.fplay`, by layer key). A drawing added, changed or deleted in one action no longer shows in the others, and the others' Frame keys keep pointing at their own drawings (no more shifted frame numbers). A new action starts with a copy of the drawings; a drawing layer made in one action is blank in the actions that existed before it; an older project's actions get their own copy the first time you switch. Exports (`SB.actions.during`: Unity, Godot, Blender, sprite sheets, videos per action) and the interactive player show each action's own drawings.
+
+## Round 138 changes
+
+- **Touch studio (phones and tablets)**:
+  - **Layer picker** like FlipaClip's, in the bar above the frames: the active layer (its icon and name); tap it for every layer (front first, groups open), tap one to work on it, its eye shows or hides it; **+** makes a new layer (Drawing, Pixel art on a pixel art screen, Text, Shape…, a picture, video or sound).
+  - **No + Frame button**: frames are added with the + after the frames (it is also gone from saved bars).
+  - **How the frames play** (Frame library, Loop, Play once, Ping-pong) is in the bar by default, so it can be changed from the Timeline view too (it was only in the Frames view's frame tools).
+  - **Selection box on touch**: in the Timeline view, touch and hold empty space (¼ s, a small buzz where phones have it), then drag: every keyframe inside is picked (a quick drag still scrolls). Works in the value rows too.
+  - **Keyframe menu on a long press**: a finger within 24 px of a keyframe (on the layer's row or in a value row) gets the keyframe's menu, not the layer's.
+- **Big stage removed** (with its F key, its stage menu button, its small timeline, its Edit / Preview box and their styles). F now hides the tools in the touch studio (as the four-finger tap does).
+- **Tablet layout removed**: the layouts are Desktop and Phone (Automatic picks phone for narrow windows); tablets and phones get the touch studio. A saved *Tablet* layout counts as Automatic.
+
+## Round 137 changes
+
+- **Duplicate effect overhaul** (was *Duplicate (grid)*): a *Pattern* choice — Grid (as before), Circle (copies, radius, start angle, arc), Spiral (radius to end radius over a number of turns), Along a path layer (copies spread evenly by length along the first line of a drawing or shape, which can be hidden; turn with it if you like) and Line to the end layer. *Last size %*, *Last turn °* and *Last opacity %* ramp the copies from the first to the last. An *End layer* makes the copies blend into that layer: its place (line), size, turn, opacity, colors (same kind of layer) and effects (numbers and colors of the same effects blend; effects only it has grow in) — copies with their own effects are drawn one by one through the normal layer drawing (`copySpecs`, `mixFx` in js/render/scene.js). Effect settings can now show only for some choices (`show(e)` on a param; the panel redraws when a choice changes). Older files keep their grid.
+
+## Round 136 changes
+
+- **Morph on pixel art**: a Pixel art layer's Frame keyframe has *Morph to the next keyframe* (and *Morph between these* works on two or more selected Pixel art layers, making a new one on the first one's grid). Each color's squares become a distance field per frame; the in-between blends the two fields, moved and stretched with the color's middle and size, and a square takes the color it is deepest inside (`SB.pixel.morph(o, a, b, u)`, cached). Colors found in only one frame pair with the nearest such color of the other and swap through an ordered (Bayer) dither; unpaired colors grow or shrink in place. Played by the scene for `pixels` layers, so it shows on the stage and in every export.
+- **Gradients morph and animate**: `SB.paint.mix` blends two gradients of the same kind (colors at every stop of either, angle the short way round, middle and length), and a plain color into a gradient; a linear into a radial one, and patterns, still switch half way. Morphing frames blend their lines' and fills' gradients, and a fill keyed from one gradient to another now animates smoothly.
+
+## Round 135 changes
+
+- **Every selected clip looks selected**: with several layers or shots selected, all their clips (and row names) get the full selection highlight, not only the last one picked (`.clip.msel`, `.tl-row.msel`).
+- **Zoom the timeline much further in**: the closest zoom now shows about 30 frames across the timeline (`SB.timeline.maxZoom()`: the timeline's width × fps / 30, at least 320 px a second), for the slider, Ctrl + wheel and pinch; the seconds ruler gets 0.5 s and 0.25 s marks when zoomed in.
+- **Wave effect direction**: a *Direction (°)* setting (`angle`): 0 sways the layer sideways as before, 90 up and down, any angle between (the picture is turned, waved and turned back).
+
+## Round 134 changes
+
+- **Alt-scale keeps the pivot from before the scale**: pressing Alt in the middle of a scale drag now scales around the layer's center as it was when the drag began (its position, and a text box's size, are put back first), not around wherever the drag had moved it to.
+- **Playback quality** (Settings › Appearance › Playback, `S.playQ`, kept with the preferences): *Real time* (default) keeps the speed; when drawing the stage takes longer than a frame, the stage canvas is drawn at a lower resolution while playing (`S.playRes`, down to 35 %, back up when it keeps up and at once on stop), and the video snapshot copy is made at most every 0.4 s while playing. *Every frame*: the clock never skips a frame and waits while a visible video is seeking (`SB.media.waiting()`); videos don't play by themselves but are set to each frame.
+- **Pixel art in the Project settings popup**: the same rows as the panel's Pixel art section (`SB.pixel.rows(after)`), above Timing.
+- **Big files**: new pictures over 4096 px on their longest side are made 4096 on import (`SB.media.MAX_IMG`, saved pictures are left as they are); a video or sound over 150 MB or 15 minutes isn't read whole for its waveform (`SB.media.light`; its sound is read when an export, lip sync or Move with sound needs it); undo history is capped by size (120 M characters, at least 8 steps) as well as 100 steps; reading a video without sound no longer throws an uncaught "Unable to decode audio data".
+
+## Round 133 changes
+
+- **The top bar follows the tool after resizing a screen**: dragging a screen's edge on the board picks that screen, and its bar (size, background…) stayed on for every tool afterwards. Choosing a tool now lets go of the picked screen (`SB.tools.set` clears `S.screenSel`, except for the Screens tool).
+
+## Round 132 changes
+
+- **Video plays and scrubs without the "Loading video" box**: a video layer keeps showing its last frame while it seeks or starts playing (`SB.media.frameOf`), and scrubbing asks for one seek at a time (the newest waits), so it keeps up.
+- **Screens made from a template follow it at once**: every change to the original (new or deleted layers, text, colors, sizes, drawings, keyframes a copy hasn't animated) reaches its copies in the same undo step, no Update button. A value a copy changed itself stays its own (`tplB`: per value, what the original had at the last update). Right-click a copy's layer › Follow the template again drops its own changes. Copies made before keep every value that differs from the original.
+- **Smooth layers on a pixel art screen**: any layer's panel has a Pixel art section on a pixel art screen: *Smooth, not pixelated* (`pxSmooth`: drawn at full sharpness, in its place among the layers: the screen is drawn in runs, pixel art and smooth) and *Reference only* (`refOnly`: left out of every export).
+- **Pixel brush in screen pixels**: 1 px is one pixel of the screen's pixel art grid (a 16 × 16 screen: a 16th of its width); with pixel art off, one real pixel of the screen (it used the pixel art grid even when off). An empty Pixel art layer takes the screen's squares when you paint on it. The grid is never finer than the screen (`PX.size`, `PX.cell`).
+- **Tiny screens**: a screen can be any whole size from 1 × 1 (it was 64 × 64 and even numbers; video exports round up to even sizes). Pixels across goes from 1, and the size list starts at 8.
+
+## Round 131 changes
+
+- **Export remembers each project's last export**: the format and every setting you exported with last (and the screens, when they still exist) are saved with the project (`doc.exp`), so Export opens the same way next time, also after closing and reopening the project or file. Undo doesn't change it. A project never exported starts from this session's last export, as before.
+
+## Round 130 changes
+
+- **Outline width in pixels for shapes on a pixel art screen**: with Outline picked, the Shape tool's bar has *Width … px* (1 to 32, `S.pxOutline`); it is used for Shape layers and for shapes painted as Pixels (`PX.shapeCells` `outline: n` peels n rings). A selected square-by-square shape shows its outline *Width* in pixels in its panel (0 = none) instead of screen units.
+
 ## Round 129 changes
 
 - **Shapes on a pixel art screen stay editable**: the Shape tool now makes a Shape layer drawn square by square (`pxArt`, js/tools/pixelart.js `PX.drawShape`): select it to change its fill and outline colors, turn the fill off for an outline only, change the outline width (in pixels, along the inside of the edge), its size, turn or kind. It is drawn on the screen's own pixels wherever it is, so it stays crisp (only its own colors, no blended edges). The bar's new **Shape layer | Pixels** choice keeps the old way (squares painted on the Pixel art layer, to fill and paint over). The shape panel has *Square by square (crisp pixels)* to make one smooth again. The pixel art tutorial picks Pixels, since it fills the house.

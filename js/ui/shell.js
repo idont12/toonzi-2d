@@ -1,4 +1,4 @@
-/* The app frame: layouts (desktop, tablet, phone), top bar, tool rail,
+/* The app frame: layouts (desktop, phone; the touch studio for phones and tablets), top bar, tool rail,
    transport buttons, dock resizing and tabs, tooltips, the empty-state card. */
 'use strict';
 (function (SB) {
@@ -11,40 +11,36 @@
     /** Pick the layout from the window size unless the user chose one in settings. */
     detect() {
       const w = innerWidth, hgt = innerHeight;
-      if (S.layout !== 'auto') return S.layout;
+      if (S.layout === 'desktop' || S.layout === 'phone') return S.layout; // (the tablet layout is gone: touch screens get the touch studio)
       if (w < 700 || (w < 900 && hgt > w * 1.15)) return 'phone';
-      if (w < 1180) return 'tablet';
       return 'desktop';
     },
     apply() {
-      const a = app(), lay = L.detect(), tui = !!(SB.tui && SB.tui.want()), touch = tui || matchMedia('(pointer: coarse)').matches || S.layout === 'phone' || S.layout === 'tablet';
+      const a = app(), lay = L.detect(), tui = !!(SB.tui && SB.tui.want()), touch = tui || matchMedia('(pointer: coarse)').matches || S.layout === 'phone';
       a.dataset.touch = touch ? '1' : '0'; document.documentElement.dataset.touch = a.dataset.touch;
       const ori = innerWidth > innerHeight ? 'l' : 'p'; if (a.dataset.tori !== ori) { a.dataset.tori = ori; if (L.tui) SB.invalidate('top', 'tui', 'transport'); }
       if (lay !== L.current || !a.dataset.layout || tui !== !!L.tui) {
         const was = !!L.tui; L.current = lay; L.tui = tui; a.dataset.layout = lay; a.classList.toggle('tui', tui);
-        if (!tui) a.classList.remove('tui-side-open', 'tui-clean', 'tui-fbtools'); else if (S.focus) S.focus = false; // the touch studio takes the place of Big stage
+        if (!tui) a.classList.remove('tui-side-open', 'tui-clean', 'tui-fbtools');
         const insp = U.$('#inspector');
         if (tui) SB.tui.place(true); else if (lay === 'phone') U.$('#dockProps').appendChild(insp); else if (insp.parentElement !== a) a.insertBefore(insp, U.$('#dock'));
         if (tui && !was) setTimeout(() => SB.tui.coach(), 700);
         if (!a.dataset.tab) a.dataset.tab = 'timeline';
-        const def = lay === 'phone' ? Math.round(innerHeight * 0.38) : lay === 'tablet' ? 260 : 290;
+        const def = lay === 'phone' ? Math.round(innerHeight * 0.38) : 290;
         a.style.setProperty('--dock-h', (S.dockH && S.dockH[lay] || def) + 'px');
-        if (S.miniH) a.style.setProperty('--mini-h', S.miniH + 'px');
-        const iw = S.inspW && S.inspW[lay]; a.style.setProperty(lay === 'tablet' ? '--insp-t' : '--insp', (iw || (lay === 'tablet' ? 340 : 300)) + 'px');
+        const iw = S.inspW && S.inspW[lay]; a.style.setProperty('--insp', (iw || 300) + 'px');
         SB.invalidate();
       }
       if (tui) { a.dataset.tuitl = (S.touch && S.touch.tl) || 'frames'; if (S.touch && S.touch.tlH) a.style.setProperty('--tui-tl', S.touch.tlH + 'px'); }
-      a.classList.toggle('focus', !!S.focus); a.dataset.ftl = S.focusTl || 'seq'; a.dataset.labels = S.labels ? '1' : '0';
+      a.dataset.labels = S.labels ? '1' : '0';
       SB.view.fit();
     },
-    toggleInspector(force) { const a = app(); if (L.current === 'phone' && !S.focus) { L.tab(a.dataset.tab === 'props' && force !== true ? S.phoneTl || 'timeline' : 'props'); return; } a.classList.toggle('insp-open', force ?? !a.classList.contains('insp-open')); if (S.focus) { S.focusInsp = a.classList.contains('insp-open'); SB.invalidate('inspector', 'transport'); requestAnimationFrame(() => SB.view.fit && SB.view.fit()); } }, // in Big stage the panel opens beside the stage
-    /** Big stage shows either the timeline ('seq') or the drawing frames ('frames'). */
-    focusTimeline(v) { S.focusTl = v; app().dataset.ftl = v; SB.invalidate('transport', 'frames', 'timeline'); },
+    toggleInspector(force) { const a = app(); if (L.current === 'phone') { L.tab(a.dataset.tab === 'props' && force !== true ? S.phoneTl || 'timeline' : 'props'); return; } a.classList.toggle('insp-open', force ?? !a.classList.contains('insp-open')); },
     /** Phone dock: 'timeline' (timeline and frames), 'tl' (the timeline), 'frames' (the drawing frames) or 'props' (the layer's settings).
         The settings get room: the dock grows to about half the screen while they show, and goes back after. */
     tab(t) {
       const a = app(), was = a.dataset.tab; a.dataset.tab = t; if (t !== 'props') S.phoneTl = t;
-      if (L.current === 'phone' && !S.focus && (t === 'props') !== (was === 'props')) {
+      if (L.current === 'phone' && (t === 'props') !== (was === 'props')) {
         const cur = U.$('#dock').getBoundingClientRect().height, want = Math.round(innerHeight * 0.55);
         if (t === 'props' && cur < want) { L._dockBack = cur; a.style.setProperty('--dock-h', want + 'px'); }
         else if (t !== 'props' && L._dockBack) { a.style.setProperty('--dock-h', L._dockBack + 'px'); L._dockBack = 0; }
@@ -52,8 +48,8 @@
       }
       SB.invalidate('tabs', 'timeline', 'inspector', 'frames');
     },
-    /** Big stage: hide the panels, keep a small timeline of the selected layers with the play controls. */
-    focus(v = !S.focus) { if (L.tui) return SB.tui.toggleClean(); if (!v && SB.stageModes) SB.stageModes.setPreview(false); S.focus = v; app().classList.toggle('insp-open', !!(v && S.focusInsp)); L.apply(); SB.toast(v ? 'Big stage. The timeline shows only the layers you select. Press F to bring the panels back.' : 'Panels are back.'); SB.invalidate(); },
+    /** F (and a four-finger tap): in the touch studio, hide everything but the drawing. (Big stage is gone.) */
+    focus() { if (L.tui) SB.tui.toggleClean(); },
   };
   addEventListener('resize', () => L.apply());
 
@@ -77,10 +73,8 @@
     right.replaceChildren(...[
       SB.targets ? SB.targets.chip(phone) : null,
       phone ? null : nb('gear', 'Settings', () => SB.settings.open(), '', 'Settings'),
-      L.current === 'tablet' ? W.iconBtn('panel', 'Properties', () => L.toggleInspector(), app().classList.contains('insp-open') ? 'on' : '') : null,
-      nb('focus', 'Big stage (F)', () => L.focus(), S.focus ? 'on' : '', 'Big stage')].filter(Boolean));
+    ].filter(Boolean));
     U.$('#projName').value = S.project.name;
-    const fm = U.$('#focusMenu'); fm.innerHTML = SB.icon('menu'); fm.onclick = focusMenu;
   });
   SB.on('commit', () => SB.invalidate('top'));
 
@@ -300,10 +294,10 @@
     rail.replaceChildren(...els);
   });
 
-  // ---------- simple tools, and the big stage's Edit / Preview switch
+  // ---------- simple tools, and the preview (the animation looping, or the interactive graph playing)
   const SIMPLE = ['tool:select', 'tool:brush', 'tool:eraser', 'tool:fill', 'tool:fillbrush', 'tool:gradient', 'tool:hand', 'tool:bone', 'add:text', 'add:shape'];
   const simpleOff = id => !!S.simpleTools && !isFill(id) && !SIMPLE.includes(id);
-  function setSimple(v) { S.simpleTools = v; SB.prefs.save(); SB.invalidate('rail', 'stagemodes'); SB.toast(v ? 'Simple tools: select, draw, erase, fill, bones, text and shapes. “All” shows the rest.' : 'Every tool is back.'); }
+  function setSimple(v) { S.simpleTools = v; SB.prefs.save(); SB.invalidate('rail'); SB.toast(v ? 'Simple tools: select, draw, erase, fill, bones, text and shapes. “All” shows the rest.' : 'Every tool is back.'); }
   const previewing = () => !!(S.ixPlay || S.previewPlay);
   /** Preview: the interactive graph when there is one (clicks, hovers and keys work), else the animation looping. */
   function setPreview(on) {
@@ -316,17 +310,9 @@
       if (S.ixPlay) SB.ix.stop();
       if (S.previewPlay) { S.loop = S.previewPlay.loop; S.previewPlay = null; SB.time.pause(); }
     }
-    SB.invalidate('stagemodes', 'transport', 'rail', 'ctxbar'); SB.dirty();
+    SB.invalidate('transport', 'rail', 'ctxbar'); SB.dirty();
   }
-  SB.on('play', () => { if (S.previewPlay && !S.playing) { S.loop = S.previewPlay.loop; S.previewPlay = null; SB.invalidate('stagemodes'); } });
-  SB.panel('stagemodes', () => {
-    let box = U.$('#stageModes'); if (!box) { box = h('div.stage-modes', { id: 'stageModes', role: 'toolbar', 'aria-label': 'Big stage' }); U.$('#stageWrap').appendChild(box); }
-    const prev = previewing(); app().classList.toggle('previewing', prev && !!S.focus);
-    box.hidden = !S.focus; if (!S.focus) return;
-    box.replaceChildren( // (no Edit | Preview switch: it took room and Escape leaves the preview)
-      prev ? null : W.iconBtn('select', S.simpleTools ? 'Simple tools are on: show every tool' : 'Simple tools: only select, draw, erase, fill, bones, text and shapes', () => setSimple(!S.simpleTools), 'sm' + (S.simpleTools ? ' on' : '')),
-      prev ? null : W.iconBtn('more', 'Menu for the selection (or the stage)', e => { const r = e.currentTarget.getBoundingClientRect(), o = tree.sel(); if (o) SB.menu.open(r.left, r.bottom + 6, SB.menus.layerItems(o)); else SB.menus.stage({ clientX: r.left, clientY: r.bottom + 6 }); }, 'sm'));
-  });
+  SB.on('play', () => { if (S.previewPlay && !S.playing) { S.loop = S.previewPlay.loop; S.previewPlay = null; } });
   SB.stageModes = { setPreview, previewing, setSimple };
   addEventListener('keydown', e => { if (S.previewPlay && e.key === 'Escape') { e.preventDefault(); setPreview(false); } }, true);
 
@@ -356,8 +342,6 @@
 
   // ---------- transport bar (play controls and timeline tools)
   const autoKeyBtn = () => nb('autokey', S.autoKey ? 'Auto key is on: every change adds a keyframe' : 'Auto key is off: only values that already have keyframes get new ones', () => { S.autoKey = !S.autoKey; SB.invalidate('transport', 'frames'); SB.toast(S.autoKey ? 'Auto key on: every change adds a keyframe.' : 'Auto key off: values with keyframes still get new ones when you change them.'); }, S.autoKey ? 'on' : '', 'Auto key');
-  /** "Create frame" in Big stage: a new drawing frame on the selected layer (or a new drawing layer). */
-  function createFrame() { const o = tree.sel(); if (o && SB.types.get(o.type).frames) return SB.frames.act('add'); SB.add.drawing(); }
   /** When the bar is wider than the screen it scrolls sideways: the wheel, a drag on empty space (mouse) or a swipe. */
   function scrollable(t) {
     if (t._scroll) return; t._scroll = true;
@@ -377,14 +361,6 @@
     const start = W.iconBtn('start', 'Go to start (Home)', () => { SB.time.pause(); SB.time.set(SB.time.range()[0]); });
     const play = h('button.play', { type: 'button', id: 'btnPlay', title: 'Play / pause (Space)', 'aria-label': S.playing ? 'Pause' : 'Play', html: SB.icon(S.playing ? 'pause' : 'play'), onclick: SB.time.toggle });
     const tc = h('span.tc' + (S.recording ? '.rec' : ''), { id: 'tc', title: 'Length and frame rate: click to change', onclick: () => SB.settings.open('project') });
-    if (S.focus) { // Big stage: only the basics, and a switch between the sequence timeline and the drawing frames
-      const mode = W.seg(S.focusTl || 'seq', [['seq', 'Timeline', 'The timeline of the selected layers'], ['frames', 'Frames', 'The drawing frames (frame library) of the selected layer']], v => L.focusTimeline(v)); mode.classList.add('ftl');
-      t.replaceChildren(start, W.iconBtn('left', `Back one frame (${SB.keys.label('prevFrame')})`, () => SB.time.step(-1)), play, W.iconBtn('right', `Forward one frame (${SB.keys.label('nextFrame')})`, () => SB.time.step(1)), tc, h('span.vsep'), nb('key', `Add a keyframe at the playhead (${SB.keys.label('key')})`, () => SB.ops.addKey(), '', 'Keyframe'), autoKeyBtn(), h('span.vsep'), mode,
-        h('button.btn.sm', { type: 'button', title: 'Add a new drawing frame after this one', html: SB.icon('plus') + '<span>Frame</span>', onclick: createFrame }),
-        nb('onion', S.onion ? 'Onion skin is on: click to turn it off' : 'Onion skin: see the drawing frames before and after', () => { S.onion = !S.onion; SB.prefs.save(); SB.invalidate('frames', 'timeline', 'transport'); SB.dirty(); }, S.onion ? 'on' : '', 'Onion skin'), h('span.spacer'),
-        nb('panel', `Properties panel (${SB.keys.label('panel')}): every setting of the selected layer, beside the stage`, () => L.toggleInspector(), app().classList.contains('insp-open') ? 'on' : '', 'Properties'));
-      return updateTime();
-    }
     const items = barItems(), tb = tbarOrder(), g = tbarGroups(), vis = tb.order.filter(id => !tb.hidden.includes(id)), ctx = { start, play, tc, phone };
     const els = [];
     for (const id of vis) {
@@ -432,7 +408,7 @@
       { id: 'blankkey', icon: 'keyBlank', label: 'Blank keyframe', make: () => { const why = SB.frames.blankWhy(), b = nb('keyBlank', why ? `Blank keyframe: ${why}` : `Blank keyframe: an empty frame from the playhead on, to draw something new (${SB.keys.label('blankKey')})`, () => SB.frames.blankKey(), why ? 'off' : '', 'Blank key'); if (why) b.setAttribute('aria-disabled', 'true'); return b; } },
       { id: 'rows', icon: 'rows', label: 'Animation rows', make: () => nb('rows', 'Show the animation rows of every animated layer', () => SB.timeline.toggleAllRows(), '', 'Rows') },
       { id: 'filter', icon: 'filter', label: 'Animated only', make: () => nb('filter', 'Show only animated properties in open rows', () => { S.tlAnimOnly = !S.tlAnimOnly; SB.invalidate('timeline', 'transport'); }, S.tlAnimOnly ? 'on' : '', 'Animated only') },
-      { id: 'zoom', icon: 'zoom', label: 'Zoom', make: c => h('span.tb-zoom', null, c.phone ? null : h('span.lbl', { style: { color: 'var(--ink-2)', fontSize: '12px' } }, 'Zoom'), Object.assign(W.slider(S.zoom, { min: 20, max: 320, width: c.phone ? '70px' : '110px', label: 'Timeline zoom', input: v => SB.timeline.zoom(v, true) }), { id: 'tlZoom' })) },
+      { id: 'zoom', icon: 'zoom', label: 'Zoom', make: c => h('span.tb-zoom', null, c.phone ? null : h('span.lbl', { style: { color: 'var(--ink-2)', fontSize: '12px' } }, 'Zoom'), Object.assign(W.slider(S.zoom, { min: 20, max: SB.timeline && SB.timeline.maxZoom ? SB.timeline.maxZoom() : 320, width: c.phone ? '70px' : '110px', label: 'Timeline zoom', input: v => SB.timeline.zoom(v, true) }), { id: 'tlZoom' })) },
     ];
   }
   /** Timeline bar layouts. order: the buttons shown, left to right (space:… pushes the rest along); group: button → the button it sits inside.
@@ -458,12 +434,7 @@
     for (const it of barItems()) if (!order.includes(it.id)) { order.push(it.id); if (!ed || !ed.known || !ed.known.includes(it.id)) hidden.push(it.id); }
     return { order, hidden, group: Object.assign({}, ed ? ed.group : b.group) };
   };
-  // Big stage keeps one button on the stage for everything else
-  function focusMenu(e) {
-    const b = e.currentTarget.getBoundingClientRect();
-    SB.menu.open(b.left, b.bottom + 6, [{ head: S.project.name }, { label: 'Exit big stage', kbd: 'F', run: () => L.focus(false) }, { label: (app().classList.contains('insp-open') ? '✓ ' : '') + 'Properties panel', kbd: SB.keys.label('panel'), run: () => L.toggleInspector() }, { label: SB.screens.many() ? 'Screen settings…' : 'Project settings…', run: () => SB.settings.screen() }, { label: 'Settings…', run: () => SB.settings.open() }, { label: 'Export…', run: () => SB.exporter.open() }, { label: 'Start a new project', run: () => SB.project.newProject() }, '-',
-      { label: 'Undo', kbd: 'Ctrl Z', run: SB.undo, disabled: !SB.canUndo() }, { label: 'Redo', run: SB.redo, disabled: !SB.canRedo() }, { label: (S.snap ? '✓ ' : '') + 'Snap and guides', run: () => SB.snapToggle() }]);
-  }
+
   /** The time in the bar. Its box is as wide as its widest text (the end of the timeline), so the bar never moves while it plays. */
   function updateTime() {
     const tc = U.$('#tc'); if (!tc) return; const q = tree.ctx(), F = SB.time.frameNo, last = Math.max(1, Math.round(S.project.duration * S.project.fps));
@@ -484,23 +455,23 @@
   });
   SB.on('select', () => SB.invalidate('tabs', 'transport'));
 
-  // ---------- properties panel width: drag its left edge (desktop and tablet)
+  // ---------- properties panel width: drag its left edge (desktop)
   function bindInspGrip() {
     const g = U.$('#inspGrip'); if (!g) return; g.addEventListener('pointerdown', e => {
-      const a = app(), lay = L.current, v0 = U.$('#inspector').getBoundingClientRect().width, x0 = e.clientX, key = lay === 'tablet' ? '--insp-t' : '--insp'; g.setPointerCapture(e.pointerId); g.classList.add('on');
+      const a = app(), lay = L.current, v0 = U.$('#inspector').getBoundingClientRect().width, x0 = e.clientX, key = '--insp'; g.setPointerCapture(e.pointerId); g.classList.add('on');
       const mv = ev => { const v = Math.round(U.clamp(v0 - (ev.clientX - x0), 220, Math.min(640, innerWidth * 0.6))); a.style.setProperty(key, v + 'px'); SB.view.fit(); };
       const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.classList.remove('on'); S.inspW = Object.assign(S.inspW || {}, { [lay]: parseInt(getComputedStyle(a).getPropertyValue(key)) }); SB.prefs.save(); };
       g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up);
     });
-    g.addEventListener('dblclick', () => { const a = app(), lay = L.current; a.style.setProperty(lay === 'tablet' ? '--insp-t' : '--insp', (lay === 'tablet' ? 340 : 300) + 'px'); if (S.inspW) delete S.inspW[lay]; SB.prefs.save(); SB.view.fit(); });
+    g.addEventListener('dblclick', () => { const a = app(), lay = L.current; a.style.setProperty('--insp', '300px'); if (S.inspW) delete S.inspW[lay]; SB.prefs.save(); SB.view.fit(); });
   }
   // ---------- dock resize
   function bindGrip() {
     const g = U.$('#dockGrip'); g.addEventListener('pointerdown', e => {
-      const a = app(), h0 = U.$('#dock').getBoundingClientRect().height, y0 = e.clientY, big = !!S.focus, tui = !!L.tui, key = tui ? '--tui-tl' : big ? '--mini-h' : '--dock-h'; g.setPointerCapture(e.pointerId);
+      const a = app(), h0 = U.$('#dock').getBoundingClientRect().height, y0 = e.clientY, tui = !!L.tui, key = tui ? '--tui-tl' : '--dock-h'; g.setPointerCapture(e.pointerId);
       const t0 = tui ? (U.$('#tl').getBoundingClientRect().height || 200) : 0;
-      const mv = ev => { const v = tui ? U.clamp(t0 - (ev.clientY - y0), 90, innerHeight * 0.6) : U.clamp(h0 - (ev.clientY - y0), big ? 80 : 120, innerHeight * 0.7); a.style.setProperty(key, v + 'px'); SB.view.fit(); };
-      const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); const v = parseInt(getComputedStyle(a).getPropertyValue(key)); if (tui) { S.touch.tlH = v; SB.prefs.save(); return; } if (big) S.miniH = v; else S.dockH = Object.assign(S.dockH || {}, { [L.current]: v }); SB.prefs.save(); };
+      const mv = ev => { const v = tui ? U.clamp(t0 - (ev.clientY - y0), 90, innerHeight * 0.6) : U.clamp(h0 - (ev.clientY - y0), 120, innerHeight * 0.7); a.style.setProperty(key, v + 'px'); SB.view.fit(); };
+      const up = () => { g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); const v = parseInt(getComputedStyle(a).getPropertyValue(key)); if (tui) { S.touch.tlH = v; SB.prefs.save(); return; } S.dockH = Object.assign(S.dockH || {}, { [L.current]: v }); SB.prefs.save(); };
       g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up, { once: true }); L._dockBack = 0;
     });
   }

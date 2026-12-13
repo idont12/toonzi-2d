@@ -2,10 +2,12 @@
    - A screen saved as a template (s.tmpl = { name }) is the original. "Add a screen › From template"
      makes a child screen (s.from = original id) whose layers are linked copies (o.tpl = original id,
      o.link = the original layer's key).
-   - Changes to the original (colors, drawings, positions, bones, binds, new or deleted layers, and the
-     keyframes of values a copy hasn't animated itself) reach its children when you press Update (the
-     original shows TEMPLATE • changed until then). A child keeps its own animation (keyframes),
-     timing and visibility, and can add layers of its own, but can't delete the template's layers.
+   - Changes to the original (text, colors, drawings, positions, bones, binds, new or deleted layers, and
+     the keyframes of values a copy hasn't animated itself) reach its children as you make them (in the
+     same undo step). A value a copy changed itself stays its own: d.tplB remembers, per value, what the
+     original had at the last update, and a copy follows only the values still equal to that.
+     A child keeps its own animation (keyframes), timing and visibility, and can add layers of its own,
+     but can't delete the template's layers.
      So a rig starts from the same pose in every animation, which makes blending between them easy.
    - Saved rigs (js/rig/library.js) use the same sync to update every placed copy on request.
    SB.templates.syncInto(srcList, dstList, tag, opt) → new dst list (dst objects updated in place). */
@@ -13,13 +15,14 @@
 (function (SB) {
   const U = SB.util, S = SB.state, tree = SB.tree;
   // what stays the copy's own: identity, its animation and timing, and how it is shown in the editor
-  const OWN = new Set(['id', 'link', 'tpl', 'tplT', 'tracks', 'actions', 'start', 'dur', 'parts', 'phase', 'children', 'hidden', 'locked', 'showProps', 'collapsed', 'inPoint', 'rec', 'solo']);
+  const OWN = new Set(['id', 'link', 'tpl', 'tplT', 'tplB', 'tracks', 'actions', 'start', 'dur', 'parts', 'phase', 'children', 'hidden', 'locked', 'showProps', 'collapsed', 'inPoint', 'rec', 'solo']);
   const keyOf = o => o.link || o.id;
-  const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+  const clean = v => JSON.stringify(v, (k, x) => k[0] === '_' ? undefined : x); // without the drawing caches (_flatK…) the renderer leaves on strokes
+  const same = (a, b) => a === b || clean(a) === clean(b);
   const walk = (list, fn) => { for (const o of list) { fn(o); if (o.children) walk(o.children, fn); } };
 
   const hash = str => { let x = 5381; for (let i = 0; i < str.length; i++) x = ((x << 5) + x + str.charCodeAt(i)) | 0; return (x >>> 0).toString(36); };
-  const trackHash = tr => tr && tr.length ? hash(JSON.stringify(tr)) : '';
+  const trackHash = tr => tr && tr.length ? hash(clean(tr)) : '';
   /** Keyframes: a copy follows the original's animation of a value until it animates that value itself.
       d.tplT remembers what the original's keyframes were at the last update, per value. */
   function syncTracks(s, d) {
@@ -32,10 +35,21 @@
     }
     d.tplT = next;
   }
-  /** Copy the base values of s onto d (not its keyframes or timing). */
-  function copyBase(s, d) {
-    for (const k in s) if (!OWN.has(k) && !same(s[k], d[k])) d[k] = U.deep(s[k]);
-    for (const k in d) if (!OWN.has(k) && !(k in s) && k[0] !== '_') delete d[k];
+  const valHash = v => v === undefined ? '' : hash(clean(v));
+  /** What the original's base values are now, per value (to know later which ones a copy changed itself). */
+  const baseHashes = s => { const out = {}; for (const k in s) if (!OWN.has(k) && k[0] !== '_') out[k] = valHash(s[k]); return out; };
+  /** Copy the base values of s onto d (not its keyframes or timing), except the ones d changed itself: a value
+      follows while it still equals what the original had at the last update (d.tplB). A copy from before
+      this was remembered keeps every value that differs (it can't tell an edit from an update not made yet). */
+  function copyBase(s, d, always) {
+    const last = d.tplB;
+    for (const k in s) {
+      if (OWN.has(k) || k[0] === '_' || same(s[k], d[k])) continue;
+      const untouched = (always && always.has(k)) || (last ? (last[k] ?? '') === valHash(d[k]) : false);
+      if (untouched) d[k] = U.deep(s[k]);
+    }
+    for (const k in d) if (!OWN.has(k) && !(k in s) && k[0] !== '_' && last && last[k] != null && last[k] === valHash(d[k])) delete d[k]; // gone from the original, and the copy didn't change it
+    d.tplB = baseHashes(s);
   }
   /** Point bindings, constraints and drivers at the copies in this screen. */
   function remapRefs(list, idMap) {
@@ -49,7 +63,7 @@
   /** A fresh linked copy of s (and its children). */
   function copyOf(s, tag, idMap, keys) {
     const d = U.deep(s);
-    (function re(src, dst) { dst.link = keys.get(src) || keyOf(src); dst.id = U.uid(); if (tag) dst.tpl = tag; else delete dst.tpl; dst.tplT = {}; for (const id in src.tracks || {}) if (src.tracks[id] && src.tracks[id].length) dst.tplT[id] = trackHash(src.tracks[id]); idMap.set(src.id, dst.id); (src.children || []).forEach((c, i) => re(c, dst.children[i])); })(s, d);
+    (function re(src, dst) { dst.link = keys.get(src) || keyOf(src); dst.id = U.uid(); if (tag) dst.tpl = tag; else delete dst.tpl; dst.tplB = baseHashes(src); dst.tplT = {}; for (const id in src.tracks || {}) if (src.tracks[id] && src.tracks[id].length) dst.tplT[id] = trackHash(src.tracks[id]); idMap.set(src.id, dst.id); (src.children || []).forEach((c, i) => re(c, dst.children[i])); })(s, d);
     return d;
   }
   /** Make dst follow src. tag marks the copies (template id) and decides which dst layers belong to src. */
@@ -64,7 +78,7 @@
       for (const s of sl) {
         const k = keys.get(s); let d = byKey.get(k);
         if (!d) { d = copyOf(s, tag, idMap, keys); walk([d], x => byKey.set(x.link, x)); }
-        else { copyBase(s, d); syncTracks(s, d); idMap.set(s.id, d.id); if (s.children) d.children = list(s.children, d.children || []); }
+        else { copyBase(s, d, opt.always); syncTracks(s, d); idMap.set(s.id, d.id); if (s.children) d.children = list(s.children, d.children || []); }
         out.push(d);
       }
       for (const [d, pk] of own) { const at = pk ? out.findIndex(x => x.link === pk) : -1; out.splice(at + 1, 0, d); }
@@ -83,7 +97,7 @@
     /** Save a screen as a template (it stays where it is and becomes the original). */
     make(s = Sc.active(), name) {
       Sc.sync(); s.tmpl = { name: name || s.name }; walk(s.objects, o => { if (!o.link) o.link = o.id; });
-      SB.commit(); SB.toast(`${s.name} is a template. Add a screen › From template to start a new animation from it; changes here reach every copy.`);
+      SB.commit(); SB.toast(`${s.name} is a template. Add a screen › From template to start a new animation from it; changes here reach every copy (except what a copy changed itself).`);
     },
     unmake(s) { delete s.tmpl; T.children(s).forEach(c => { delete c.from; walk(c.objects, o => { delete o.tpl; }); }); SB.commit(); SB.toast(`${s.name} is a normal screen again. Its copies keep their layers.`); },
     /** A new screen from template m, next to the others. */
@@ -104,6 +118,21 @@
       m.tmpl.pushed = T.sig(m); m._sigAt = -1; tree.reindex(); SB.commit(); SB.invalidate();
       SB.toast(`Updated ${kids.length} screen${kids.length === 1 ? '' : 's'} from ${m.tmpl.name}. Each keeps its own animation.`); return kids.length;
     },
+    /** Send the original's changes to its copies, quietly (just before each undo step is stored). */
+    follow() {
+      const m = Sc.active && S.screens ? Sc.active() : null; if (!m || !m.tmpl) return; const kids = T.children(m); if (!kids.length) return;
+      const sig = T.sig(m); if (sig === m.tmpl.pushed) return;
+      for (const c of kids) c.objects = syncInto(m.objects, c.objects || [], m.id);
+      m.tmpl.pushed = sig; m._sigAt = -1;
+    },
+    /** Layers of a copy screen that changed values of their own (they no longer follow those values). */
+    changed: o => !!(o && o.tplB && Object.keys(o.tplB).some(k => !OWN.has(k) && o.tplB[k] !== valHash(o[k]))),
+    /** Make layers of a copy follow the template again: its own changes to their values are dropped (not their keyframes). */
+    reset(items) {
+      const s = Sc.active(), m = T.of(s); if (!m) return; Sc.sync(); const src = new Map(); walk(m.objects, x => src.set(keyOf(x), x)); let n = 0;
+      for (const d of items) { const o = d.tpl === m.id && src.get(d.link); if (!o) continue; d.tplB = {}; for (const k in o) if (!OWN.has(k) && k[0] !== '_') d.tplB[k] = valHash(d[k]); copyBase(o, d); n++; }
+      if (n) { SB.commit(); SB.toast(`${n === 1 ? 'It follows' : `${n} layers follow`} ${m.tmpl.name} again.`); }
+    },
     /** Template layers in a child screen can't be deleted there. */
     guard(items) {
       const s = Sc.active(), keep = items.filter(o => !(o.tpl && s && s.from === o.tpl) && !tree.ancestors(o).some(a => a.tpl && s && s.from === a.tpl));
@@ -121,6 +150,7 @@
     el.replaceChildren(U.h('span', { html: SB.icon('library') }), U.h('span', null, `Template changed`), SB.w.btn(`Update ${n} screen${n === 1 ? '' : 's'}`, () => T.push(m), { cls: 'sm primary' }));
   }
   SB.on('commit', pill); SB.on('select', pill); SB.on('restore', pill);
+  SB.beforeCommit.push(() => T.follow()); // every change to a template reaches its copies at once
   // a deleted original leaves normal screens behind
   SB.on('commit', () => { if (!S.screens) return; for (const s of S.screens) if (s.from && !Sc.find(s.from)) delete s.from; });
 })(window.SB);

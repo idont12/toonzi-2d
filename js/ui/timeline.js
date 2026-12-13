@@ -5,7 +5,7 @@
 (function (SB) {
   const U = SB.util, S = SB.state, TR = SB.tracks, tree = SB.tree, esc = U.esc, h = U.h, W = SB.w;
   let tl, inner, drag = null, lastGrip = 0, lastEnd = 0, lastHead = { id: null, t: 0 }, lastClip = { id: null, t: 0 }, lastSel = null;
-  const HEAD_DEF = () => (SB.layout.current === 'phone' ? 150 : SB.layout.current === 'tablet' ? 200 : 230);
+  const HEAD_DEF = () => (SB.layout.current === 'phone' ? 150 : 230);
   /** Width of the layer names: drag the grip at the right of the top corner (kept per layout). */
   const HEAD = () => { const w = S.tlHead && S.tlHead[SB.layout.current]; return w ? U.clamp(w, 110, Math.max(160, (tl ? tl.clientWidth : 800) - 80)) : HEAD_DEF(); };
   /** A layer's color in the timeline: its own (o.tlColor, set from the chip or the right-click menu) or its kind's. */
@@ -23,18 +23,16 @@
     if (anchor && anchor.getBoundingClientRect) SB.popover(anchor, box); else SB.popover.at(anchor ? anchor[0] : innerWidth / 2, anchor ? anchor[1] : innerHeight / 2, box);
   }
 
-  /** Rows to show: [object, depth, isContextOnly]. With "solo" (or Big stage), only chosen layers (and their groups).
+  /** Rows to show: [object, depth, isContextOnly]. With "solo", only chosen layers (and their groups).
       Inside an open shot, the shot's layers on the shot's own clock. Shots show as one clip. */
   function rows() {
-    const out = [], solo = focusSet() || S.solo;
+    const out = [], solo = S.solo;
     const walk = (list, d) => { for (const o of list) { out.push([o, d, false]); if (o.children && !o.collapsed && !o.seq) walk(o.children, d + 1); } };
     if (!solo) { walk(tree.rootList(), 0); return out; }
     // only the chosen layers and what is inside them, without the groups around them
     const tops = []; (function find(list) { for (const o of list) { if (solo.has(o.id)) tops.push(o); else if (o.children && !o.seq) find(o.children); } })(tree.rootList());
     walk(tops, 0); return out;
   }
-  /** In Big stage the timeline shows only the selected layers. */
-  const focusSet = () => S.focus && S.multi.size ? new Set(tree.selected().map(o => o.id)) : null;
   /** A time on o's parent clock, as a time on the timeline's clock (through parent groups that were cut or moved). */
   const toDom = (o, t) => { const q = tree.ctx(); for (const a of tree.ancestors(o)) { if (a === q) break; t = tree.parentClock(a, t); } return t; };
   // the eye follows the playhead on layers with Shown keys (it shuts where they hide the layer)
@@ -108,16 +106,14 @@
       const fps = p.fps, pf = z / fps, lab = [1, 2, 5, 10, 20, 50, 100, 200, 500].find(n => n * pf >= 34) || 1000, mi = pf >= 5 ? 1 : Math.max(1, lab / 5);
       for (let f = 0; f <= Wd / pf; f += 1) { const maj = f === 0 || (f + 1) % lab === 0; if (!maj && f % mi && (f + 1) % mi) continue; ticks += `<span class="tick${maj ? ' maj' : ''}${f % fps === 0 ? ' sec' : ''}" style="left:${f * pf}px">${maj ? `<b>${f + 1}</b>` : ''}</span>`; }
     } else {
-      const step = z >= 60 ? 1 : z >= 30 ? 2 : 5, minor = z >= 120 ? 0.25 : z >= 50 ? 0.5 : step;
+      const step = z >= 600 ? 0.25 : z >= 300 ? 0.5 : z >= 60 ? 1 : z >= 30 ? 2 : 5, minor = z >= 600 ? 0.05 : z >= 300 ? 0.1 : z >= 120 ? 0.25 : z >= 50 ? 0.5 : step;
       for (let t = 0; t <= Wd / z; t = U.r3(t + minor)) { const maj = Math.abs(t / step - Math.round(t / step)) < 1e-6; ticks += `<span class="tick${maj ? ' maj' : ''}" style="left:${t * z}px">${maj ? `<b>${t}s</b>` : ''}</span>`; }
     }
-    const q = tree.ctx(), fs = focusSet(), kb = keyBox(H, z);
+    const q = tree.ctx(), kb = keyBox(H, z);
     let html = q ? `<div class="crumbs"><button class="btn sm" data-act="exit">${SB.icon('back')}<span>${tree.ancestors(q).find(a => a.seq) ? esc(tree.ancestors(q).find(a => a.seq).name) : 'Main timeline'}</span></button><span class="crumb-sep">›</span><b>${SB.icon('shot')} ${esc(q.name)}</b><span class="hint">Times here are inside the shot. It shows from ${U.r2(q.inPoint || 0)}s to ${U.r2((q.inPoint || 0) + q.dur)}s.</span><button class="btn sm ghost" data-act="fitshot" title="Make the shot as long as its layers">Fit shot</button></div>` : '';
-    if (fs) { /* Big stage: just the rows */ }
-    else if (S.solo) html += `<div class="solo-bar">Showing ${S.solo.size} layer${S.solo.size > 1 ? 's' : ''}. The stage still shows everything; the other layers are locked. <button class="btn sm" data-act="unsolo">Show all</button></div>`;
-    if (S.focus && !fs) html += `<div class="solo-bar">Big stage: select a layer to see its timeline here.</div>`;
+    if (S.solo) html += `<div class="solo-bar">Showing ${S.solo.size} layer${S.solo.size > 1 ? 's' : ''}. The stage still shows everything; the other layers are locked. <button class="btn sm" data-act="unsolo">Show all</button></div>`;
     html += `<div class="tl-row ruler"><div class="tl-head corner"><span class="nm">${q ? 'Layers in this shot' : 'Layers (top is front)'}</span><span class="head-grip" title="Drag to make the layer names wider or narrower (double-click: back to normal)"></span></div><div class="tl-lane ruler-lane" id="ruler" style="width:${Wd}px">${ticks}${rulerKeys(z)}${kb.handles}${onionBand(z)}${q ? '' : `<div class="endmark" style="left:${p.duration * z}px" title="End of the animation (${U.r2(p.duration)}s): drag to change the length, double-click to type it"></div>`}</div></div>`;
-    const list = S.focus && !fs ? [] : rows();
+    const list = rows();
     for (const [o, d, ctx] of list) {
       const sel = o.id === S.sel, msel = S.multi.has(o.id) && !sel, col = o.seq ? 'var(--c-shot)' : colorOf(o), m = SB.media.get(o.mediaId), g = o.type === 'group' && !o.seq, def = SB.types.get(o.type);
       const wave = (o.type === 'audio' || o.type === 'video') && m && m.wave && isFinite(m.duration), cyc = !wave && def.frames && o.frames.length > 1 && o.play === 'loop' ? (SB.frames.units(o) || o.frames.length) / o.fps * z : 0;
@@ -163,7 +159,7 @@
       keyframes on that frame together; keys you line up on one frame share one diamond. */
   let rk = [];
   function rulerKeys(z) {
-    rk = []; const solo = focusSet() || S.solo, objs = [];
+    rk = []; const solo = S.solo, objs = [];
     const base = solo ? (function f(l, out) { for (const o of l) { if (solo.has(o.id)) out.push(o); else if (o.children && !o.seq) f(o.children, out); } return out; })(tree.rootList(), []) : tree.rootList();
     (function w(l) { for (const o of l) { if (!objs.includes(o)) objs.push(o); if (o.children && !o.seq) w(o.children); } })(base);
     const at = new Map(), fps = S.project.fps || 24;
@@ -304,7 +300,7 @@
     if (sub) {
       const o = tree.find(sub.dataset.id), sk = e.target.closest('.sk');
       if (sk && o) { const id = sub.dataset.p, k = o.tracks[id][+sk.dataset.ki]; drag = keyDrag(e, [[k, { o, id }]], o, k.t); inner.setPointerCapture(e.pointerId); return; }
-      if (e.target.closest('.tl-lane') && !touch) { drag = boxStart(e); inner.setPointerCapture(e.pointerId); }
+      if (e.target.closest('.tl-lane')) { if (touch) armBox(e); else { drag = boxStart(e); inner.setPointerCapture(e.pointerId); } }
       return;
     }
     let kf = e.target.closest('.kf'); const clip = e.target.closest('.clip'), head = e.target.closest('.tl-head[data-id]'), mod = e.ctrlKey || e.metaKey;
@@ -329,7 +325,15 @@
       inner.setPointerCapture(e.pointerId); return;
     }
     if (head) { const o = tree.find(head.dataset.id); if (!o) return; if (e.shiftKey) return rangeSelect(o); if (mod) { anchor = o.id; return tree.toggle(o.id); } anchor = o.id; const group = S.multi.size > 1 && S.multi.has(o.id) ? movingRows() : null; drag = { kind: 'row', o, y0: e.clientY, moved: false, row: head.parentElement, list: group, rows: group ? group.map(x => inner.querySelector(`.tl-row[data-id="${x.id}"]:not(.sub):not(.subh)`)).filter(Boolean) : null }; inner.setPointerCapture(e.pointerId); return; }
-    if ((e.target.closest('.tl-lane') || e.target === inner || e.target.closest('.tl-empty')) && !touch) { drag = boxStart(e); inner.setPointerCapture(e.pointerId); }
+    if (e.target.closest('.tl-lane') || e.target === inner || e.target.closest('.tl-empty')) { if (touch) armBox(e); else { drag = boxStart(e); inner.setPointerCapture(e.pointerId); } }
+  }
+  /** A finger on empty timeline space: a quick drag scrolls; touch and hold a moment (¼ s), then drag, and it draws a selection box. */
+  let armT = 0;
+  function armBox(e) {
+    clearTimeout(armT); const x = e.clientX, y = e.clientY, id = e.pointerId; let gone = false;
+    const off = ev => { if (ev.pointerId !== id) return; if (ev.type !== 'pointermove' || Math.hypot(ev.clientX - x, ev.clientY - y) > 8) { gone = true; clearTimeout(armT); inner.removeEventListener('pointermove', off); inner.removeEventListener('pointerup', off); inner.removeEventListener('pointercancel', off); } };
+    inner.addEventListener('pointermove', off); inner.addEventListener('pointerup', off); inner.addEventListener('pointercancel', off);
+    armT = setTimeout(() => { inner.removeEventListener('pointermove', off); if (gone || drag) return; drag = boxStart(e); try { inner.setPointerCapture(id); } catch (er) {} if (navigator.vibrate) try { navigator.vibrate(8); } catch (er) {} inner.classList.add('boxing'); }, 260);
   }
   // ---------- selection box: drag in empty timeline space to select every keyframe inside (Shift / Ctrl adds)
   function boxStart(e) { const ir = inner.getBoundingClientRect(); return { kind: 'box', ix: e.clientX - ir.left, iy: e.clientY - ir.top, x0: e.clientX, y0: e.clientY, add: e.shiftKey || e.ctrlKey || e.metaKey, before: new Map(S.selKeys), moved: false, el: null, e0: e }; }
@@ -471,7 +475,7 @@
     if (d.kind === 'fxblk') { if (d.moved) { SB.commit(); return; } const now = performance.now(); if (lastFx && lastFx.id === d.fx.id && now - lastFx.t < 400) { lastFx = null; return SB.fx.settings(d.o, d.fx, { x: e.clientX, y: e.clientY + 8 }); } lastFx = { id: d.fx.id, t: now }; return; }
     if (d.kind === 'end') { if (d.moved) { if (S.time > S.project.duration) SB.time.set(S.project.duration); SB.commit(); SB.toast(`The animation is ${U.r2(S.project.duration)}s long now.`); return; }
       const now = performance.now(); if (now - (lastEnd || 0) < 450) { lastEnd = 0; SB.dialog.prompt('Length of the animation', 'In seconds. Layers longer than this keep their keyframes; the animation just ends here.', String(U.r2(S.project.duration))).then(v => { const n = parseFloat(v); if (!(n > 0)) return; S.project.duration = U.clamp(n, 0.5, 600); S.project.fixedLen = true; SB.commit(); SB.invalidate(); }); } else lastEnd = now; return; }
-    if (d.kind === 'box') return boxEnd(d, e);
+    if (d.kind === 'box') { inner.classList.remove('boxing'); return boxEnd(d, e); }
     if (d.kind === 'kscale') { if (d.moved) { new Set(d.list.map(x => x.o)).forEach(TR.tidy); SB.commit(); } return; }
     if (d.kind === 'keys') { if (!d.moved) { tree.goLocal(d.o, d.t0 + 0.0001); return render(); } new Set(d.list.map(x => x.o)).forEach(TR.tidy); return SB.commit(); }
     if (d.kind === 'row') {
@@ -514,7 +518,6 @@
       inner.addEventListener('click', e => {
         const b = e.target.closest('[data-act]'); if (!b) return;
         if (b.dataset.act === 'unsolo') { S.solo = null; SB.invalidate(); return render(); }
-        if (b.dataset.act === 'unfocus') return SB.layout.focus(false);
         if (b.dataset.act === 'exit') return tree.exit();
         if (b.dataset.act === 'fitshot') { const q = tree.ctx(), was = q && [q.inPoint || 0, q.dur]; SB.ops.fitShot(q); if (q) SB.toast(q.inPoint === was[0] && q.dur === was[1] ? 'The shot already fits its layers.' : `The shot now fits its layers: it shows ${U.r2(q.inPoint || 0)}s to ${U.r2((q.inPoint || 0) + q.dur)}s of them (${U.r2(q.dur)}s).`); return; }
         const row = b.closest('.tl-row'), o = row && tree.find(row.dataset.id); if (!o) return;
@@ -536,12 +539,15 @@
       inner.addEventListener('contextmenu', e => { e.preventDefault(); SB.menus.timeline(e); });
       tl.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); SB.timeline.zoom(S.zoom * (e.deltaY < 0 ? 1.15 : 0.87)); } }, { passive: false });
       // long-press on touch opens the row menu
-      let lp = 0; inner.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') return; const x = e.clientX, y = e.clientY; clearTimeout(lp); lp = setTimeout(() => { drag = null; SB.menu.rightClick(); SB.menus.timeline({ target: e.target, clientX: x, clientY: y, preventDefault() {} }); }, 550); const cancel = ev => { if (ev.type !== 'pointermove' || Math.hypot(ev.clientX - x, ev.clientY - y) > 8) { clearTimeout(lp); inner.removeEventListener('pointermove', cancel); inner.removeEventListener('pointerup', cancel); } }; inner.addEventListener('pointermove', cancel); inner.addEventListener('pointerup', cancel); });
+      inner.addEventListener('touchmove', e => { if (drag && drag.kind === 'box' && e.cancelable) e.preventDefault(); }, { passive: false }); // a selection box: the finger draws it, the timeline doesn't scroll
+      let lp = 0; inner.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') return; const x = e.clientX, y = e.clientY; clearTimeout(lp); lp = setTimeout(() => { if (drag && drag.kind === 'box') { if (drag.moved) return; if (drag.el) drag.el.remove(); inner.classList.remove('boxing'); } drag = null; SB.menu.rightClick(); SB.menus.timeline({ target: e.target, clientX: x, clientY: y, touch: true, preventDefault() {} }); }, 550); const cancel = ev => { if (ev.type !== 'pointermove' || Math.hypot(ev.clientX - x, ev.clientY - y) > 8) { clearTimeout(lp); inner.removeEventListener('pointermove', cancel); inner.removeEventListener('pointerup', cancel); } }; inner.addEventListener('pointermove', cancel); inner.addEventListener('pointerup', cancel); });
     },
     /** The Cut tool: while on, clicking a clip cuts it there. */
     razor(v = !cutMode()) { SB.tool.set(v ? 'cut' : 'select'); },
     /** fromSlider: the zoom slider is being dragged, so leave it alone (rebuilding it would drop the drag). */
-    zoom(z, fromSlider) { S.zoom = U.clamp(Math.round(z), 20, 320); render(); const sl = document.getElementById('tlZoom'); if (sl && !fromSlider) sl.value = S.zoom; },
+    zoom(z, fromSlider) { const mx = SB.timeline.maxZoom(); S.zoom = U.clamp(Math.round(z), 20, mx); render(); const sl = document.getElementById('tlZoom'); if (sl) { sl.max = mx; if (!fromSlider) sl.value = S.zoom; } },
+    /** The closest zoom: about 30 frames across the timeline (never less than 320 px a second). */
+    maxZoom() { const tl = document.getElementById('tl'), hd = tl && tl.querySelector('.tl-head'), w = tl ? tl.clientWidth - (hd ? hd.offsetWidth : 0) : 900; return Math.max(320, Math.round(Math.max(300, w) * (S.project.fps || 24) / 30)); },
     toggleAllRows() { const an = tree.all().filter(TR.anyKeys); if (!an.length) return SB.toast('Nothing is animated yet.'); const open = an.some(o => !o.showProps); an.forEach(o => { o.showProps = open; if (open) tree.ancestors(o).forEach(a => a.collapsed = false); }); SB.commit(); },
     rename, propGroups, liveValues,
   };
@@ -557,7 +563,7 @@
     const move = e => {
       if (!g || e.touches.length !== 2 || e.timeStamp === g.ts) return; g.ts = e.timeStamp; if (e.cancelable) e.preventDefault();
       const t = two(e), d = dist(t); if (g.d < 10) return;
-      const z = U.clamp(Math.round(g.z * d / g.d), 20, 320); if (z === S.zoom) return; SB.timeline.zoom(z);
+      const z = U.clamp(Math.round(g.z * d / g.d), 20, SB.timeline.maxZoom()); if (z === S.zoom) return; SB.timeline.zoom(z);
       const r = tl.getBoundingClientRect(); tl.scrollLeft = Math.max(0, g.at * S.zoom - (mid(t) - r.left - headW()));
     };
     const end = e => { if (e.touches.length >= 2 || !g) return; g.els.forEach(el => { el.removeEventListener('touchmove', move); el.removeEventListener('touchend', end); el.removeEventListener('touchcancel', end); }); g = null; };

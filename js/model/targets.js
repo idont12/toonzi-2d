@@ -102,7 +102,7 @@
     /** The start dialog: a size and what the animation is for (two dropdowns with pictures), then Start. */
     start(onPick) {
       const h = SB.util.h, W = SB.w, U = SB.util, p = S.project, list = T.START_SIZES; let size = list.some(([k]) => k === p.w + 'x' + p.h) ? p.w + 'x' + p.h : '1920x1080', mode = T.get(), dlg = null;
-      const cw = W.num(p.w, { min: 64, max: 4096, step: 2, label: 'Width' }), ch = W.num(p.h, { min: 64, max: 4096, step: 2, label: 'Height' }), custom = W.row('Width × height', cw, '×', ch); custom.hidden = size !== 'custom';
+      const cw = W.num(p.w, { min: 1, max: 4096, step: 1, label: 'Width' }), ch = W.num(p.h, { min: 1, max: 4096, step: 1, label: 'Height' }), custom = W.row('Width × height', cw, '×', ch); custom.hidden = size !== 'custom';
       /** A little screen in the size's shape. */
       const shape = k => { if (k === 'custom') return h('span.sz-shape.custom', { html: SB.icon('fit') }); const [w, hh] = k.split('x').map(Number), m = Math.max(w, hh); return h('span.sz-shape', null, h('i', { style: { width: Math.round(22 * w / m) + 'px', height: Math.round(22 * hh / m) + 'px' } })); };
       const sizeName = k => (list.find(x => x[0] === k) || [k, k])[1];
@@ -122,7 +122,7 @@
       const fpsOpts = [[8, 'Choppy and retro'], [12, 'Hand-drawn, like FlipaClip'], [24, 'Smooth, like films'], [30, 'Video and the web'], [60, 'Very smooth, games'], ['custom', 'Any number']].map(([v, note]) => ({ v, label: v === 'custom' ? 'Other' : v + ' fps', note, pic: () => h('span.pk-ic.pk-num', null, v === 'custom' ? '#' : String(v)) }));
       const go = () => {
         const [w, hh] = size === 'custom' ? [parseFloat(cw.value), parseFloat(ch.value)] : size.split('x').map(Number);
-        if (w > 0 && hh > 0) { p.w = U.clamp(Math.round(w / 2) * 2, 64, 4096); p.h = U.clamp(Math.round(hh / 2) * 2, 64, 4096); }
+        if (w > 0 && hh > 0) { p.w = U.clamp(Math.round(w), 1, 4096); p.h = U.clamp(Math.round(hh), 1, 4096); }
         const f = U.clamp(Math.round(fps === 'custom' ? +cf.value || 24 : fps), 1, 240); p.fps = f; p.drawFps = f;
         p.target = mode; dlg.close(); SB.commit(); SB.view.reset(); SB.invalidate(); onPick && onPick(mode);
       };

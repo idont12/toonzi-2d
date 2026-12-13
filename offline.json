@@ -61,6 +61,7 @@
 "js/model/types/basic.js",
 "js/model/types/media.js",
 "js/model/types/particles.js",
+"js/model/types/persp.js",
 "js/model/types/text.js",
 "js/model/vectorize.js",
 "js/playground.js",

@@ -49,6 +49,7 @@
       SB.targets && items.some(x => SB.targets.issues(x).length) && { label: `Remove what ${SB.targets.short()} can’t show`, icon: 'trash', run: () => { const del = []; items.forEach(x => { if (SB.targets.issues(x).length && SB.targets.fix(x) === 'delete') del.push(x); }); if (del.length) SB.ops.remove(del); SB.commit(); } },
       items.some(x => x.type === 'null') && { label: 'Reset controller', icon: 'ctrl', run: () => { const cs = items.filter(x => x.type === 'null'); cs.forEach(c => TR.setMany(c, { x: c.rx ?? c.x, y: c.ry ?? c.y })); SB.commit(); SB.toast(cs.length > 1 ? `${cs.length} controllers are back at rest.` : `${cs[0].name} is back at rest.`); } },
       !many && { label: 'Rename', run: () => SB.timeline.rename(o) },
+      SB.templates && items.some(x => SB.templates.changed(x)) && { label: 'Follow the template again', title: 'Drop the changes this screen made to these layers: they take the template’s values again (their keyframes stay)', run: () => SB.templates.reset(items) },
       { label: o.tlColor ? 'Layer color…' : 'Give it a color…', run: () => SB.timeline.colorPick(many ? items : [o], SB.menu.lastXY) },
       items.some(x => x.tlColor) && { label: 'Remove its color', run: () => { items.forEach(x => delete x.tlColor); SB.commit(); } },
       o.seq && { label: 'Open shot', kbd: 'Double-click', run: () => tree.enter(o) },
@@ -109,7 +110,7 @@
   }
   /** Frame keyframes of a drawing (frame library): morph from this key's frame to the next key's frame, over the time between them. */
   function morphItems(o, id, targets) {
-    const ks = targets.map(x => [x, S.selKeys.get(x) || { o, id }]).filter(([x, r]) => r.id === 'frame' && (r.o.type === 'draw' || r.o.type === 'shape') && r.o.play === 'library' && r.o.tracks.frame.indexOf(x) < r.o.tracks.frame.length - 1);
+    const ks = targets.map(x => [x, S.selKeys.get(x) || { o, id }]).filter(([x, r]) => r.id === 'frame' && (r.o.type === 'draw' || r.o.type === 'shape' || r.o.type === 'pixels') && r.o.play === 'library' && r.o.tracks.frame.indexOf(x) < r.o.tracks.frame.length - 1);
     if (!ks.length) return []; const on = ks.every(([x]) => x.morph), cur = on && ks.every(([x]) => x.morph === ks[0][0].morph) ? ks[0][0].morph : null;
     const set = v => { ks.forEach(([x]) => { if (v) x.morph = v; else delete x.morph; }); SB.commit(); SB.invalidate('timeline', 'inspector'); };
     return ['-', { label: (on ? '✓ ' : '') + 'Morph to the next keyframe', run: () => set(on ? null : 'smooth') },
@@ -148,7 +149,9 @@
   }
 
   /** The keyframe diamond near the pointer (a key at the very start of a clip sits under the trim handle). */
-  function nearKey(e) { const clip = e.target.closest && e.target.closest('.clip'); if (!clip) return null; let best = null, bd = 8; clip.querySelectorAll('.kf').forEach(k => { const r = k.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - e.clientX); if (d < bd) { bd = d; best = k; } }); return best; }
+  /** The value-row diamond nearest a finger (within 24 px), for a long press. */
+  function nearSk(row, e) { let best = null, bd = 24; row.querySelectorAll('.sk').forEach(k => { const r = k.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - e.clientX); if (d < bd) { bd = d; best = k; } }); return best; }
+  function nearKey(e) { const clip = e.target.closest && (e.target.closest('.clip') || (e.touch && e.target.closest('.tl-row'))); if (!clip) return null; let best = null, bd = e.touch ? 24 : 8; clip.querySelectorAll(".kf").forEach(k => { /* a finger: a bigger reach */ const r = k.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - e.clientX); if (d < bd) { bd = d; best = k; } }); return best; }
   // recent projects come from storage (async): the list from the last time, refreshed each time the menu opens
   let recent = []; const refreshRecent = () => SB.project.recent().then(l => { recent = l; });
   const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
@@ -168,7 +171,7 @@
       for (const f of SB.menus.stagePre) { const it = f(e, P); if (it) return SB.menu.open(e.clientX, e.clientY, it); } // a bone of the selected rig…
       const sel = tree.sel(), hit = sel && tree.inRange(sel) && SB.scene.inside(sel, P) ? sel : SB.select.pick(P, false);
       if (hit) { if (!S.multi.has(hit.id)) tree.select([hit.id]); return SB.menu.open(e.clientX, e.clientY, layerItems(hit)); }
-      SB.menu.open(e.clientX, e.clientY, [{ head: 'Stage' }, { label: 'New drawing layer', run: () => SB.add.drawing() }, { label: 'Add text', run: () => SB.add.text() }, { label: 'Add a shape', sub: Object.entries(SB.SHAPES).map(([k, v]) => ({ label: v, run: () => SB.add.shape(k) })) }, SB.particles ? { label: 'Add particles', icon: 'particles', sub: Object.entries(SB.particles.PRESETS).map(([k, p]) => ({ label: p.label, run: () => SB.add.particles(k) })) } : null,
+      SB.menu.open(e.clientX, e.clientY, [{ head: 'Stage' }, { label: 'New drawing layer', run: () => SB.add.drawing() }, { label: 'Add text', run: () => SB.add.text() }, { label: 'Add a shape', sub: Object.entries(SB.SHAPES).map(([k, v]) => ({ label: v, run: () => SB.add.shape(k) })) }, SB.particles ? { label: 'Add particles', icon: 'particles', sub: Object.entries(SB.particles.PRESETS).map(([k, p]) => ({ label: p.label, run: () => SB.add.particles(k) })) } : null, SB.add.persp ? { label: 'Add a perspective grid', icon: 'persp', sub: [1, 2, 3].map(n => ({ label: `${n}-point`, run: () => SB.add.persp(n) })) } : null,
         S.clip && { label: 'Paste', kbd: K('paste'), run: ops.paste }, { label: 'Select all', kbd: K('all'), run: () => tree.select(tree.rootList().map(o => o.id)) }, '-',
         { label: 'Draw bones for a rig', kbd: K('tBone'), run: () => SB.tool.set('bone') }, { label: 'Human skeleton (rig)', icon: 'rig', title: 'A ready, mirrored skeleton: drag the hips and the legs bend with the feet planted', run: () => SB.rigUI.addHuman(null) }, { label: 'Add a controller', run: () => { const c = SB.controls.make(null); tree.select([c.id]); SB.commit(); } }, { label: 'New timeline controller', icon: 'ctrltl', title: 'A controller with a timeline of its own: animate anything there, then dragging its knob from one end to the other plays it', run: () => SB.controls.makeTl() }, SB.add.warp ? { label: 'Add a warp grid', icon: 'warp', title: 'A grid you bend point by point; layers attached to it bend with it', run: () => SB.add.warp(null) } : null,
         { label: 'New empty shot', run: () => ops.newShot() }, S.ctx && { label: 'Back to the main timeline', run: () => { S.ctx = null; tree.select([]); } },
@@ -189,7 +192,7 @@
           { label: fx.on === false ? 'Turn on' : 'Turn off', icon: fx.on === false ? 'eye' : 'eyeOff', run: () => SB.fx.setOn(o, fx, fx.on === false) },
           '-', { label: 'Delete', icon: 'trash', run: () => { SB.fx.remove(o, fx.id); SB.commit(); } }]); }
       const sub = e.target.closest('.tl-row.sub');
-      if (sub) { const o = tree.find(sub.dataset.id), id = sub.dataset.p, sk = e.target.closest('.sk'); if (!o || !id) return; if (sk) { const k = o.tracks[id][+sk.dataset.ki]; if (!S.selKeys.has(k)) { S.selKeys = new Map([[k, { o, id }]]); SB.invalidate('timeline'); } return SB.menu.open(e.clientX, e.clientY, keyItems(o, id, k)); } return SB.menu.open(e.clientX, e.clientY, withPaste(o, id, propItems(o, id))); }
+      if (sub) { const o = tree.find(sub.dataset.id), id = sub.dataset.p, sk = e.target.closest('.sk') || (e.touch && nearSk(sub, e)); if (!o || !id) return; if (sk) { const k = o.tracks[id][+sk.dataset.ki]; if (!S.selKeys.has(k)) { S.selKeys = new Map([[k, { o, id }]]); SB.invalidate('timeline'); } return SB.menu.open(e.clientX, e.clientY, keyItems(o, id, k)); } return SB.menu.open(e.clientX, e.clientY, withPaste(o, id, propItems(o, id))); }
       const row = e.target.closest('.tl-row[data-id]'), o = row && tree.find(row.dataset.id);
       if (!o) { const p = pasteAt(null); return p ? SB.menu.open(e.clientX, e.clientY, [{ head: 'Timeline' }, p]) : undefined; } // the ruler or empty space: back to their layers
       // a diamond on the layer's own row stands for every keyframe at that time: its menu works on all of them
@@ -202,7 +205,7 @@
       SB.menu.open(r.left, r.bottom + 4, [SB.tours ? { label: 'Tutorials…', icon: 'tour', run: () => SB.tours.open() } : null, SB.docs ? { label: 'Documentation', icon: 'book', run: () => SB.docs.open() } : null, SB.tours ? '-' : null, { label: 'New project', run: () => SB.project.newProject() }, { label: 'Open project…', kbd: K('open'), run: () => SB.project.openPicker() }, { label: 'Recent projects', sub: recentItems() }, SB.examples ? { label: 'Examples', sub: SB.examples.projects().map(e => ({ label: e.name, run: () => SB.examples.openProject(e) })) } : null,
         { label: 'Save project', kbd: K('save'), run: () => SB.project.save() },
         { label: 'Copy a link to this animation', run: async () => { try { const l = await SB.project.link(); await navigator.clipboard.writeText(l); SB.toast(l.length > 60000 ? `Link copied (${Math.round(l.length / 1000)} kB: long, so some chat apps may cut it; Save project makes a file instead).` : 'Link copied: it opens the editor with this animation (give it to an AI to change it, see AGENTS.md).'); } catch (e) { SB.toast('Couldn’t copy the link: ' + (e.message || e)); } } }, '-',
-        { label: 'Import files…', run: () => SB.io.pick('image/*,.svg,video/*,audio/*,.psd,.ai,.pdf', true, f => SB.io.importFiles(f)) }, { label: 'Saved objects…', icon: 'library', run: () => SB.rigLib.open() }, '-',
+        { label: 'Import files…', run: () => SB.io.pick('image/*,.svg,video/*,audio/*,.psd,.ai,.pdf', true, f => SB.io.importFiles(f)) }, { label: 'Library (masters)…', icon: 'library', run: () => SB.rigLib.open() }, '-',
         { label: 'Export…', run: () => SB.exporter.open() }, { label: 'Settings…', run: () => SB.settings.open() }, SB.tui ? { label: (SB.tui.on() ? '✓ ' : '') + 'Touch studio', icon: 'phone', title: 'The layout for phones and drawing tablets: tools on the stage, frames below, gestures', run: () => SB.tui.toggle() } : null,
         ...(SB.desktop && SB.desktop.show() ? ['-', SB.desktop.phone() ? { label: 'Add to home screen', icon: 'phone', title: 'An app icon on your phone that opens Toonzi 2D full screen, also without the internet', run: () => SB.desktop.install() }
           : { label: 'Desktop app', icon: 'install', title: 'Install Toonzi 2D on this computer: its own window and icon, works without the internet', run: () => SB.desktop.install() }] : [])], 0, null, { cls: 'small' }); // the logo menu: a bit smaller (record voice: the tool bar; screen settings: the panel, or right-click the stage)

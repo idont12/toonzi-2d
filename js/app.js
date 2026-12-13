@@ -21,7 +21,7 @@
   const learn = () => SB.tours && SB.tours.list.length ? SB.tours.open({ first: true, onSkip: ask }) : ask();
   if (!SB.player && !linked && !(SB.bridge && SB.bridge.embedded) && !/nostart|embed/.test(location.search)) { if (!S.welcomed && SB.welcome) SB.welcome.open(learn); else ask(); }
   if (SB.player) { // the exported web page: only the stage, playing the interactions
-    const app = document.getElementById('app'); app.classList.add('player'); S.focus = false; SB.view.reset();
+    const app = document.getElementById('app'); app.classList.add('player'); SB.view.reset();
     if (S.project.bg) app.style.setProperty('--player-bg', '#111');
     requestAnimationFrame(() => { SB.view.fit(); if (SB.ix) SB.ix.play(); else { S.loop = true; SB.time.play(); } });
     addEventListener('resize', () => SB.view.fit());

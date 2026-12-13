@@ -100,12 +100,12 @@
     if (x > r.left && x < r.right) { if (Math.abs(y - r.top) < 5) return { hx: 'c', hy: 't' }; if (Math.abs(y - r.bottom) < 5) return { hx: 'c', hy: 'b' }; }
     return null;
   }
-  /** Drag an edge or corner: the screen gets bigger or smaller (in even pixels); from the left or top its layers stay where they are on the board. */
+  /** Drag an edge or corner: the screen gets bigger or smaller (in whole pixels); from the left or top its layers stay where they are on the board. */
   function resizeDrag(e, { hx, hy }) {
     const s = Sc.active(), p = S.project, k = SB.view.k(), r0 = SB.view.rect(), w0 = p.w, h0 = p.h, sx0 = s.x, sy0 = s.y, x0 = e.clientX, y0 = e.clientY, wr = wrapEl();
     let lx = s.x, ly = s.y, moved = false; selectScreen(s);
     const mv = ev => {
-      moved = true; const dx = (ev.clientX - x0) / k, dy = (ev.clientY - y0) / k, ev2 = v => Math.max(64, Math.round(v / 2) * 2);
+      moved = true; const dx = (ev.clientX - x0) / k, dy = (ev.clientY - y0) / k, ev2 = v => Math.max(1, Math.round(v));
       const w = hx === 'r' ? ev2(w0 + dx) : hx === 'l' ? ev2(w0 - dx) : w0, hh = hy === 'b' ? ev2(h0 + dy) : hy === 't' ? ev2(h0 - dy) : h0;
       p.w = w; p.h = hh; s.x = hx === 'l' ? sx0 + (w0 - w) : sx0; s.y = hy === 't' ? sy0 + (h0 - hh) : sy0;
       if (s.x !== lx || s.y !== ly) { for (const o of S.objects) shiftObj(o, lx - s.x, ly - s.y); lx = s.x; ly = s.y; }
@@ -210,10 +210,10 @@
   /** The size and background of screen s (the active one), right in the bar. */
   function sizeBg(s) {
     const p = S.project, key = p.w + 'x' + p.h, list = Sc.SIZES.filter(([k]) => k !== 'same'), known = list.some(([k]) => k === key);
-    const size = (w, hh) => { w = U.clamp(Math.round(w / 2) * 2, 64, 4096); hh = U.clamp(Math.round(hh / 2) * 2, 64, 4096); if (w === p.w && hh === p.h) return; p.w = w; p.h = hh; SB.commit(); SB.view.fit(); SB.invalidate(); };
+    const size = (w, hh) => { w = U.clamp(Math.round(w), 1, 4096); hh = U.clamp(Math.round(hh), 1, 4096); if (w === p.w && hh === p.h) return; p.w = w; p.h = hh; SB.commit(); SB.view.fit(); SB.invalidate(); };
     return [
       W.select(known ? key : '', [...(known ? [] : [['', `Custom ${p.w}×${p.h}`]]), ...list], v => { if (!v) return; const [w, hh] = v.split('x').map(Number); size(w, hh); }, `Size of ${s ? s.name : 'the screen'}`),
-      Object.assign(W.num(p.w, { min: 64, max: 4096, step: 2, label: 'Width', change: v => size(+v, p.h) }), { className: 'sz-num' }), h('span.lbl', null, '×'), Object.assign(W.num(p.h, { min: 64, max: 4096, step: 2, label: 'Height', change: v => size(p.w, +v) }), { className: 'sz-num' }),
+      Object.assign(W.num(p.w, { min: 1, max: 4096, step: 1, label: 'Width', change: v => size(+v, p.h) }), { className: 'sz-num' }), h('span.lbl', null, '×'), Object.assign(W.num(p.h, { min: 1, max: 4096, step: 1, label: 'Height', change: v => size(p.w, +v) }), { className: 'sz-num' }),
       W.colorBtn(p.bg || '#FFFFFF', { label: 'Background color', input: v => { p.bg = v; SB.dirty(); }, change: () => { SB.commit(); SB.invalidate('ctxbar'); } }),
     ];
   }

@@ -142,7 +142,7 @@
      its physics (phys:…): every selected layer with physics; an effect's amount (fx:<id>:…): the same effect on each.
      A part of a layer (its physics, an effect, a constraint, a controller link, its bind…): the same part on each
      selected layer (matched by kind: the same effect type, constraint type or controller, in the same order). */
-  const COMMON = new Set(['opacity', 'rot', 'scale', 'scx', 'scy', 'blend', 'vis']), ONLY = new Set(['name', 'label', 'text']);
+  const COMMON = new Set(['opacity', 'rot', 'scale', 'scx', 'scy', 'blend', 'vis', 'pxSmooth', 'refOnly']), ONLY = new Set(['name', 'label', 'text']);
   const isLayer = o => !!(o && o.id && o.type && tree.find(o.id) === o);
   const SKIP = new Set(['children', 'tracks', 'frames', 'bones', 'media', 'states']);
   const kindOf = y => y && typeof y === 'object' ? (y.type ?? y.ctrl ?? null) : null;

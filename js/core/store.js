@@ -76,7 +76,7 @@
   SB.bump = () => { SB.stamp++; stageDirty = true; };
 
   // ---------- history
-  let hist = [], hi = -1;
+  let hist = [], hi = -1, histSize = 0; const HIST_MAX = 120e6; // characters of undo history kept (about 240 MB in the browser)
   // S.doc holds what belongs to the whole project, not one screen: layer colors, designed transitions
   S.doc = S.doc || {};
   const snap = () => JSON.stringify({ p: S.project, o: S.objects, s: SB.screens ? SB.screens.meta() : null, d: S.doc }, (k, v) => k[0] === '_' ? undefined : v);
@@ -85,12 +85,14 @@
   SB.commit = () => {
     SB.tree.normalize(); for (const f of SB.beforeCommit) { try { f(); } catch (e) { console.error(e); } }
     const s = snap(); if (hist[hi] === s) return;
-    hist = hist.slice(0, hi + 1); hist.push(s); if (hist.length > 100) hist.shift(); hi = hist.length - 1;
+    hist = hist.slice(0, hi + 1); hist.push(s); histSize = hist.reduce((a, x) => a + x.length, 0);
+    while (hist.length > 100 || (hist.length > 8 && histSize > HIST_MAX)) histSize -= hist.shift().length; // a big project keeps fewer undo steps instead of filling the memory
+    hi = hist.length - 1;
     SB.emit('commit'); SB.invalidate();
   };
   SB.resetHistory = () => { hist = [snap()]; hi = 0; SB.emit('commit'); };
   const restore = s => {
-    const d = JSON.parse(s), keep = S.scr; S.project = Object.assign(SB.defaultProject(), d.p); S.objects = d.o; S.doc = d.d || {}; SB.emit('doc');
+    const d = JSON.parse(s), keep = S.scr; S.project = Object.assign(SB.defaultProject(), d.p); S.objects = d.o; const exp = S.doc && S.doc.exp; S.doc = d.d || {}; if (exp) S.doc.exp = exp; SB.emit('doc'); // the last export settings aren't undone
     if (SB.screens) { SB.screens.restore(d.s); const k = SB.screens.find(keep); if (k && k.id !== S.scr) SB.screens.swapTo(k); else if (!k && SB.view) SB.view.fit(); } // undo keeps you on the screen you are looking at
     SB.tree.reindex();
     if (!SB.tree.find(S.sel)) S.sel = null; S.multi = new Set([...S.multi].filter(id => SB.tree.find(id)));

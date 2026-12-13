@@ -56,7 +56,7 @@
       W.row('Voice', W.select(lip.src, srcOptions(), v => { t.lip = Object.assign({}, lip, { src: v }); SB.commit(); }, 'The voice to follow')),
       W.row('Detail', W.range(pct(lip.detail), { min: 0, max: 100, step: 5, label: 'Detail %', change: v => { t.lip = Object.assign({}, lip, { detail: v / 100 }); SB.commit(); } })),
       h('div.row.btns', null, go, W.info([`Give each ${t.type === 'null' ? 'point' : 'frame'} the mouth shape it shows. The voice is measured here (nothing is uploaded; no words are recognized): the mouth opens as wide as the voice is loud, closes between syllables, goes round or wide with the vowel’s sound and shows teeth on hiss. It gets a keyframe at each change, held until the next, a frame ahead of the sound.`,
-        'Need a mouth? Saved objects › Examples › Cartoon mouth has the nine shapes, ready to use.',
+        'Need a mouth? Logo menu › Library › Examples › Cartoon mouth has the nine shapes, ready to use.',
         'Detail: low keeps fewer shapes and holds each for three frames (calm, readable); high uses all the shapes and can change on every frame. Missing shapes use the nearest one you have (O for U, rest for M B P…).',
         t.type === 'null' ? 'It keys this controller’s knob, so the layers or frames it switches follow.' : 'It keys the Frame of this drawing (Hold).'], 'Lip sync'))].filter(Boolean),
       { key: 'lip-sync', closed: !t.lip });

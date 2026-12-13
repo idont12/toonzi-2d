@@ -1,6 +1,6 @@
 /* Toonzi 2D styles.
    1. Tokens (colors, sizes) — change the look here
-   2. Layout for desktop, tablet and phone (set on #app[data-layout])
+   2. Layout for desktop and phone (set on #app[data-layout]; the touch studio is css/touch.css)
    3. Controls, panels, timeline */
 
 /* ============ 1. tokens ============ */
@@ -43,10 +43,6 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
   grid-template-areas: "top top top" "rail stage insp" "dock dock dock"; padding-bottom: env(safe-area-inset-bottom); }
 .top { grid-area: top; } .rail { grid-area: rail; } .stage-area { grid-area: stage; } .inspector { grid-area: insp; } .dock { grid-area: dock; }
 
-/* tablet: the properties panel slides over the stage */
-.app[data-layout="tablet"] { grid-template-columns: var(--rail) minmax(0, 1fr); grid-template-areas: "top top" "rail stage" "dock dock"; }
-.app[data-layout="tablet"] .inspector { position: fixed; right: 0; top: var(--top); bottom: var(--dock-h); width: min(var(--insp-t, 340px), 90vw); z-index: 40; box-shadow: -12px 0 30px rgba(20,18,40,.16); transform: translateX(105%); transition: transform .2s; border-left: 1px solid var(--line); }
-.app[data-layout="tablet"].insp-open .inspector { transform: none; }
 
 /* phone (vertical): stage on top, tools in a strip, a dock with tabs below */
 .app[data-layout="phone"] { --top: 48px; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--top) minmax(0, 1fr) auto var(--dock-h); grid-template-areas: "top" "stage" "rail" "dock"; }
@@ -56,32 +52,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .app[data-layout="phone"] .top { gap: 4px; padding-left: 6px; padding-right: 6px; } .app[data-layout="phone"] .top .grp { gap: 2px; }
 .app[data-layout="phone"] .top .ib { width: 34px; } .app[data-layout="phone"] .top .spacer { display: none; }
 
-/* Big stage: hide the properties panel; the dock shrinks to play controls and the selected layers' timeline */
-.app.focus { grid-template-rows: 0 minmax(0, 1fr) var(--mini-h, 150px); }
-.app.focus .top { display: none; }
-.focusmenu { display: none; position: absolute; left: 10px; top: 10px; z-index: 5; width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 4px 16px rgba(20,18,40,.1); cursor: pointer; place-items: center; color: var(--ink); }
-.focusmenu svg { width: 20px; height: 20px; } .focusmenu:hover { color: var(--brand); border-color: var(--brand); }
-.app.focus .focusmenu { display: grid; }
-.app.focus .ctxbar { max-width: calc(100% - 130px); }
-.app[data-layout="phone"].focus .ctxbar { left: 58px; }
-.app.focus .framesbar { display: none !important; }
-.app.focus[data-layout="desktop"] { grid-template-columns: var(--rail) minmax(0, 1fr) 0; }
-.app.focus:not(.insp-open) .inspector { display: none; }
-/* Big stage with the properties panel open (I, or the Properties button by the play controls) */
-.app.focus.insp-open[data-layout="desktop"] { grid-template-columns: var(--rail) minmax(0, 1fr) var(--insp); }
-.app.focus[data-layout="tablet"] .inspector { top: 0; bottom: var(--mini-h, 150px); }
-.app[data-layout="phone"].focus.insp-open .dock-props { display: block !important; flex: 1; min-height: 0; overflow: auto; }
-.app[data-layout="phone"].focus.insp-open .tl, .app[data-layout="phone"].focus.insp-open .framesbar { display: none !important; }
-.app.focus .dock-tabs, .app.focus .dock-props { display: none !important; }
-.app.focus .tl { display: block !important; }
-/* Big stage, Frames mode: the drawing frames fill the small dock instead of the timeline */
-.app.focus[data-ftl="frames"] .tl { display: none !important; }
-.app.focus[data-ftl="frames"] .framesbar { display: flex !important; flex: 1; height: auto; border-bottom: 0; }
-.app.focus[data-ftl="frames"] .th { width: 112px; height: 72px; } .app.focus[data-ftl="frames"] .th.add { width: 60px; }
-.app[data-layout="phone"].focus[data-ftl="frames"] .th { width: 84px; height: 56px; }
 .seg.ftl button { padding: 4px 10px; font-size: 12.5px; }
-.app.focus .dock-grip { height: 6px; } /* big stage: drag to make the timeline taller */
-.app[data-layout="phone"].focus { grid-template-rows: 0 minmax(0, 1fr) auto var(--mini-h, 190px); }
 
 /* ============ top bar ============ */
 .top { display: flex; align-items: center; gap: 8px; padding: 0 10px; padding-top: env(safe-area-inset-top); background: var(--panel); border-bottom: 1px solid var(--line); min-width: 0; }
@@ -263,7 +234,7 @@ input[type=range] { accent-color: var(--brand); }
 .dock-props .inspector { display: block; border: 0; }
 
 .framesbar { height: 64px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 10px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
-.app:not(.focus):not([data-layout="phone"]) .framesbar[data-empty="1"] { display: none; } /* nothing with frames selected: the layer list gets the room */
+.app:not([data-layout="phone"]) .framesbar[data-empty="1"] { display: none; } /* nothing with frames selected: the layer list gets the room */
 .fb-hint { color: var(--ink-2); font-size: 12.5px; white-space: nowrap; }
 .fb-label { display: flex; flex-direction: column; min-width: 80px; max-width: 120px; }
 .fb-label b { font-weight: 600; font-size: 12.5px; } .fb-label span { font-size: 11.5px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -292,7 +263,7 @@ input[type=range] { accent-color: var(--brand); }
 .head-grip::after { content: ""; position: absolute; right: 3px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--line); }
 .head-grip:hover::after { background: var(--brand); } [data-touch="1"] .head-grip { width: 16px; }
 .tl-row.sel > .tl-head { background: var(--brand-soft); }
-.tl-row.msel > .tl-head { background: color-mix(in srgb, var(--brand-soft) 55%, var(--panel)); }
+.tl-row.msel > .tl-head { background: var(--brand-soft); }
 .tl-row.dragging { opacity: .55; pointer-events: none; }
 .tl-row.drop-in > .tl-head { box-shadow: inset 0 0 0 2px var(--brand); }
 .tl-row.drop-before { box-shadow: inset 0 2px 0 var(--brand); } .tl-row.drop-after { box-shadow: inset 0 -2px 0 var(--brand); }
@@ -317,14 +288,14 @@ input[type=range] { accent-color: var(--brand); }
 .crumbs b { display: inline-flex; align-items: center; gap: 5px; color: var(--c-shot); } .crumbs b svg { width: 16px; height: 16px; } .crumb-sep { color: var(--ink-2); }
 .endshade.start { right: auto; border-left: 0; border-right: 1.5px dashed color-mix(in srgb, var(--ink) 25%, transparent); }
 .clip.sel { background-color: color-mix(in srgb, var(--c) 34%, var(--panel)); border-color: var(--c); box-shadow: 0 0 0 1.5px var(--c); }
-.clip.msel { border-color: var(--c); } .clip.hid { opacity: .45; }
+.clip.msel { background-color: color-mix(in srgb, var(--c) 34%, var(--panel)); border-color: var(--c); box-shadow: 0 0 0 1.5px var(--c); } .clip.hid { opacity: .45; } /* every selected clip looks selected, not only the last one */
 .cl-name { font-size: 11.5px; font-weight: 600; padding: 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .cl-badge { font-size: 10.5px; font-weight: 500; padding: 1px 6px; border-radius: 99px; background: color-mix(in srgb, var(--c) 30%, var(--panel)); margin-right: 6px; white-space: nowrap; pointer-events: none; }
 .h { position: absolute; top: 0; bottom: 0; width: 10px; cursor: ew-resize; z-index: 2; }
 [data-touch="1"] .h { width: 16px; }
 .h.l { left: 0; } .h.r { right: 0; }
 .h::after { content: ""; position: absolute; top: 25%; bottom: 25%; left: 3px; width: 3px; border-radius: 2px; background: var(--c); opacity: 0; }
-.clip:hover .h::after, .clip.sel .h::after { opacity: .7; }
+.clip:hover .h::after, .clip.sel .h::after, .clip.msel .h::after { opacity: .7; }
 .kf { position: absolute; bottom: 3px; width: 11px; height: 11px; margin-left: -6px; transform: rotate(45deg); background: var(--c); border: 2px solid var(--panel); border-radius: 2px; cursor: ew-resize; z-index: 3; }
 [data-touch="1"] .kf { width: 14px; height: 14px; margin-left: -7px; }
 .kf.ksel, .sk.ksel { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--hot); z-index: 4; }
@@ -484,9 +455,6 @@ input.pv[type=checkbox] { width: 14px; height: 14px; accent-color: var(--brand);
 .rc-ic svg { width: 18px; height: 18px; display: block; } .rc-name { flex: 1; } .rc-pad { width: 28px; }
 .rc-sep { width: 18px; border-top: 2px solid var(--line); }
 .f.locked { opacity: .5; }
-.app.focus .crumbs { display: none; }
-.app[data-layout="phone"].focus .tc small { display: none; }
-.app[data-layout="phone"].focus .transport .btn span { display: none; }
 /* cut clips and the Cut tool */
 .clip.part { border-radius: 6px; } .clip.psel { box-shadow: 0 0 0 2px var(--hot); }
 .tl.razor .clip, .tl.razor .clip * { cursor: var(--cut-cursor, crosshair); } .tl.razor .clip:hover { outline: 1px dashed color-mix(in srgb, var(--hot) 60%, transparent); outline-offset: -1px; }
@@ -886,11 +854,6 @@ label.chk.off { opacity: .5; cursor: not-allowed; }
 .logo-caret { position: absolute; right: -5px; bottom: -4px; width: 13px; height: 13px; border-radius: 50%; background: var(--panel); color: var(--ink); display: grid; place-items: center; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
 .logo-caret svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .tb-ix span { margin-left: 4px; }
-/* ---------- big stage: edit / preview, simple tools */
-.stage-modes { position: absolute; top: 10px; right: 10px; z-index: 6; display: flex; align-items: center; gap: 6px; padding: 4px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(20,18,40,.12); }
-.stage-modes[hidden] { display: none; }
-.app.previewing .rail, .app.previewing .ctxbar, .app.previewing #ovl, .app.previewing .dock, .app.previewing .focusmenu, .app.previewing .zoombadge { display: none !important; }
-.app.previewing { --rail: 0px; --dock-h: 0px; --mini-h: 0px; }
 .tool.simple-more { color: var(--brand); }
 /* controller points editor */
 .pt-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
@@ -939,9 +902,7 @@ label.chk.off { opacity: .5; cursor: not-allowed; }
 .insp-grip { grid-area: insp; justify-self: start; width: 8px; margin-left: -4px; cursor: ew-resize; touch-action: none; z-index: 5; position: relative; }
 .insp-grip::after { content: ""; position: absolute; top: 50%; left: 2px; width: 4px; height: 40px; margin-top: -20px; border-radius: 2px; background: transparent; }
 .insp-grip:hover::after, .insp-grip.on::after { background: var(--brand); }
-.app[data-layout="phone"] .insp-grip, .app.focus:not(.insp-open) .insp-grip, .app.player .insp-grip { display: none; }
-.app[data-layout="tablet"] .insp-grip { display: none; position: fixed; top: var(--top); bottom: var(--dock-h); right: min(var(--insp-t, 340px), 90vw); margin: 0 -4px 0 0; z-index: 41; }
-.app[data-layout="tablet"].insp-open .insp-grip { display: block; }
+.app[data-layout="phone"] .insp-grip, .app.player .insp-grip { display: none; }
 .inspector * { max-width: 100%; }
 .inspector .row > *, .inspector .fld, .inspector label { min-width: 0; }
 
@@ -1390,7 +1351,6 @@ body.ts-open .toast { z-index: 930; }
 .stage-area.am-edit:not(.rec) { box-shadow: inset 0 0 0 3px #8B5CF6; } .stage-area.am-seq:not(.rec) { box-shadow: inset 0 0 0 3px #14B8A6; }
 .stage-area.am-edit::before, .stage-area.am-seq::before { content: attr(data-am); position: absolute; left: 10px; bottom: 10px; z-index: 3; padding: 3px 10px; border-radius: 7px; font-size: 12px; font-weight: 600; color: #fff; background: #8B5CF6; pointer-events: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stage-area.am-seq::before { background: #14B8A6; }
-.app.previewing .actmode, .app.previewing .stage-area::before { display: none; }
 /* the screen's own animation (neutral) and a controller's timeline (amber) */
 .dock.am-main .actmode { background: var(--panel2, rgba(0,0,0,.03)); color: var(--ink); border: 1px solid var(--line, rgba(0,0,0,.1)); }
 .dock.am-ctl .actmode { background: color-mix(in srgb, #F59E0B 15%, var(--panel)); color: color-mix(in srgb, #B45309 80%, var(--ink)); border: 1px solid color-mix(in srgb, #F59E0B 50%, transparent); }
@@ -1424,3 +1384,4 @@ body.ts-open .toast { z-index: 930; }
 .cp-t small { font-weight: 400; color: var(--ink-2); }
 .mi-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.2); flex: none; }
 .cp-t.gc-t { display: flex; align-items: center; justify-content: space-between; } .cp-t.gc-t .gc-edit { width: 22px; height: 22px; margin: -4px -2px -4px 0; } .cp-t.gc-t .gc-edit svg { width: 13px; height: 13px; }
+.pxw { display: inline-flex; align-items: center; gap: 6px; } .pxw input { width: 52px; } #inspector .pxw { margin: 2px 0 4px; } #inspector .pxw .u { color: var(--ink-2); font-size: 12px; }

@@ -135,7 +135,7 @@ Your work is autosaved in the browser. Use **Save project** (Ctrl+S) to get a `.
 #### First steps
 1. Click the logo at the top left, choose **Tutorials…** and start with **Drawing: brush and eraser**, **Frame by frame** and **Keyframes and tweens**.
 2. Or pick **Examples** from the same menu and press Space to play.
-3. Press **F** for the big stage. The small **?** buttons explain a panel.
+3. The small **?** buttons explain a panel. On a phone or a tablet the editor opens in its touch studio.
 
 ### Documentation
 

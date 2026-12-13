@@ -16,7 +16,7 @@
   function strokeDown(P, erase, e, fill) {
     if (SB.mirror.down(P)) return; // the mirror line's handles
     if (S.brushMode === 'fill') S.brushMode = 'free'; // the brush's old Fill mode is the Fill brush tool now
-    const sel = tree.sel(), o = sel && SB.types.get(sel.type).frames && !tree.locked(sel) && !tree.hidden(sel) ? sel : SB.tool.drawTarget(null, true);
+    const sel = tree.sel(), o = sel && SB.types.get(sel.type).frames && !tree.locked(sel) && !tree.hidden(sel) && !(SB.rigLib && SB.rigLib.isInstance(sel)) ? sel : SB.tool.drawTarget(null, true);
     if (!erase) SB.frames.autoFrame(o); // Auto key on a frame library: a new frame where there is no keyframe
     const sp = SB.tool.space(o), l = sp.toLocal(P);
     const st = { s: U.r1((erase ? S.eraser : S.brush.size) / sp.ws), pts: [U.r1(l.x), U.r1(l.y)] };
@@ -39,6 +39,7 @@
   function strokeMove(e) {
     const d = SB.tool.drag; if (d && d.kind === 'mirror') return SB.mirror.move(SB.view.toProj(e), e); if (!d || d.kind !== 'stroke') return;
     if (e.shiftKey) return straightLine(d, e);
+    { const pq = SB.persp && SB.persp.snap(d, SB.view.toProj(e)); if (pq) return straightLine(d, e, pq); } // Snap to perspective: straight toward a vanishing point
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e], o = steady(d.st), k = 1 - o.smooth * 0.88, rope = o.stab ? o.rope / (SB.view.k() * d.sp.ws) : 0;
     for (const ev of (evs.length ? evs : [e])) {
       const q = SB.view.toProj(ev), l = d.sp.toLocal(q); d.raw = l;
@@ -54,8 +55,8 @@
   }
   /** Shift while drawing: the stroke becomes a straight line from where it started, level or upright.
       Let go of Shift to carry on freehand from the line's end. */
-  function straightLine(d, e) {
-    const q = SB.tool.straight(d.p0, SB.view.toProj(e), e), a = d.sp.toLocal(d.p0), b = d.sp.toLocal(q);
+  function straightLine(d, e, q0) {
+    const q = q0 || SB.tool.straight(d.p0, SB.view.toProj(e), e), a = d.sp.toLocal(d.p0), b = d.sp.toLocal(q);
     const n = Math.max(1, Math.ceil(Math.hypot(q.x - d.p0.x, q.y - d.p0.y) / 4)), pts = []; // a point every few pixels, so textured brushes look the same as freehand
     for (let i = 0; i <= n; i++) { if (d.sp.warped) { const l = d.sp.toLocal({ x: d.p0.x + (q.x - d.p0.x) * i / n, y: d.p0.y + (q.y - d.p0.y) * i / n }); pts.push(U.r1(l.x), U.r1(l.y)); } // on a bent layer: straight where you see it
       else pts.push(U.r1(a.x + (b.x - a.x) * i / n), U.r1(a.y + (b.y - a.y) * i / n)); }
@@ -95,7 +96,7 @@
   }
   // Ctrl-drag with the Brush or Eraser trims loose line ends back to where they cross other lines (js/tools/trim.js)
   const trimming = () => SB.tool.drag && SB.tool.drag.kind === 'trim';
-  function trimDown(P) { const sel = tree.sel(), o = sel && SB.types.get(sel.type).frames && !tree.locked(sel) && !tree.hidden(sel) ? sel : SB.tool.drawTarget(P, false); if (!o) return SB.toast('Select a drawing to trim its lines.'); SB.trim.down(P, o); }
+  function trimDown(P) { const sel = tree.sel(), o = sel && SB.types.get(sel.type).frames && !tree.locked(sel) && !tree.hidden(sel) && !(SB.rigLib && SB.rigLib.isInstance(sel)) ? sel : SB.tool.drawTarget(P, false); if (!o) return SB.toast('Select a drawing to trim its lines.'); SB.trim.down(P, o); }
   SB.tools.add({
     id: 'brush', label: 'Brush', icon: 'brush', key: 'B', tip: 'Draw freehand. Hold Ctrl and drag across loose ends to trim them', cursor: 'none',
     down: (P, e) => SB.trim.is(e) ? trimDown(P) : strokeDown(P, false, e), move: (P, e) => trimming() ? SB.trim.move(P) : strokeMove(e), up: () => trimming() ? SB.trim.up() : strokeUp(), cancel: () => SB.revert(),

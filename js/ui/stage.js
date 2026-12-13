@@ -25,7 +25,7 @@
       const s = Math.max(0.01, Math.min((r.width - pad * 2) / p.w, (r.height - pad * 2) / p.h));
       const cw = Math.max(20, Math.floor(p.w * s * v.z)), ch = Math.max(20, Math.floor(p.h * s * v.z));
       doc.style.width = cw + 'px'; doc.style.height = ch + 'px'; V.apply();
-      const dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr));
+      const dpr = Math.min(2, window.devicePixelRatio || 1) * (S.playing ? S.playRes || 1 : 1), W = Math.max(1, Math.round(r.width * dpr)), H = Math.max(1, Math.round(r.height * dpr));
       if (stage.width !== W || stage.height !== H) { stage.width = W; stage.height = H; }
       const zb = U.$('#zoomPct'); if (zb) zb.textContent = Math.round(v.z * 100) + '%';
       SB.dirty();
@@ -83,7 +83,7 @@
   const PAINT = ['pixel', 'brush', 'fillbrush', 'eraser', 'pen', 'smooth', 'width', 'pull']; // tools whose small moves are strokes
   function bindPointers() {
     wrap.addEventListener('pointerdown', e => {
-      if (S.exporting || e.target.closest('.zoombadge,.ctxbar,.empty,.txed,.pop,.menu,.focusmenu,.edit-bar,.tmpl-pill,.stage-modes,.tui-tools,.tui-coach,.tui-unhide')) return;
+      if (S.exporting || e.target.closest('.zoombadge,.ctxbar,.empty,.txed,.pop,.menu,.edit-bar,.tmpl-pill,.tui-tools,.tui-coach,.tui-unhide')) return;
       const TU = SB.tui; if (e.pointerType === 'pen' && TU) TU.sawPen();
       if (e.pointerType === 'touch' && [...pointers.values()].some(p => p.type === 'pen')) return; // the pen is drawing: a hand resting on the screen does nothing
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
@@ -141,14 +141,14 @@
     wrap.addEventListener('pointerleave', e => { if (S.ixPlay) SB.ix.pointer('move', { x: -1e6, y: -1e6 }, e); if (e.pointerType === 'mouse' && !routed) { S.hover = null; SB.dirty(); } });
     wrap.addEventListener('dblclick', e => { if (!e.target.closest('.ctxbar,.zoombadge,.tui-tools,.tui-coach,.tui-unhide')) SB.tool.dbl(V.toProj(e), e); });
     wrap.addEventListener('contextmenu', e => {
-      e.preventDefault(); if (e.target.closest('.ctxbar,.zoombadge,.tui-tools,.tui-coach,.tui-unhide,.stage-modes,.focusmenu,.pop,.menu') || performance.now() - lastMenu < 800) return;
+      e.preventDefault(); if (e.target.closest('.ctxbar,.zoombadge,.tui-tools,.tui-coach,.tui-unhide,.pop,.menu') || performance.now() - lastMenu < 800) return;
       clearTimeout(longT); downInfo = null; if (routed) { SB.tool.cancel(); routed = false; } lastMenu = performance.now(); SB.menu.rightClick(); SB.tool.contextMenu(e);
     });
     U.$('#zoomBadge').addEventListener('click', e => { const b = e.target.closest('[data-z]'); if (!b) return; if (b.dataset.z === 'fit') V.reset(); else V.zoomCenter(b.dataset.z === 'in' ? 1.25 : 0.8); });
     syncSnap();
   }
   // ---------- snapping and alignment guides: one switch for layers and screens
-  // the switch itself sits in the top bar next to Undo / Redo (js/ui/shell.js), and in the Big stage menu
+  // the switch itself sits in the top bar next to Undo / Redo (js/ui/shell.js)
   function syncSnap() { SB.invalidate('top'); }
   SB.snapToggle = (v = !S.snap) => { S.snap = v; syncSnap(); SB.prefs.save(); SB.invalidate('ctxbar'); SB.toast(v ? 'Snapping and guides on.' : 'Snapping and guides off. Hold Alt to switch them for one drag.'); };
   function bindWheel() {

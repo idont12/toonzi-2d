@@ -342,11 +342,14 @@
     async open(pre) {
       if (S.recording) SB.record.stop(); SB.time.pause(); Sc.ensure(); Sc.sync(); await probe();
       const p = S.project, act = Sc.active();
-      const o = Object.assign({ kind: 'video', morphSteps: 3, lineFrames: 8, vfmt: 'mp4', ifmt: 'png', scale: p.w * p.h > 2.5e6 ? 0.5 : 1, fps: p.fps >= 1 && p.fps <= 240 ? p.fps : 24, quality: 0.14, iq: 0.85, trV: false, trI: true, cols: 0, json: true, combine: false, svgLoop: true, svgStart: 'click' }, lastOpts);
-      o.screens = [act.id]; // starts on the screen you worked on last
+      // starts as you last exported this project (S.doc.exp, saved with it), else as you last exported this session
+      const last = S.doc.exp && S.doc.exp.kind ? S.doc.exp : lastOpts;
+      const o = Object.assign({ kind: 'video', morphSteps: 3, lineFrames: 8, vfmt: 'mp4', ifmt: 'png', scale: p.w * p.h > 2.5e6 ? 0.5 : 1, fps: p.fps >= 1 && p.fps <= 240 ? p.fps : 24, quality: 0.14, iq: 0.85, trV: false, trI: true, cols: 0, json: true, combine: false, svgLoop: true, svgStart: 'click' }, U.deep(last));
+      const had = (last.screens || []).filter(id => S.screens.some(s => s.id === id));
+      o.screens = had.length ? had : [act.id]; // the screens you exported last time (still there), else the one you worked on last
       if (p.expMorph != null) o.morphSteps = p.expMorph; // the project's default morph frames (set in this dialog, kept with the project)
       if (o.kind === 'fbx') o.kind = 'blender';
-      const tgt = SB.targets ? SB.targets.get() : 'video'; if (tgt !== 'video' && (!lastOpts.kind || lastOpts.target !== tgt)) o.kind = KIND_OF_TARGET[tgt] || o.kind; o.target = tgt; if (o.html == null) o.html = true;
+      const tgt = SB.targets ? SB.targets.get() : 'video'; if (tgt !== 'video' && (!last.kind || last.target !== tgt)) o.kind = KIND_OF_TARGET[tgt] || o.kind; o.target = tgt; if (o.html == null) o.html = true;
       if (pre && pre.kind) o.kind = pre.kind;
       if (ENGINE[o.kind] && S.screens.length > 1 && o.allEngine !== false) o.screens = S.screens.map(s => s.id); // all screens: one animation each
       // a format only takes screens that can be exported to it: made for it, or using nothing it can't show
@@ -420,10 +423,12 @@
       const body = h('div.exp'), bar = h('div.bar', null, h('i')), status = h('p.hint'), prog = (f, msg) => { bar.firstChild.style.width = Math.round(U.clamp(f, 0, 1) * 100) + '%'; if (msg) status.textContent = msg; };
       const go = W.btn('Export', async () => {
         Object.assign(lastOpts, o); delete lastOpts.screens;
+        try { S.doc.exp = JSON.parse(JSON.stringify(o)); SB.project.saveSoon(); } catch (e) { /* not worth stopping the export */ } // this project opens Export like this next time
         const list = jobs(), proj = U.slug(p.name), sep = list.length > 1, files = [], baked = new Set(), still = new Set(); let note = '', linked = null, done = null;
         if (o.toProject && (o.kind === 'unity' || o.kind === 'godot') && SB.gameLink && SB.gameLink.supported()) { // straight into the game project: get the folder while this is still a click
           try { linked = await SB.gameLink.ready(o.kind); } catch (e) { if (e && e.name === 'AbortError') return; SB.toast(e.message || String(e)); return; } if (!linked) return; }
         bar.hidden = false; status.textContent = ''; body.replaceChildren(bar, status); go.hidden = true; cancel.textContent = 'Stop'; S.exporting = true; S.cancelExport = false; S.playing = false; SB.media.pauseAll();
+        Sc.sync(); const refs = S.screens.flatMap(sc => SB.tree.all(sc.objects || [])).filter(x => x.refOnly && !x.hidden); refs.forEach(x => { x.hidden = true; }); // reference layers stay out of every export
         try {
           for (let j = 0; j < list.length; j++) {
             const job = list[j], name = (Sc.many() || job.act) && !job.engine ? `${proj}-${U.slug(job.name)}` : proj, sub = (f, msg) => prog((j + f) / list.length, (sep ? `${job.name}: ` : '') + (msg || ''));
@@ -451,7 +456,7 @@
           go.hidden = false; go.textContent = 'Export again';
         }
         catch (e) { console.error(e); bar.hidden = true; status.textContent = e === 'cancel' ? 'Export stopped.' : 'Export failed: ' + (e && e.message ? e.message : e); go.hidden = false; go.textContent = 'Try again'; }
-        finally { S.exporting = false; S.cancelExport = false; cancel.textContent = 'Close'; SB.media.sync(false, true); SB.dirty(); }
+        finally { refs.forEach(x => { delete x.hidden; }); S.exporting = false; S.cancelExport = false; cancel.textContent = 'Close'; SB.media.sync(false, true); SB.dirty(); }
       }, { cls: 'primary' });
       const cancel = h('button.btn.ghost', { type: 'button', onclick: () => { if (S.exporting) { S.cancelExport = true; status.textContent = 'Stopping…'; } else dlg.close(); } }, 'Cancel');
 

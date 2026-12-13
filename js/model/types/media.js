@@ -90,7 +90,7 @@
     id: 'video', label: 'Video', icon: 'video', color: '--c-video', visual: true, frames: true, fx: true,
     defaults: () => ({ w: 960, h: 540, keepAspect: true, inPoint: 0, volume: 1 }),
     bounds: box,
-    draw(c, o) { const el = SB.media.elementFor(o); if (el && el.readyState >= 2) c.drawImage(el, -o.w / 2, -o.h / 2, o.w, o.h); else placeholder(c, o, SB.media.get(o.mediaId) ? 'Loading video' : 'Missing video'); },
+    draw(c, o) { const f = SB.media.frameOf ? SB.media.frameOf(o) : null; if (f) c.drawImage(f, -o.w / 2, -o.h / 2, o.w, o.h); else placeholder(c, o, SB.media.get(o.mediaId) ? 'Loading video' : 'Missing video'); }, // the last frame stays up while it seeks
     props: o => [['w', 'Width'], ['h', 'Height'], ['volume', 'Volume %'], ['speed', 'Speed %'], ['showAt', 'Held frame (s)']].concat(o.tracks && o.tracks.paused ? [['paused', 'Paused']] : []),
     /** Playback (speed, holding a frame, picking which frame shows) and sound, for video and audio layers. */
     mediaFields(o) {

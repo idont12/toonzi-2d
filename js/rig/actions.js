@@ -8,6 +8,10 @@
    by layer key (o.link || o.id, so copies made from templates and saved objects match).
    The screen's first action is its Main timeline (main: true): what the screen did before it had actions. The bar above
    the timeline says whether you are on it or editing an action, and takes you back to it (A.toMain).
+   Drawing and Pixel art layers keep their own drawings in each action (act.frames = { layerKey: frames }, act.fplay =
+   { layerKey: [play, fps] }): a drawing added, changed or removed in one action stays in it, and each action's Frame keys
+   point at its own frames. A new action starts with a copy of the drawings; a layer made later is blank in the actions
+   made before it; an older project's actions get a copy the first time (FRAMED, A.load).
    An owner is the screen (S.project, id '@screen') or a rig. Exports: Unity and Godot make one animation per action
    (next to one per screen, so both ways work), Blender one FBX per action. SB.actions.during() puts an action on for a
    moment while exporting. */
@@ -18,6 +22,8 @@
   const isScr = ow => ow === S.project || ow === SCR;
   const has = ow => !!(ow && ow.actions && ow.actions.list && ow.actions.list.length);
   const fixedType = m => m.parts || m.type === 'video' || m.type === 'audio';
+  const FRAMED = m => (m.type === 'draw' || m.type === 'pixels') && !(SB.rigLib && SB.rigLib.isInstance(m)); // layers whose drawings belong to each action (a Library instance's come from its master)
+  const blankFrame = m => m.type === 'pixels' ? { strokes: [], px: {} } : { strokes: [] };
 
   /** The layers of a rig: the rig, what moves with it, and what is inside those. */
   function rigMembers(rig) {
@@ -67,19 +73,25 @@
     },
     /** Keep the live keyframes (and, for the screen, clip times) in the current action (before switching away from it). */
     store(ow) {
-      ow = A.owner(ow); const a = A.current(ow); if (!a) return; a.tracks = {}; const scr = isScr(ow); if (scr) a.clips = {};
-      members(ow).forEach(m => { const k = keyOf(m); if (m.tracks && Object.keys(m.tracks).length) a.tracks[k] = U.deep(m.tracks); if (scr) a.clips[k] = [m.start || 0, m.dur]; });
+      ow = A.owner(ow); const a = A.current(ow); if (!a) return; a.tracks = {}; a.frames = {}; a.fplay = {}; const scr = isScr(ow); if (scr) a.clips = {};
+      members(ow).forEach(m => { const k = keyOf(m); if (m.tracks && Object.keys(m.tracks).length) a.tracks[k] = U.deep(m.tracks); if (scr) a.clips[k] = [m.start || 0, m.dur];
+        if (FRAMED(m) && m.frames) { a.frames[k] = m.frames; a.fplay[k] = [m.play, m.fps]; } }); // the drawings themselves (the next action loads its own)
       a.dur = S.project.duration;
     },
     load(ow, act) {
       ow = A.owner(ow); const scr = isScr(ow);
-      members(ow).forEach(m => { const k = keyOf(m); m.tracks = U.deep((act.tracks || {})[k] || {}); const c = scr && act.clips && act.clips[k]; if (c) { m.start = c[0]; m.dur = c[1]; } });
+      members(ow).forEach(m => { const k = keyOf(m); m.tracks = U.deep((act.tracks || {})[k] || {}); const c = scr && act.clips && act.clips[k]; if (c) { m.start = c[0]; m.dur = c[1]; }
+        if (!FRAMED(m)) return;
+        if (act.frames && act.frames[k]) { m.frames = act.frames[k]; const fp = act.fplay && act.fplay[k]; if (fp) { if (fp[0] !== undefined) m.play = fp[0]; if (fp[1] !== undefined) m.fps = fp[1]; } }
+        else if (act.frames) { m.frames = [blankFrame(m)]; } // made after this action was left: nothing drawn here yet
+        else m.frames = U.deep(m.frames || [blankFrame(m)]); // an older project: this action gets its own copy of the drawings
+      });
     },
     /** Show and edit another action. */
     switchTo(ow, id, quiet) {
       if (S.project.ctlEdit && SB.controls) SB.controls.tlDone(true); // a controller's timeline is open: close it first (its keys are not an action's)
       ow = A.owner(ow); const a = A.of(ow); if (!a) return; const next = a.list.find(x => x.id === id); if (!next || a.cur === id) return;
-      SB.tracks.dropPending && SB.tracks.dropPending(); A.store(ow); a.cur = id; A.load(ow, next); delete next.tracks; delete next.clips; setLen(ow, next.dur);
+      SB.tracks.dropPending && SB.tracks.dropPending(); A.store(ow); a.cur = id; A.load(ow, next); delete next.tracks; delete next.clips; delete next.frames; delete next.fplay; setLen(ow, next.dur); S.frameOverride = null;
       S.selKeys.clear(); tree.reindex(); SB.time.set(0); SB.commit(); SB.invalidate();
       if (!quiet) SB.toast(`${A.nameOf(ow)}: ${next.name} (${U.r2(next.dur)}s). Its keyframes are in the timeline now.`);
     },
@@ -95,6 +107,7 @@
       A.store(ow); const act = { id: 'ac' + U.uid(), name: name || `Action ${a.list.length + 1}`, dur: cur ? cur.dur : S.project.duration,
         tracks: mode === 'copy' ? U.deep(cur.tracks || {}) : scr ? A.poseAtStart(ow) : {} };
       if (scr && cur && cur.clips) act.clips = U.deep(cur.clips);
+      if (cur) { act.frames = {}; act.fplay = {}; members(ow).forEach(m => { if (FRAMED(m) && m.frames) { const k = keyOf(m); act.frames[k] = U.deep(m.frames); act.fplay[k] = [m.play, m.fps]; } }); } // a copy of the drawings to change freely
       a.list.push(act); A.switchTo(ow, act.id, true); if (quiet) return act;
       SB.toast(`${act.name} added to ${A.nameOf(ow)}${mode === 'copy' ? ' as a copy of ' + cur.name : scr ? ', starting from the first pose of ' + cur.name : ''}. Animate it here; switch actions in the timeline bar or the panel.`);
       return act;
@@ -137,9 +150,9 @@
     async during(ownerId, actId, fn) {
       const ow = A.owner(ownerId), a = A.of(ow); if (!a || a.cur === actId) return fn();
       const act = a.list.find(x => x.id === actId); if (!act) return fn();
-      const scr = isScr(ow), ms = scr ? tree.all() : members(ow), keep = ms.map(m => [m, m.tracks, m.start, m.dur]), dur0 = S.project.duration, fixed = S.project.fixedLen;
+      const scr = isScr(ow), ms = scr ? tree.all() : members(ow), keep = ms.map(m => [m, m.tracks, m.start, m.dur, m.frames, m.play, m.fps]), dur0 = S.project.duration, fixed = S.project.fixedLen;
       A.load(ow, act); setLen(ow, act.dur); SB.bump();
-      try { return await fn(); } finally { keep.forEach(([m, t, st, d]) => { m.tracks = t; m.start = st; m.dur = d; }); S.project.duration = dur0; S.project.fixedLen = fixed; SB.bump(); }
+      try { return await fn(); } finally { keep.forEach(([m, t, st, d, fr, pl, fps]) => { m.tracks = t; m.start = st; m.dur = d; if (fr !== undefined) m.frames = fr; if (pl !== undefined) m.play = pl; if (fps !== undefined) m.fps = fps; }); S.project.duration = dur0; S.project.fixedLen = fixed; SB.bump(); }
     },
     /** A menu of the actions: switch, add, rename, duplicate, delete. */
     menuItems(ow) {

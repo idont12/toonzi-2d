@@ -102,6 +102,12 @@
     return h('div.paint' + (on ? '' : '.off'), null, FL.keyButton(o, k), sw, hash, hex,
       onK ? W.iconBtn(on ? 'eye' : 'eyeOff', on ? `Hide the ${label.toLowerCase()}` : `Show the ${label.toLowerCase()}`, () => { tree.selected().filter(x => x.type === o.type).forEach(x => x[onK] = !on); SB.commit(); }, 'sm') : null);
   }
+  /** A square-by-square shape's outline width, in the screen's pixels (0 = none). */
+  function pxStroke(o) {
+    const cs = SB.pixel.size().cs, get = x => Math.round((x.strokeW || 0) / cs);
+    const el = W.num(get(o), { min: 0, max: 32, step: 1, label: 'Outline width in pixels', change: v => { tree.selected().concat(o).filter(x => x.type === 'shape').forEach(x => { x.strokeW = U.r2(U.clamp(Math.round(v), 0, 32) * cs); }); SB.commit(); } });
+    return h('label.pxw', { title: 'How many pixels thick the outline is (0 = none)' }, h('span', null, 'Width'), el, h('span.u', null, 'pixels'));
+  }
   /** Shape, laid out like Figma: the kind as icons, W and H, Fill and Stroke rows. */
   function shapeSection(o) {
     const kinds = h('div.kinds', null, Object.entries(SB.SHAPES).map(([k, v]) => h('button' + (o.shape === k ? '.on' : ''), { type: 'button', title: v, 'aria-label': v, html: SB.icon(SB.SHAPE_ICONS[k]), onclick: () => { tree.selected().filter(x => x.type === 'shape').forEach(x => x.shape = k); SB.commit(); } })));
@@ -110,7 +116,7 @@
       o.shape === 'round' ? [subh('Corners'), FL.row(o, { k: 'radius', label: 'Round %', type: 'range', min: 0, max: 50, anim: true, single: true })] : null,
       SB.hasSides(o) ? [subh(o.shape === 'star' ? 'Points' : 'Corners'), sidesRow(o)] : null,
       subh('Fill'), paintRow(o, 'fill', 'Fill', 'fillOn'),
-      subh('Stroke'), paintRow(o, 'stroke', 'Stroke'), h('div.g2', null, cfield(o, 'strokeW', '≡', { title: 'Stroke width', unit: 'px' })),
+      subh('Stroke'), paintRow(o, 'stroke', 'Stroke'), o.pxArt && SB.pixel && SB.pixel.on() ? pxStroke(o) : h('div.g2', null, cfield(o, 'strokeW', '≡', { title: 'Stroke width', unit: 'px' })),
       SB.pixel && SB.pixel.on() ? FL.row(o, { k: 'pxArt', label: '', type: 'check', text: 'Square by square (crisp pixels)', help: ['On: drawn on the screen’s own pixels, crisp, with its outline along the inside of the edge (Outline width in pixels).', 'Off: a smooth shape that the pixel art screen turns into pixels.'] }) : null,
       h('div.row.btns', null, W.btn('Convert to editable path', () => SB.ops.shapeToPath(o), { cls: 'sm ghost' }))], { key: 'shape' });
   }
@@ -155,8 +161,8 @@
     const d = SB.effects.get(e.type), on = TR.now(o, `fx:${e.id}:on`);
     const same = o.effects.filter(x => x.type === e.type), name = same.length > 1 ? `${d.label} ${same.indexOf(e) + 1}` : d.label;
     const chk = W.check(on, name, v => { TR.set(o, `fx:${e.id}:on`, v); tree.others(o).forEach(x => (x.effects || []).filter(y => y.type === e.type).forEach(y => y.on = v)); SB.commit(); });
-    const rows = Object.entries(d.params).map(([k, p]) => p.options
-      ? FL.row(o, { label: p.label, type: 'select', options: p.options, get: () => e[k] ?? p.def, set: (x, v) => (x === o ? [e] : (x.effects || []).filter(y => y.type === e.type)).forEach(y => y[k] = v) })
+    const rows = Object.entries(d.params).filter(([, p]) => !p.show || p.show(e)).map(([k, p]) => p.options
+      ? FL.row(o, { label: p.label, type: 'select', options: p.options, get: () => e[k] ?? p.def, set: (x, v) => { (x === o ? [e] : (x.effects || []).filter(y => y.type === e.type)).forEach(y => y[k] = v); if (Object.values(d.params).some(q => q.show)) SB.invalidate('inspector'); } }) // rows that show for some choices only: redraw
       : p.type === 'color' ? FL.row(o, { k: `fx:${e.id}:${k}`, label: p.label, type: 'color', anim: true, single: true })
       : FL.row(o, { k: `fx:${e.id}:${k}`, label: p.label, type: 'range', min: p.min, max: p.max, step: p.step, anim: true, single: true }));
     const lost = !SB.fx.usable(d), warned = !lost && SB.fx.warned(d); // the project's target can't carry it (not exported), or only drawn into pictures (yellow)
@@ -203,9 +209,9 @@
   function tmplRow(s) {
     const T = SB.templates; if (!T || !s || s.editOf) return null; const m = T.of(s);
     if (s.tmpl) { const n = T.children(s).length;
-      return [h('p.hint', null, `Template “${s.tmpl.name}”. ${n ? `${n} screen${n > 1 ? 's are' : ' is'} made from it. Press Update to send your changes there; each keeps its own animation.` : 'Add a screen › From template to make an animation from it.'}`),
-        h('div.row.btns', null, n ? W.btn(T.stale(s) ? `Update ${n} screen${n > 1 ? 's' : ''}` : 'Copies are up to date', () => T.push(s), { cls: 'sm' + (T.stale(s) ? ' primary' : ' ghost'), icon: 'library' }) : null, W.btn('Stop being a template', () => T.unmake(s), { cls: 'sm ghost' }))]; }
-    if (m) return h('p.hint', null, `Made from the template ${m.tmpl.name} (${m.name}). Its layers follow every change there and can't be deleted here; animate them and add your own layers freely.`);
+      return [h('p.hint', null, `Template “${s.tmpl.name}”. ${n ? `${n} screen${n > 1 ? 's are' : ' is'} made from it. Every change here reaches them at once (new and deleted layers, text, colors, sizes…), except a value a screen changed itself: that stays its own. Each keeps its own animation.` : 'Add a screen › From template to make an animation from it.'}`),
+        h('div.row.btns', null, W.btn('Stop being a template', () => T.unmake(s), { cls: 'sm ghost' }))]; }
+    if (m) return h('p.hint', null, `Made from the template ${m.tmpl.name} (${m.name}). Its layers follow every change there, except the values you change here (they stay this screen's own; right-click a layer › Follow the template again to drop them). They can't be deleted here; animate them and add your own layers freely.`);
     return h('div.row.btns', null, W.btn('Save as screen template', () => T.make(s), { cls: 'sm', icon: 'library', title: 'New screens can start from this one; changes here reach them all' }));
   }
   function project() {

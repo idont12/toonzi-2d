@@ -77,7 +77,7 @@ node tools/toonzi.mjs serve 8080        # or: python3 -m http.server 8080
     "fps": 24, "duration": 4,           // frames a second (1–240), length in seconds
     "bg": "#E8F4FF",                    // background color
     "target": "video",                  // what it's for: "video" (default), "web" (interactive), "game", "blender"
-    "pixel": { "on": true, "w": 160 }   // optional: a pixel art screen 160 pixels across
+    "pixel": { "on": true, "w": 160 }   // optional: a pixel art screen 160 pixels across (at most the screen's width; a 16×16 screen with w 16 is 16×16 pixels)
   },
   "objects": [ /* layers, FRONT FIRST: the first one is drawn on top */ ]
 }
@@ -86,7 +86,7 @@ node tools/toonzi.mjs serve 8080        # or: python3 -m http.server 8080
 Global colors (a named palette for the whole project; in the editor, changing one changes every place that uses that exact color, on every screen): top-level `"doc": { "colors": [{ "id": "gc1", "name": "Brand pink", "c": "#FF4F8B" }] }`. Use the same hex in the layers.
 
 Several animations of the same layers (idle, walk, jump…): give the screen **actions**. Each one has its own keyframes for every layer; the layers' own `tracks` are the current action, the others list theirs by layer id:
-`"project": { …, "actions": { "cur": "idle", "list": [{ "id": "idle", "name": "Idle", "dur": 2 }, { "id": "jump", "name": "Jump", "dur": 1.2, "tracks": { "<layer id>": { "y": [ … ] } } }] } }` (a layer without tracks in an action stands still there). The first action of the screen, `"main": true`, is its Main timeline (the editor names it that and lets you go back to it). Each action exports as its own animation to Unity, Godot and Blender.
+`"project": { …, "actions": { "cur": "idle", "list": [{ "id": "idle", "name": "Idle", "dur": 2 }, { "id": "jump", "name": "Jump", "dur": 1.2, "tracks": { "<layer id>": { "y": [ … ] } } }] } }` (a layer without tracks in an action stands still there). Drawing and Pixel art layers keep their own drawings per action: the current action's are the layer's `frames`, the others list theirs in `"frames": { "<layer id>": [ … ] }` (and `"fplay": { "<layer id>": ["library", 8] }`); leave them out and each action starts with a copy of the layer's frames. The first action of the screen, `"main": true`, is its Main timeline (the editor names it that and lets you go back to it). Each action exports as its own animation to Unity, Godot and Blender.
 
 More than one screen (for example screens of different characters, or animations with different layers; each one becomes its own animation in Unity and Godot): use `"screens": [{ "name": "Idle", "proj": {…}, "objects": […] }, { "name": "Walk", … }]` instead of `project` and `objects`.
 
@@ -94,7 +94,7 @@ More than one screen (for example screens of different characters, or animations
 
 | field | meaning |
 |---|---|
-| `type` | `shape`, `text`, `draw`, `pixels`, `particles`, `group`, `rig`, `null` (a controller), `warp` (a warp grid), `image` |
+| `type` | `shape`, `text`, `draw`, `pixels`, `particles`, `group`, `rig`, `null` (a controller), `warp` (a warp grid), `persp` (a perspective grid), `image` |
 | `id` | needed only when something refers to it (bones, controllers, constraints). Short and unique: `"head"`. |
 | `name` | what the person sees in the layer list. Always give a clear one. |
 | `x`, `y` | where it sits, in its parent's space (the stage for top layers, the group for children). Shapes and text are centered there. |
@@ -104,6 +104,7 @@ More than one screen (for example screens of different characters, or animations
 | `ax`, `ay` | the pivot (anchor), offset from the center in the layer's own space. A swinging arm: pivot at the shoulder end. |
 | `start`, `dur` | when it appears and for how long (seconds). Default: from 0 to the end of the screen or group. |
 | `hidden` | `true` hides it |
+| `pxSmooth`, `refOnly` | on a pixel art screen: `pxSmooth` draws the layer smooth, not pixelated (a reference picture); `refOnly` leaves it out of every export |
 | `vis` | shown (true by default); key it (`"tracks": { "vis": [{ "t": 0, "v": true, "e": "hold" }, { "t": 1, "v": false }] }`) to make a layer appear and disappear (each action keeps its own keys; Unity and Godot get it as on/off) |
 | `tracks` | keyframes, see below |
 | `effects` | see [Effects](#effects) |
@@ -128,6 +129,7 @@ More than one screen (for example screens of different characters, or animations
 **draw**: a drawing layer; its `frames` hold strokes. Points are in the layer's own space, (0, 0) is the layer's `x`, `y`.
 - brush line: `{ "c": "#24213F", "s": 6, "pts": [x0, y0, x1, y1, …] }` (`s` = width)
 - filled path: `{ "b": 1, "subs": [{ "p": [x0, y0, c1x, c1y, c2x, c2y, x1, y1, …], "cl": true }], "c": "#24213F", "s": 3, "fc": "#FFD84D" }` — a start point, then one cubic curve per (control 1, control 2, end) triple; `cl` closes it; `fc` fill color, `s: 0` for no outline. A straight segment: put the controls on the line's ends.
+- morph between two frames (drawings, shapes, pixel art): give the first Frame key `"morph": "smooth"` (any ease): the lines, fills and gradients blend into the next key's frame (pixel art: square by square).
 - several frames: `"frames": [{ "strokes": […] }, { "strokes": […] }]` and either `"play": "loop"` with `"fps": 8` (cycles by itself: flicker, fire, a walk drawn by hand) or `"play": "library"` and key `frame` with `hold` (pick each frame: blinks, mouth shapes, poses).
 
 **pixels**: pixel art (right-click › Convert to vector drawing turns it into editable shapes, one per color). `cs` = size of one pixel in px; `frames[i].px` = `{ "col,row": "#color" }` (cells from the layer's position, right and down). `play`/`fps` as for drawings. Best on a pixel art screen (`project.pixel`). A pixel gradient (Normal, Dithering or Halftone) is easiest made in the editor with the Gradient tool; it stays editable there. A crisp shape on a pixel art screen: a `shape` layer with `"pxArt": true` is drawn square by square on the screen's pixels (its `strokeW` is the outline width, along the inside of the edge), and stays editable; or list the cells of a `pixels` layer yourself.
@@ -154,6 +156,8 @@ More than one screen (for example screens of different characters, or animations
 
 **warp** (a warp grid, like Moho's Smart Warp): a grid that bends the layers attached to it. `cols`, `rows` (cells), `w`, `h` (its size, centered on `x`, `y`); key `warp`: the points' offsets `[dx0, dy0, dx1, dy1, …]` row by row ((cols+1) × (rows+1) points, in the grid's space), e.g. `"tracks": { "warp": [{ "t": 0, "v": [0, 0, …] }, { "t": 1, "v": [0, -30, …] }] }`. Attach a layer with `"warp": "<grid id>"` (drawings, shapes, text, pictures, pixel art); `"warpAmt": 0.3` makes it follow only 30 % of the bend (depth: less for layers further back). `"bend"`: `smooth` (the default: curves through the points), `straight` (each cell bilinear, its edges straight) or `perspective` (the four corners tilt it like a card seen at an angle; a 1×1 grid is a pure perspective warp). A controller can drive it: give its states `"p": { "warp": [ … ] }`. A **sphere warp** is the same layer with `"mode": "sphere"`: the attached layers sit on a ball (size `w`, `h`) and turn with it, as if drawn on it; key or drive `turnX` (left–right) and `turnY` (up–down), degrees from -89 to 89 (a head turning: attach the face's features, not the head's outline). Points of an attached drawing are stored unbent (the bend is applied on top), so write them as they look with the grid straight or the sphere facing front. Good for squash, a head turn or a smile across many layers at once; in Unity and Godot attached layers go frame by frame.
 
+**persp** (a perspective grid, a guide that is also artwork): `pmode` 1, 2 or 3 vanishing points; `pstyle` `rays` (lines from each point) or `floor` (a tiled ground below the horizon); `w`, `h` (the area it fills, centered on `x`, `y`); `hy` the horizon (in its own space); `vp1x`, `vp2x` the points on the horizon, `vp3x`, `vp3y` the third; `pn` lines per point, `pc` color, `pw` width, `phor` the horizon line. Key `hy` and the points to move the camera. Hide it (or `refOnly`) to keep it out of the video.
+
 Physics: `"phys": { "mode": "dynamic" }` (a body: falls, bounces; `vx`, `vy` throw it, `weight` scales gravity, `bounce` 0–1, `mass` how hard it is to push), `"mode": "static"` (a surface others land on), `"mode": "push"` (a pushable: still until a body hits it, then it moves like one; `"fall": false` = no gravity once pushed). Bodies bump into each other and push pushables (`"bodies": false` lets a body pass through them).
 
 Constraints (`"cons": [{ "type": "follow" | "lookat" | "track" | "copyPos" | "copyRot" | "copyScale", "target": "<layer id>" }]`), masks (a child of a group with `"isMask": "in"` shows the rest of the group only inside its shape, `"out"` only outside), physics and interactions (click, hover, follow the mouse) are easier to set up in the editor; see the docs, or `js/playground.js` for interactions built in code.
@@ -164,8 +168,8 @@ Constraints (`"cons": [{ "type": "follow" | "lookat" | "track" | "copyPos" | "co
 
 - comes in: `fadeIn`, `popIn`, `slideIn` (`dir`), `zoomIn`, `wipeIn`, `blurIn`, `spinIn`, `drawIn` (draws the lines on; `"way": "rev"` from their end), `typewriter` (text)
 - goes out (at the layer's end): `fadeOut`, `popOut`, `slideOut`, `zoomOut`, `wipeOut`, `blurOut`, `spinOut`, `drawOut` (`"way": "rev"`: from the start), `breakOut`
-- loops: `shake`, `boil` (hand-drawn wiggle), `wave`, `wobble`, `float`, `pulse`, `jelly`, `spin`, `swing`, `blink`, `rainbow`, `dashFlow`, `drawLoop` (`amt`, `speed`: 1 = normal)
-- looks: `glow` (`amt`, `color`), `blur`, `dirBlur`, `grayscale`, `shadow` (`color`, `opacity` 0–100, `angle`, `distance`, `blur`), `outline` (`color`, `size`), `innerShadow`, `recolor`, `duplicate` (`cols`, `rows`, `dx`, `dy`)
+- loops: `shake`, `boil` (hand-drawn wiggle), `wave` (`angle`: 0 sways sideways, 90 up and down), `wobble`, `float`, `pulse`, `jelly`, `spin`, `swing`, `blink`, `rainbow`, `dashFlow`, `drawLoop` (`amt`, `speed`: 1 = normal)
+- looks: `glow` (`amt`, `color`), `blur`, `dirBlur`, `grayscale`, `shadow` (`color`, `opacity` 0–100, `angle`, `distance`, `blur`), `outline` (`color`, `size`), `innerShadow`, `recolor`, `duplicate` (`pattern`: `grid` (`cols`, `rows`, `dx`, `dy`), `circle` (`count`, `radius`, `start`, `arc`), `spiral` (`count`, `radius`, `radius2`, `turns`), `path` (`count`, `path`: a drawing or shape layer's id), `line` (`count`, to `end`); `orient: "yes"` turns copies with the pattern; `scaleEnd`, `fadeEnd` (%), `rotEnd` (°) for the last copy, or `end`: a layer id whose size, turn, opacity, colors and effects the copies blend into)
 
 ## Rules for making an animation
 

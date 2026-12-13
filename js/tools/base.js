@@ -29,6 +29,8 @@
     if (hit) w.style.cursor = ADD_CURSOR; else back();
   }
 
+  const DRAWS = new Set(['brush', 'fillbrush', 'eraser', 'pixel', 'pen', 'fill', 'gradient', 'smooth', 'width', 'pull', 'points']); // tools that change a layer's drawings
+  const inst = x => !!(SB.rigLib && SB.rigLib.isInstance(x));
   const T = SB.tool = {
     drag: null,
     /** Shift is held (kept up to date by key and pointer events, for previews that have no event). */
@@ -44,13 +46,15 @@
       if (want.feature && SB.targets && !SB.targets.allows(want.feature)) return SB.targets.blocked(want.label);
       const old = cur();
       if (old.id !== id && old.leave) old.leave();
+      if (id !== 'screen') S.screenSel = null; // a screen picked (or just resized on the board) lets go: the bar shows this tool's options
       S.tool = id; const t = cur(); if (t.enter) t.enter();
       U.$('#stage').style.cursor = t.cursor || 'default'; U.$('#stageWrap').dataset.tool = id;
       SB.invalidate('rail', 'ctxbar', 'tui'); SB.dirty();
     },
     // while pick mode is on (SB.picker), clicks pick a target instead of going to the tool
     // while the interactive player plays, the stage is the thing you click and hover (js/ui/interact.js)
-    down(P, e) { if (S.ixPlay) return SB.ix.pointer('down', P, e); T.drag = null; T.pressed = true; if (S.picking) { T.picked = true; return SB.picker.down(P, e); } T.picked = false; cur().down && cur().down(P, e); },
+    down(P, e) { if (S.ixPlay) return SB.ix.pointer('down', P, e); T.drag = null; T.pressed = true; if (S.picking) { T.picked = true; return SB.picker.down(P, e); } T.picked = false;
+      if (DRAWS.has(S.tool) && SB.rigLib && SB.rigLib.refuse(tree.sel())) { T.picked = true; return; } /* an instance of a Library master: its drawings are edited on the master */ cur().down && cur().down(P, e); },
     move(P, e) { if (S.ixPlay) return SB.ix.pointer('move', P, e); if (T.picked) return; cur().move && cur().move(P, e); },
     up(P, e) { const was = T.pressed; T.pressed = false; if (was) SB.dirty(); if (S.ixPlay) return SB.ix.pointer('up', P, e); if (T.picked) { T.picked = false; return; } cur().up && cur().up(P, e); T.drag = null; SB.dirty(); },
     hover(P, e) { if (S.ixPlay) return SB.ix.pointer('move', P, e); if (S.picking) return SB.picker.hover(P, e); cur().hover && cur().hover(P, e); addCursor(P, e); },
@@ -60,7 +64,7 @@
 
     /** The drawing layer to draw on: the selection if it has frames, the layer under P, or a new one. */
     drawTarget(P, create) {
-      let o = tree.sel(); const ok = x => x && SB.types.get(x.type).frames && !tree.locked(x) && !tree.hidden(x);
+      let o = tree.sel(); const ok = x => x && SB.types.get(x.type).frames && !tree.locked(x) && !tree.hidden(x) && !inst(x); // never into a Library instance
       if (ok(o)) return o;
       if (P) { const hit = SB.scene.hit(P); if (ok(hit)) { tree.select([hit.id]); return hit; } }
       if (!create) return null;

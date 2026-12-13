@@ -164,24 +164,50 @@
     const items = tlItems(o, fr, tlv), pins = tlPins(), inBar = items.filter(it => pins.includes(it.id)).map(it => it.make()).filter(Boolean);
     const tm = W.iconBtn('more', 'More timeline tools: seconds or frames, how frames play, cut, loop, record, keyframe tools… ✓ puts one in the bar', e => tlMore(e.currentTarget, o, fr, tlv), ''); tm.classList.add('tui-tlmore');
     const start = inBar.find(el => el.dataset.tlid === 'start'), rest = inBar.filter(el => el !== start);
-    t.replaceChildren(...[h('span.tui-tp', null, start || null, play, back, fwd, tc), h('span.vsep'), h('span.tui-anim', null, ...rest), h('span.spacer'), mode, tm].filter(Boolean));
+    t.replaceChildren(...[h('span.tui-tp', null, start || null, play, back, fwd, tc), h('span.vsep'), layerChip(o), h('span.tui-anim', null, ...rest), h('span.spacer'), mode, tm].filter(Boolean));
   };
+  // ---------- the layer picker (like FlipaClip's): the active layer above the frames; tap for every layer, + for a new one
+  const typeIcon = o => (SB.types.get(o.type) || {}).icon || 'layers';
+  function layerChip(o) {
+    const chip = h('button.tui-layer', { type: 'button', title: 'The layer you work on: tap to pick another', 'aria-label': `Layer: ${o ? o.name : 'none'}. Tap to pick another`, onclick: e => layerList(e.currentTarget) },
+      h('span.tl-ic', { html: SB.icon(o ? typeIcon(o) : 'layers'), style: o && o.tlColor ? { color: o.tlColor } : null }), h('span.tl-nm', null, o ? o.name : 'No layer'), h('span.tl-dd', { html: SB.icon('down') }));
+    const add = W.iconBtn('plus', 'New layer', e => newLayer(e.currentTarget), 'tui-newlayer');
+    return h('span.tui-layerbox', null, chip, add);
+  }
+  /** New layer: a drawing (or pixel art on a pixel art screen) at once; hold or the menu for other kinds. */
+  function newLayer(btn) {
+    const it = (icon, label, run) => h('button', { type: 'button', html: SB.icon(icon) + label, onclick: () => { SB.popover.close(); run(); SB.invalidate('transport', 'frames', 'timeline', 'tui'); } });
+    const px = SB.pixel && SB.pixel.on && SB.pixel.on();
+    SB.popover(btn, h('div.pop-list', null, h('div.pop-head', null, 'New layer'),
+      px ? it('pixel', 'Pixel art', () => SB.add.pixels()) : null, it('brush', 'Drawing', () => { SB.add.drawing(); SB.commit(); }),
+      it('text', 'Text', () => { SB.add.text(); SB.commit(); }), it('shape', 'Shape…', () => setTimeout(() => SB.add.shapeMenu(btn), 30)),
+      it('image', 'Picture, video or sound…', () => setTimeout(() => SB.add.importMenu(btn), 30)), it('persp', 'Perspective grid', () => SB.add.persp(2))), { side: 'top' });
+  }
+  /** Every layer, front first (groups open to show theirs): tap one to work on it, the eye shows or hides it. */
+  function layerList(btn) {
+    const rows = []; (function walk(list, d) { for (const x of list) { rows.push([x, d]); if (x.children && x.type === 'group' && !x.seq) walk(x.children, d + 1); } })(tree.rootList(), 0);
+    const body = h('div.tui-llist', null, rows.length ? rows.map(([x, d]) => h('div.tui-lrow' + (x.id === S.sel ? '.on' : '') + (x.hidden ? '.hid' : ''), { style: { paddingLeft: 8 + d * 16 + 'px' }, onclick: e => { if (e.target.closest('.ib')) return; tree.select([x.id]); SB.popover.close(); SB.invalidate('transport', 'frames', 'timeline', 'tui'); } },
+      h('span.tl-ic', { html: SB.icon(typeIcon(x)), style: x.tlColor ? { color: x.tlColor } : null }), h('span.tl-nm', null, x.name), (x.frames && x.frames.length > 1) ? h('small', null, `${x.frames.length} frames`) : null,
+      W.iconBtn(x.hidden ? 'eyeOff' : 'eye', x.hidden ? 'Show' : 'Hide', () => { x.hidden = !x.hidden; SB.commit(); SB.popover.close(); layerList(btn); }, 'sm'))) : h('p.hint', null, 'No layers yet.'));
+    SB.popover(btn, h('div.pop-list.tui-lpop', null, h('div.pop-head', null, 'Layers (top is front)'), body,
+      h('div.row.btns', null, W.btn('New layer', e => newLayer(e.currentTarget), { cls: 'sm', icon: 'plus' }))), { side: 'top' });
+    const on = body.querySelector('.tui-lrow.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  }
   /** What the timeline bar can show besides play, the arrows, the time and the view switch: [{ id, label, make }] (make() → a new control, or null when it does not apply now). */
-  const TL_PINS = ['start', 'onion', 'add', 'key', 'auto', 'action'];
-  const tlPins = () => Array.isArray(T().tlbar) ? T().tlbar : TL_PINS;
+  const TL_PINS = ['start', 'onion', 'pm', 'key', 'auto', 'action']; // pm: how the selected drawing's frames play (Frame library, Loop…), in both views
+  const tlPins = () => Array.isArray(T().tlbar) ? T().tlbar.filter(id => id !== 'add') : TL_PINS; // the old + Frame button is gone (the + after the frames adds one)
   function tlItems(o, fr, tlv) {
     const B = id => SB.shell && SB.shell.barButton ? SB.shell.barButton(id) : null, tag = (id, el) => { if (el) el.dataset.tlid = id; return el; };
     const it = (id, label, make) => ({ id, label, make: () => tag(id, make()) });
     return [
       it('start', 'Go to start', () => B('start')),
       it('onion', 'Onion skin', () => W.iconBtn('onion', S.onion ? 'Onion skin is on' : 'Onion skin: see the frames before and after', () => { S.onion = !S.onion; SB.prefs.save(); SB.invalidate('frames', 'timeline', 'transport'); SB.dirty(); }, S.onion ? 'on' : '')),
-      it('add', fr ? 'Add a frame' : 'New drawing layer', () => h('button.btn.sm.tui-add', { type: 'button', title: fr ? 'Add a new frame after this one' : 'New drawing layer', html: SB.icon('plus') + `<span>${fr ? 'Frame' : 'Drawing'}</span>`, onclick: () => fr ? SB.frames.act('add') : SB.add.drawing() })),
       it('key', 'Add a keyframe', () => W.btn('Key', () => SB.ops.addKey(), { cls: 'sm', icon: 'key', title: `Add a keyframe at the playhead for the selected layer (${SB.keys.label('key')})` })),
       it('auto', 'Auto key', () => W.btn('Auto key', () => { S.autoKey = !S.autoKey; SB.invalidate('transport', 'frames'); SB.toast(S.autoKey ? 'Auto key on: moving, turning or sizing a layer adds a keyframe at the playhead.' : 'Auto key off.'); }, { cls: 'sm' + (S.autoKey ? ' on' : ''), icon: 'autokey', title: S.autoKey ? 'Auto key is on: every change adds a keyframe' : 'Auto key is off: tap so every change adds a keyframe' })),
       it('action', 'Actions', () => B('action')),
       // the timeline counts seconds or frames (the playhead and keys then stop on whole frames)
       it('unit', 'Count in', () => { if (!tlv) return null; const u = W.seg(S.tlFrames ? 'f' : 's', [['s', 'Seconds', 'The timeline counts seconds'], ['f', 'Frames', 'The timeline counts frames: the playhead, keyframes and clips stop on whole frames']], v => { S.tlFrames = v === 'f'; if (S.tlFrames) SB.time.set(S.time); SB.prefs.save(); SB.invalidate('transport', 'timeline'); SB.emit('time'); }); u.classList.add('tui-unit'); return u; }),
-      it('pm', 'Frames play', () => { if (!fr) return null; const pm = W.select(o.play || 'loop', SB.PLAY_MODES, v => { o.play = v; if (v === 'library') o.frame = SB.frames.currentIndex(o); SB.commit(); }, 'How the drawing’s frames play: Hold (a Frame key picks each one), Loop, Play once or Ping-pong'); pm.classList.add('tui-pm'); return pm; }),
+      it('pm', 'Frames play', () => { if (!fr || (o.type === 'shape' && o.frames.length < 2)) return null; /* a plain shape has nothing to play */ const pm = W.select(o.play || 'loop', SB.PLAY_MODES, v => { o.play = v; if (v === 'library') o.frame = SB.frames.currentIndex(o); SB.commit(); }, 'How the drawing’s frames play: Hold (a Frame key picks each one), Loop, Play once or Ping-pong'); pm.classList.add('tui-pm'); return pm; }),
       it('ftools', 'Frame tools', () => fr && !tlv ? W.iconBtn('more', 'Frame tools: how the frames play, duplicate, delete, next drawing', () => { app().classList.toggle('tui-fbtools'); SB.invalidate('transport'); requestAnimationFrame(() => SB.view.fit()); }, app().classList.contains('tui-fbtools') ? 'on' : '') : null),
       ...[['split', 'Cut tool'], ['interactive', 'Interactions'], ['prevkey', 'Previous keyframe'], ['nextkey', 'Next keyframe'], ['blankkey', 'Blank keyframe'], ['loop', 'Loop playback'], ['rec', 'Record motion'], ['shot', 'Make a shot'], ['rows', 'Animation rows of every layer'], ['filter', 'Only animated properties'], ['keysnap', 'Snap keyframes'], ['zoom', 'Zoom the timeline']]
         .map(([id, label]) => it(id, label, () => id === 'zoom' && !tlv ? null : B(id))),

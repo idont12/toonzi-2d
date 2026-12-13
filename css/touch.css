@@ -5,7 +5,7 @@
 
 .app.tui[data-layout] { --top: 50px; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--top) minmax(0, 1fr) auto auto; grid-template-areas: "top" "stage" "dock" "tbar"; }
 .app.tui[data-layout][data-tori="l"] { grid-template-rows: var(--top) minmax(0, 1fr) auto; grid-template-areas: "top" "stage" "dock"; }
-.app.tui .rail, .app.tui .insp-grip, .app.tui .dock-tabs, .app.tui .dock-props, .app.tui .focusmenu, .app.tui .stage-modes, .app.tui .zoombadge { display: none !important; }
+.app.tui .rail, .app.tui .insp-grip, .app.tui .dock-tabs, .app.tui .dock-props, .app.tui .zoombadge { display: none !important; }
 
 /* top bar: menu, name, (sideways: undo, redo, copy, paste), Simple / Complex, side panel, settings */
 .app.tui .top { display: flex; gap: 6px; padding-left: 8px; padding-right: 8px; }
@@ -181,3 +181,17 @@ select.tui-cat { flex: 1; min-width: 0; height: 42px; font-weight: 600; font-siz
 .tui-keychip { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); z-index: 6; padding: 6px 14px; border-radius: 999px; border: none; background: var(--accent, #5B3DF5); color: #fff; font-weight: 700; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
 .tui-keychip[hidden] { display: none; }
 .tui-tlm .tlm-row button.tlm-pin { width: 34px; height: 34px; min-height: 0; min-width: 0; padding: 0; flex: none; }
+/* the layer picker above the frames (like FlipaClip's): the active layer, tap for the list; + for a new layer */
+.tui-layerbox { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.tui-layer { display: inline-flex; align-items: center; gap: 6px; max-width: 150px; height: 34px; padding: 0 8px 0 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; }
+.tui-layer .tl-ic { display: inline-flex; width: 18px; height: 18px; flex: none; color: var(--brand); } .tui-layer .tl-ic svg { width: 18px; height: 18px; }
+.tui-layer .tl-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; min-width: 0; }
+.tui-layer .tl-dd { display: inline-flex; width: 14px; flex: none; opacity: .6; } .tui-layer .tl-dd svg { width: 14px; height: 14px; }
+.tui-lpop { min-width: 240px; max-width: min(320px, 92vw); }
+.tui-llist { max-height: min(50vh, 380px); overflow: auto; display: flex; flex-direction: column; gap: 2px; margin: 4px 0 8px; }
+.tui-lrow { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 8px; border-radius: 9px; cursor: pointer; }
+.tui-lrow:hover { background: var(--panel-2); } .tui-lrow.on { background: var(--brand-soft); } .tui-lrow.hid .tl-nm { opacity: .5; }
+.tui-lrow .tl-ic { display: inline-flex; width: 20px; height: 20px; flex: none; color: var(--brand); } .tui-lrow .tl-ic svg { width: 20px; height: 20px; }
+.tui-lrow .tl-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tui-lrow small { color: var(--ink-2); flex: none; }
+@media (max-width: 559px) { .tui-layer { max-width: 104px; } }

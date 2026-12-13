@@ -11,7 +11,8 @@
   // ---------- animated loops
   fx({ id: 'shake', label: 'Shake', cat: 'loop', params: ['amt', 'speed'], apply(r, x) { const t = x.T * 14; r.x += U.noise(t, x.seed) * 10 * x.amt; r.y += U.noise(t, x.seed + 9) * 10 * x.amt; r.rot += U.noise(t, x.seed + 3) * 1.5 * x.amt; } });
   fx({ id: 'boil', label: 'Hand-drawn boil', cat: 'loop', params: ['amt', 'speed'], apply(r, x) { const step = Math.floor(x.T * 8), a = x.amt; r.boil = { amp: 3 * a, step, seed: x.seed }; r.x += U.hash(step * 3.1 + x.seed) * a * 0.9; r.y += U.hash(step * 5.7 + x.seed) * a * 0.9; r.rot += U.hash(step * 1.3 + x.seed) * a * 0.35; } });
-  fx({ id: 'wave', label: 'Wave', cat: 'loop', params: ['amt', 'speed'], apply(r, x) { r.wave = { amp: 16 * x.amt, T: x.T }; } });
+  fx({ id: 'wave', label: 'Wave', cat: 'loop', params: ['amt', 'speed'], apply(r, x) { r.wave = { amp: 16 * x.amt, T: x.T, ang: P(x, 'angle') }; } });
+  SB.effects.get('wave').params.angle = { label: 'Direction (°)', min: -180, max: 180, step: 1, def: 0 }; // 0: the layer sways sideways (the ripple runs up it); 90: up and down
   fx({ id: 'wobble', label: 'Wobble', cat: 'loop', params: ['amt', 'speed'], apply(r, x) { r.rot += Math.sin(x.T * 6) * 7 * x.amt; } });
   fx({ id: 'float', label: 'Float', cat: 'loop', params: ['amt', 'speed'], apply(r, x) { r.y += Math.sin(x.T * 2.6) * 16 * x.amt; } });
   fx({ id: 'pulse', label: 'Pulse', cat: 'loop', params: ['amt', 'speed'], apply(r, x) { const k = 1 + Math.sin(x.T * 5) * 0.07 * x.amt; r.sx *= k; r.sy *= k; } });
@@ -48,8 +49,30 @@
   // ---------- change color and duplicate
   fx({ id: 'recolor', label: 'Change color', cat: 'static', params: { color: color('#FF4F8B'), intensity: { label: 'Intensity %', min: 0, max: 100, step: 1, def: 100 }, mode: { label: 'How', options: { fill: 'Replace the color', tint: 'Tint (keeps light and shade)', multiply: 'Multiply (darker)' }, def: 'fill' } },
     apply(r, x) { const a = P(x, 'intensity') / 100; if (a <= 0) return; (r.tints = r.tints || []).push({ color: P(x, 'color'), amt: a, mode: P(x, 'mode') }); } });
-  fx({ id: 'duplicate', label: 'Duplicate (grid)', cat: 'static', params: { cols: { label: 'Columns', min: 1, max: 30, step: 1, def: 3 }, rows: { label: 'Rows', min: 1, max: 30, step: 1, def: 1 }, dx: { label: 'Column gap px', min: -2000, max: 2000, step: 1, def: 260 }, dy: { label: 'Row gap px', min: -2000, max: 2000, step: 1, def: 260 } },
-    apply(r, x) { r.copies = { cols: Math.max(1, Math.round(P(x, 'cols'))), rows: Math.max(1, Math.round(P(x, 'rows'))), dx: P(x, 'dx'), dy: P(x, 'dy') }; } });
+  // Duplicate: copies of the layer in a grid, around a circle, along a spiral or a path layer, or in a line to an end layer;
+  // they can grow or shrink, turn and fade from the first copy to the last, or blend into the end layer (its size, turn,
+  // opacity and effects). Drawn by js/render/scene.js (copySpecs).
+  const pat = (...l) => e => l.includes(e.pattern || 'grid'), layerPick = only => o => { const r = { '': 'None' }; SB.tree.all().forEach(x => { if (x !== o && x.id && (!only || only.includes(x.type))) r[x.id] = x.name || x.type; }); return r; };
+  fx({ id: 'duplicate', label: 'Duplicate', cat: 'static', params: {
+    pattern: { label: 'Pattern', options: { grid: 'Grid', circle: 'Circle', spiral: 'Spiral', path: 'Along a path layer', line: 'Line to the end layer' }, def: 'grid' },
+    cols: { label: 'Columns', min: 1, max: 30, step: 1, def: 3, show: pat('grid') }, rows: { label: 'Rows', min: 1, max: 30, step: 1, def: 1, show: pat('grid') },
+    dx: { label: 'Column gap', min: -2000, max: 2000, step: 1, def: 260, show: pat('grid') }, dy: { label: 'Row gap', min: -2000, max: 2000, step: 1, def: 260, show: pat('grid') },
+    count: { label: 'Copies', min: 1, max: 200, step: 1, def: 8, show: pat('circle', 'spiral', 'path', 'line') },
+    radius: { label: 'Radius', min: 0, max: 3000, step: 1, def: 240, show: pat('circle', 'spiral') },
+    radius2: { label: 'End radius', min: 0, max: 3000, step: 1, def: 40, show: pat('spiral') },
+    turns: { label: 'Turns', min: 0.1, max: 20, step: 0.1, def: 2, show: pat('spiral') },
+    start: { label: 'Start °', min: -360, max: 360, step: 1, def: -90, show: pat('circle', 'spiral') },
+    arc: { label: 'Arc °', min: 1, max: 360, step: 1, def: 360, show: pat('circle') },
+    path: { label: 'Path layer', options: layerPick(['draw', 'shape']), def: '', show: pat('path') },
+    orient: { label: 'Turn', options: { no: 'Stay upright', yes: 'With the pattern' }, def: 'no', show: pat('circle', 'spiral', 'path') },
+    end: { label: 'End layer', options: layerPick(), def: '' },
+    scaleEnd: { label: 'Last size %', min: 0, max: 1000, step: 1, def: 100, show: e => !e.end },
+    rotEnd: { label: 'Last turn °', min: -1080, max: 1080, step: 1, def: 0, show: e => !e.end },
+    fadeEnd: { label: 'Last opacity %', min: 0, max: 100, step: 1, def: 100, show: e => !e.end },
+  },
+    apply(r, x) { r.copies = { pattern: P(x, 'pattern'), cols: Math.max(1, Math.round(P(x, 'cols'))), rows: Math.max(1, Math.round(P(x, 'rows'))), dx: P(x, 'dx'), dy: P(x, 'dy'), count: Math.max(1, Math.round(P(x, 'count'))),
+      radius: P(x, 'radius'), radius2: P(x, 'radius2'), turns: P(x, 'turns'), start: P(x, 'start'), arc: P(x, 'arc'), path: P(x, 'path'), orient: P(x, 'orient') === 'yes', end: P(x, 'end'),
+      scaleEnd: P(x, 'scaleEnd') / 100, rotEnd: P(x, 'rotEnd'), fadeEnd: P(x, 'fadeEnd') / 100 }; } });
 
   // ---------- transitions in
   fx({ id: 'fadeIn', label: 'Fade in', cat: 'in', params: ['dur'], apply(r, x) { r.opacity *= smooth(x.u); } });

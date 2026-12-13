@@ -104,7 +104,9 @@
   let last = 0, tick = 0, raw = 0; // raw: the running clock; with whole frames only, the playhead steps from frame to frame
   function loop(ts) {
     if (S.playing && !S.exporting) {
-      const dt = Math.min(0.1, Math.max(0, (ts - last) / 1000)); if (Math.abs(raw - S.time) > 1.5 / S.project.fps) raw = S.time; raw += dt;
+      let dt = Math.min(0.1, Math.max(0, (ts - last) / 1000)); if (Math.abs(raw - S.time) > 1.5 / S.project.fps) raw = S.time;
+      if (S.playQ === 'every') dt = SB.media.waiting() ? 0 : Math.min(dt, 1 / S.project.fps); // every frame: never skip one, wait for videos (slower, full quality)
+      raw += dt;
       S.time = Tm.locked() && !S.recording ? Math.floor(raw * S.project.fps + 1e-6) / S.project.fps : raw;
       const [A, D] = Tm.range();
       if (S.time >= D) {
@@ -116,8 +118,20 @@
       if (++tick % 2 === 0) SB.emit('time'); SB.dirty();
     }
     last = ts;
-    if (SB.takeDirty() && !S.exporting) { try { SB.view.draw(); } catch (e) { console.error(e); } }
+    if (SB.takeDirty() && !S.exporting) { const t0 = performance.now(); try { SB.view.draw(); } catch (e) { console.error(e); } adapt(performance.now() - t0); }
     requestAnimationFrame(loop);
   }
   SB.startLoop = () => requestAnimationFrame(t => { last = t; loop(t); });
+
+  // Playback in real time: when drawing the stage takes longer than a frame, it draws at a lower sharpness while it
+  // plays (S.playRes, down to 35 %), back to full as soon as it keeps up again or stops. Every frame (S.playQ): never.
+  let ema = 0, at = 0;
+  function adapt(ms) {
+    const want = S.playing && S.playQ !== 'every' && !S.exporting; ema = ema * 0.8 + ms * 0.2;
+    if (!want) { if ((S.playRes || 1) !== 1) { S.playRes = 1; SB.view.fit(); } ema = 0; return; }
+    const now = performance.now(); if (now - at < 400) return; const budget = 1000 / Math.min(60, S.project.fps || 24), r = S.playRes || 1;
+    if (ema > budget * 0.85 && r > 0.36) { S.playRes = Math.max(0.35, r * 0.8); at = now; SB.view.fit(); }
+    else if (ema < budget * 0.35 && r < 1) { S.playRes = Math.min(1, r * 1.2); at = now; SB.view.fit(); }
+  }
+  SB.on('play', () => { if (!S.playing && (S.playRes || 1) !== 1) { S.playRes = 1; SB.view.fit(); } });
 })(window.SB);

@@ -347,7 +347,7 @@
     tree.all().forEach(o => { if (o._ixLive) { delete o._live; delete o._ixLive; } delete o._ix; delete o._ixB; delete o._ixFrame; }); (S.screens || []).forEach(s => tree.all(s.objects || []).forEach(o => { delete o._ix; delete o._ixFrame; if (o._ixLive) { delete o._live; delete o._ixLive; } }));
     RT.fx.forEach(f => { f.o.effects = f.o.effects.filter(e => e !== f.e); }); RT.fx = [];
     const k = RT.keep; RT.cur = RT.prev = RT.mix = null;
-    while (RT.undo.length) { const [o, key, v] = RT.undo.pop(); o[key] = v; }
+    while (RT.undo.length) { const [o, key, v] = RT.undo.pop(); o[key] = v; } RT.homeFrames = null;
     if (k) { if (k.screen && k.screen !== Sc.active() && S.screens.includes(k.screen)) Sc.swapTo(k.screen); SB.time.set(k.time); }
     SB.bump(); SB.invalidate();
   }
@@ -361,10 +361,20 @@
     if (a.screen !== Sc.active()) { Sc.swapTo(a.screen); mix = 0; RT.prev = null; tree.select([]); swapped = true; }
     if (mix > 0 && RT.cur) { RT.prev = RT.cur; RT.mix = { t0: t, dur: mix, ease: TR.EASES[ease] || TR.EASES.smooth }; } else { RT.prev = null; RT.mix = null; }
     if (a.actId && a.dur > S.project.duration + 1e-6) stretch(SB.actions.owner(a.rigId), a.dur);
+    if (a.actId) useFrames(SB.actions.owner(a.rigId), a.actId);
     RT.cur = { a, t0: t, t: 0, dur: Math.max(0.01, a.dur), loop: opt.loop !== false, done: 0, after: new Set() }; RT.paused = false;
     RT.members.clear(); (SB.rig ? SB.rig.rigs() : []).forEach(r => { if (SB.actions.of(r)) SB.actions.members(r).forEach(o => RT.members.set(o.id, r)); }); if (SB.actions.of(S.project)) SB.actions.members(S.project).forEach(o => RT.members.set(o.id, S.project)); // whose actions play each layer: a rig's (older) or the screen's
     if (swapped || opening) { RT.active.forEach((v, id) => { const r = ruleById(id); if (r && !['down', 'drag', 'hover', 'tick', 'move'].includes(r.when.type)) RT.active.delete(id); }); fireEvent('load', { screen: a.screen.id }); }
     SB.invalidate('ixpanel');
+  }
+  /** An action's own drawings (Drawing and Pixel art layers keep theirs in each action) while it plays; put back when the player stops. */
+  function useFrames(ow, actId) {
+    const acts = ow && SB.actions.of(ow); if (!acts) return; const act = acts.list.find(x => x.id === actId); if (!act) return;
+    const set = (o, k, v) => { RT.undo.push([o, k, o[k]]); o[k] = v; };
+    SB.actions.members(ow).forEach(o => { if (o.type !== 'draw' && o.type !== 'pixels') return; const k = keyOf(o);
+      if (act.id === acts.cur) { const home = RT.homeFrames && RT.homeFrames.get(o); if (home && o.frames !== home[0]) { set(o, 'frames', home[0]); set(o, 'play', home[1]); set(o, 'fps', home[2]); } return; }
+      if (!act.frames || !act.frames[k]) return; RT.homeFrames = RT.homeFrames || new Map(); if (!RT.homeFrames.has(o)) RT.homeFrames.set(o, [o.frames, o.play, o.fps]);
+      set(o, 'frames', act.frames[k]); const fp = act.fplay && act.fplay[k]; if (fp) { set(o, 'play', fp[0]); set(o, 'fps', fp[1]); } });
   }
   function stretch(ow, d) { const set = (o, k, v) => { RT.undo.push([o, k, o[k]]); o[k] = v; }, grow = ow ? SB.actions.growing(ow, d) : []; set(S.project, 'duration', d); grow.forEach(m => set(m, 'dur', d - (m.start || 0))); }
   function tracksFor(ps, o, rig) { const a = ps && ps.a; if (!a || !a.actId || a.rigId !== SB.actions.idOf(rig)) return null; const act = rig.actions.list.find(x => x.id === a.actId); if (!act || act.id === rig.actions.cur) return null; return (act.tracks || {})[keyOf(o)] || {}; }

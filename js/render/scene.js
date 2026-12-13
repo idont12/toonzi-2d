@@ -2,7 +2,7 @@
    with effects, masks and frame strokes. Also bounds and hit testing. */
 'use strict';
 (function (SB) {
-  const U = SB.util, S = SB.state, TR = SB.tracks, tree = SB.tree, X = SB.xf;
+  const U = SB.util, S = SB.state, TR = SB.tracks, tree = SB.tree, X = SB.xf, G = SB.paths;
 
   /** A light copy of o with animated content and effect values filled in for time lt.
       scene.viewExtra(o, lt) can add values too (controllers drive colors and sizes this way). */
@@ -137,6 +137,18 @@
     const O = fresh(':db2', W, H); O.imageSmoothingEnabled = true; O.drawImage(L.canvas, 0, 0, W, H); return O.canvas;
   }
   /** Copy an isolated layer canvas onto ctx with opacity, filters, glow, wave, layer styles and its blend mode. */
+  /** The Wave effect along a direction (ang, degrees): the picture is turned, waved in strips, and turned back. */
+  let wvA = null, wvB = null;
+  function waved(cv, wv, sc) {
+    const W = cv.width, H = cv.height, a = wv.ang * Math.PI / 180, D = Math.ceil(Math.hypot(W, H)) + 2;
+    wvA = wvA || document.createElement('canvas'); wvB = document.createElement('canvas');
+    if (wvA.width < D || wvA.height < D) { wvA.width = D; wvA.height = D; }
+    const c = wvA.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, D, D); c.translate(D / 2, D / 2); c.rotate(-a); c.drawImage(cv, -W / 2, -H / 2);
+    wvB.width = W; wvB.height = H; const o = wvB.getContext('2d'); o.translate(W / 2, H / 2); o.rotate(a);
+    const strip = Math.max(2, Math.round(3 * Math.max(1, sc * 1.4)));
+    for (let y = 0; y < D; y += strip) { const dx = Math.sin(y / sc * 0.028 + wv.T * 5) * wv.amp * sc; o.drawImage(wvA, 0, y, D, strip, -D / 2 + dx, -D / 2 + y, D, strip); }
+    return wvB;
+  }
   function composite(ctx, cv, st, sc, gcol, warpBoil) {
     if (st.trx && SB.transitions) cv = SB.transitions.composite(cv, st._M, st._B, st.trx.tr, st.trx.t); // designed transitions: masks, cuts, pieces
     if (st.tints) cv = tinted(cv, st.tints);
@@ -145,6 +157,7 @@
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = U.clamp(st.opacity, 0, 1); if (st.blend && st.blend !== 'normal') ctx.globalCompositeOperation = op(st.blend);
     if (st.filters.length) ctx.filter = st.filters.join(' ');
     if (st.glow) { ctx.shadowColor = st.glowColor || gcol; ctx.shadowBlur = st.glow * sc; }
+    if (st.wave && st.wave.ang && Math.abs(st.wave.ang % 360) > 0.5) { cv = waved(cv, st.wave, sc); st = Object.assign({}, st, { wave: null }); }
     const W = cv.width, H = cv.height, bw = warpBoil && st.boil;
     if (st.wave || bw) {
       const strip = Math.max(2, Math.round(3 * Math.max(1, sc * 1.4)));
@@ -158,7 +171,7 @@
     ctx.restore();
   }
 
-  const skip = o => { const def = SB.types.get(o.type); return !def || !def.visual || def.render === false || (o.hidden && !(S.ixPlay && o._ix && o._ix.visible === 1)); }; // interactions can show a hidden layer
+  const skip = o => { const def = SB.types.get(o.type); return !def || !def.visual || def.render === false || (o.hidden && !(S.ixPlay && o._ix && o._ix.visible === 1)) || (o.refOnly && S.exporting); }; // interactions can show a hidden layer; a reference layer stays out of exports
   /** No effects for o (true), only its looks ('looks', while drawing on it), or all (false). */
   const noFxOf = (opt, o) => !!opt.noFx && opt.noFx.has(o.id) && (opt.noFx.looks ? 'looks' : true);
   /** Draw a list back to front. time is on this list's clock (see tree.js). */
@@ -170,17 +183,61 @@
       const u = tree.inner(o, time); let lt = u == null ? NaN : u - o.start; // a cut clip shows nothing between its parts
       if (!(lt >= 0 && lt < o.dur)) { if (!(opt.showSel && opt.showSel.has(o.id))) continue; lt = U.clamp(tree.inner(o, time, true) - o.start, 0, Math.max(0, o.dur - 1e-4)); }
       if (!TR.shown(o, lt)) continue; // its Shown keys hide it here
+      if (opt.leaf && o.type !== 'group' && !o.isMask && !opt.leaf(o)) continue; // drawing only some layers (a pixel art screen draws its smooth layers apart)
       for (const f of scene.before) f(ctx, o, opt, sc);
       if (o.type === 'group') drawGroup(ctx, o, lt, time, M, opt, sc, depth); else drawLeaf(ctx, o, lt, M, opt, sc);
     }
   }
-  /** The matrices of a layer and its copies (Duplicate effect: a grid of cols × rows, dx / dy apart, on its parent's axes). */
-  function copiesOf(st, M, Mo) {
-    const c = st.copies; if (!c || (c.cols <= 1 && c.rows <= 1)) return [Mo];
-    const out = [], Mi = M.inverse();
-    for (let j = 0; j < c.rows; j++) for (let i = 0; i < c.cols; i++) out.push(i || j ? M.multiply(new DOMMatrix().translateSelf(i * c.dx, j * c.dy)).multiply(Mi).multiply(Mo) : Mo);
+  // ---------- the Duplicate effect (js/effects/library.js): where each copy goes, in the layer's parent space
+  /** A path layer's first line, as points in the parent space of the layer being copied (M: that parent on the canvas). */
+  function pathPoints(L, M, opt) {
+    const lt = tree.localTime(L, opt.T), v = viewOf(L, lt); let s = null;
+    if (L.type === 'shape') s = SB.types.get('shape').asPath(SB.frames.shapeView ? (L.frames && L.frames.length > 1 ? SB.frames.shapeView(L, lt) || v : v) : v);
+    else if (L.type === 'draw') { const fr = L.frames[SB.frames.index(L, lt)] || L.frames[0]; s = fr && fr.strokes.find(x => !x.er); }
+    const line = s && G.lines(s)[0]; if (!line || line.length < 4) return null;
+    const Q = M.inverse().multiply(opt.root || M).multiply(X.worldAt(L, opt.T)), out = [];
+    for (let i = 0; i < line.length; i += 2) { const q = Q.transformPoint(U.pt(line[i], line[i + 1])); out.push(q.x, q.y); }
     return out;
   }
+  /** n points spread evenly along a polyline by length: [x, y, angle°]. */
+  function along(pts, n) {
+    const L = [0]; for (let i = 2; i < pts.length; i += 2) L.push(L[L.length - 1] + Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1])); const tot = L[L.length - 1] || 1, out = [];
+    const closed = Math.hypot(pts[0] - pts[pts.length - 2], pts[1] - pts[pts.length - 1]) < 1e-3;
+    for (let k = 0, j = 1; k < n; k++) { const d = tot * (n < 2 ? 0 : k / (closed ? n : n - 1)); while (j < L.length - 1 && L[j] < d) j++; const a = 2 * (j - 1), b = 2 * j, f = U.clamp((d - L[j - 1]) / Math.max(1e-9, L[j] - L[j - 1]), 0, 1);
+      out.push([pts[a] + (pts[b] - pts[a]) * f, pts[a + 1] + (pts[b + 1] - pts[a + 1]) * f, Math.atan2(pts[b + 1] - pts[a + 1], pts[b] - pts[a]) * 180 / Math.PI]); }
+    return out;
+  }
+  /** Two effect lists part-way: numbers and colors of the same kind of effect blend; one only the end layer has grows in. */
+  function mixFx(A, B, f) {
+    const out = [], used = new Set(), num = (p, a, b) => p.type === 'color' ? (SB.paint ? SB.paint.mix(a, b, f) : f < 0.5 ? a : b) : U.lerp(a, b, f);
+    for (const e of A) { if (e.type === 'duplicate') continue; const j = B.findIndex((x, i) => !used.has(i) && x.type === e.type), d = SB.effects.get(e.type); if (j < 0 || !d) { out.push(e); continue; } used.add(j); const g = B[j], r = Object.assign({}, e); for (const k in d.params) { const p = d.params[k]; if (!p.options) r[k] = num(p, e[k] ?? p.def, g[k] ?? p.def); } out.push(r); }
+    B.forEach((g, i) => { const d = SB.effects.get(g.type); if (used.has(i) || g.type === 'duplicate' || !d || g.on === false) return; const r = Object.assign({}, g); for (const k in d.params) { const p = d.params[k]; if (!p.options && p.type !== 'color') r[k] = U.lerp(p.min >= 0 ? p.min : p.def, g[k] ?? p.def, f); } out.push(r); });
+    return out;
+  }
+  /** The copies: [{ T (the copy's move in parent space), a (opacity), fx (its own effects, when they change from copy to copy) }], or null (just the layer). */
+  function copySpecs(st, o, v, M, opt) {
+    const c = st.copies; if (!c) return null; const x0 = st.x, y0 = st.y, pat = c.pattern || 'grid', n0 = c.count, pts = [];
+    if (pat === 'grid') { if (c.cols <= 1 && c.rows <= 1) return null; for (let j = 0; j < c.rows; j++) for (let i = 0; i < c.cols; i++) pts.push([x0 + i * c.dx, y0 + j * c.dy, 0]); }
+    else if (pat === 'circle') { const full = c.arc >= 359.5; for (let k = 0; k < n0; k++) { const a = c.start + c.arc * k / (full ? n0 : Math.max(1, n0 - 1)), r = a * Math.PI / 180; pts.push([x0 + Math.cos(r) * c.radius, y0 + Math.sin(r) * c.radius, a + 90]); } }
+    else if (pat === 'spiral') { for (let k = 0; k < n0; k++) { const f = n0 > 1 ? k / (n0 - 1) : 0, a = c.start + 360 * c.turns * f, r = a * Math.PI / 180, R = U.lerp(c.radius, c.radius2, f); pts.push([x0 + Math.cos(r) * R, y0 + Math.sin(r) * R, a + 90]); } }
+    let E = c.end ? tree.find(c.end) : null; if (E === o || (E && tree.isDesc && tree.isDesc(o, E))) E = null;
+    const endAt = E && (() => { const lt = tree.localTime(E, opt.T), tr = TR.transform(E, lt), Q = M.inverse().multiply(opt.root || M).multiply(X.worldAt(tree.parentOf(E), opt.T)), q = Q.transformPoint(U.pt(tr.x, tr.y)); return { x: q.x, y: q.y, sx: tr.scale * (tr.scx ?? 1), sy: tr.scale * (tr.scy ?? 1), rot: tr.rot, opacity: tr.opacity, v: viewOf(E, lt) }; })();
+    if (pat === 'path') { const L = c.path ? tree.find(c.path) : null, line = L && L !== o ? pathPoints(L, M, opt) : null; if (!line) return null; pts.push(...along(line, n0)); }
+    if (pat === 'line') { if (!endAt) return null; for (let k = 0; k < n0; k++) { const f = n0 > 1 ? k / (n0 - 1) : 0; pts.push([U.lerp(x0, endAt.x, f), U.lerp(y0, endAt.y, f), 0]); } }
+    if (!pts.length) return null;
+    const n = pts.length, sx0 = st.sx || 1e-6, sy0 = st.sy || 1e-6;
+    const gx = endAt ? endAt.sx / sx0 : c.scaleEnd, gy = endAt ? endAt.sy / sy0 : c.scaleEnd, gr = endAt ? endAt.rot - st.rot : c.rotEnd, ga = endAt ? (st.opacity > 1e-3 ? endAt.opacity / st.opacity : 1) : c.fadeEnd;
+    const ownFx = endAt && ((endAt.v.effects || []).length || (v.effects || []).some(e => e.type !== 'duplicate')) ? (v.effects || []) : null;
+    const looks = endAt && E.type === o.type ? ['fill', 'stroke', 'color', 'color2', 'bg', 'outlineColor'].filter(k => typeof v[k] === 'string' && typeof endAt.v[k] === 'string' && v[k] !== endAt.v[k]) : []; // the end layer's colors, when it is the same kind of layer
+    return pts.map(([x, y, ang], k) => {
+      const f = n > 1 ? k / (n - 1) : 0, rot = (c.orient && pat !== "grid" && pat !== "line" ? ang : 0) + gr * f;
+      const T = new DOMMatrix().translateSelf(x, y).rotateSelf(rot).scaleSelf(U.lerp(1, gx, f), U.lerp(1, gy, f)).translateSelf(-x0, -y0);
+      const look = looks.length ? Object.fromEntries(looks.map(k => [k, SB.paint ? SB.paint.mix(v[k], endAt.v[k], f) : f < 0.5 ? v[k] : endAt.v[k]])) : null;
+      return { T, a: U.clamp(U.lerp(1, ga, f), 0, 1), fx: ownFx || look ? mixFx(ownFx || v.effects || [], ownFx ? endAt.v.effects || [] : [], f) : null, look };
+    });
+  }
+  /** The matrices of a layer and its copies, with each copy's opacity: [[matrix, a]]. */
+  function copiesOf(specs, M, Mo) { if (!specs) return [[Mo, 1]]; const Mi = M.inverse(); return specs.map(s => [M.multiply(s.T).multiply(Mi).multiply(Mo), s.a]); }
   /** Layer matrix on the canvas, carried by a bone when the layer is attached to one. */
   function placed(o, M, st, opt) {
     let Mo = M.multiply(X.matrix(st));
@@ -200,7 +257,7 @@
     if (iso) { L.setTransform(1, 0, 0, 1, 0, 0); L.clearRect(0, 0, W, H); }
     if (st.trx) { st._M = GM; st._B = SB.types.get('group').bounds(g); }
     if (st.clip) { L.save(); L.setTransform(GM); wipe(L, SB.types.get('group').bounds(g), st.clip); }
-    for (const Gk of copiesOf(st, M, GM)) renderList(L, mk ? g.children.filter(c => c !== mk) : g.children, ct, Gk, opt, sc, depth + 1);
+    for (const [Gk, ca] of copiesOf(copySpecs(st, g, v, M, opt), M, GM)) renderList(L, mk ? g.children.filter(c => c !== mk) : g.children, ct, Gk, ca < 0.999 ? Object.assign({}, opt, { alphaMul: ca }) : opt, sc, depth + 1);
     if (st.clip) L.restore();
     if (mk) {
       const MK = U.poolCtx(W, H, ':m' + depth); MK.setTransform(1, 0, 0, 1, 0, 0); MK.clearRect(0, 0, W, H);
@@ -210,12 +267,16 @@
     if (iso) composite(ctx, L.canvas, st, sc, glowColor(g), true);
   }
   function drawLeaf(ctx, o, lt, M, opt, sc) {
-    const def = SB.types.get(o.type), v = viewOf(o, lt), st = SB.fx.state(v, lt, TR.transform(o, lt), { noFx: noFxOf(opt, o), sc }); if (o.blend) st.blend = o.blend;
+    const cp = opt._copy; let v = viewOf(o, lt); if (cp) { v = Object.assign({}, v, cp.look, { effects: cp.fx }); M = M.multiply(cp.T); opt = Object.assign({}, opt, { _copy: null, alphaMul: (opt.alphaMul ?? 1) * cp.a }); } // one copy of the Duplicate effect, with its own effects
+    const def = SB.types.get(o.type), st = SB.fx.state(v, lt, TR.transform(o, lt), { noFx: noFxOf(opt, o), sc }); if (o.blend) st.blend = o.blend;
     if (opt.alphaMul != null) st.opacity *= opt.alphaMul;
     if (st.opacity <= 0.002 || st.sx === 0) return;
+    const specs = st.copies ? copySpecs(st, o, v, M, opt) : null;
+    if (specs && specs[0].fx) { for (const s of specs) drawLeaf(ctx, o, lt, M, Object.assign({}, opt, { _copy: s, alphaMul: opt.alphaMul != null ? opt.alphaMul : null }), sc); return; } // copies blending into an end layer's effects: one by one
     const fi = SB.frames.index(o, lt); let fr = o.frames[fi] || o.frames[0] || { strokes: [] };
     // between two frames of a drawing: their lines morph into each other, or (when they can't) the two crossfade
     const chg = (o.type === 'draw' || o.type === 'shape') && o.frames.length > 1 ? SB.frames.change(o, lt) : null; let fade = null;
+    if (o.type === 'pixels' && o.frames.length > 1 && SB.pixel && SB.pixel.morph) { const pc = SB.frames.change(o, lt); if (pc) fr = { strokes: [], px: SB.pixel.morph(o, pc.a, pc.b, pc.u) }; } // pixel art morphs square by square
     if (chg) { const sh = o.type === 'shape', withShape = (i, list) => sh ? [def.asPath(SB.frames.shapeAt(o, i, v))].concat(list) : list; // a shape morphs (or fades) its own outline too
       const pa = withShape(chg.a, (o.frames[chg.a] || { strokes: [] }).strokes), pb = withShape(chg.b, (o.frames[chg.b] || fr).strokes), pairs = chg.mode === 'morph' ? SB.frames.morphPairs(pa, pb) : null; if (pairs) fr = { strokes: SB.frames.morphAt(pairs, chg.u), noBase: sh }; else { fr = sh ? { strokes: pb, noBase: true } : o.frames[chg.b] || fr; fade = { prev: pa, u: chg.u }; } }
     const vec = o.type === 'draw' || o.type === 'shape';
@@ -225,9 +286,9 @@
     if (st.trx) { st._M = Mo; st._B = scene.bounds(v, lt, fi); }
     const W = ctx.canvas.width, H = ctx.canvas.height, t = iso ? U.poolCtx(W, H, ':s') : ctx;
     if (iso) { t.setTransform(1, 0, 0, 1, 0, 0); t.clearRect(0, 0, W, H); }
-    for (const Mk of copiesOf(st, M, Mo)) { // the Duplicate effect draws the layer several times
-      t.save(); t.setTransform(Mk);
-      if (!iso) { t.globalAlpha = U.clamp(st.opacity, 0, 1); if (st.filters.length) t.filter = st.filters.join(' '); if (st.glow) { t.shadowColor = st.glowColor || glowColor(v); t.shadowBlur = st.glow * sc; } }
+    for (const [Mk, ca] of copiesOf(specs, M, Mo)) { // the Duplicate effect draws the layer several times
+      t.save(); t.setTransform(Mk); t.globalAlpha = ca;
+      if (!iso) { t.globalAlpha = U.clamp(st.opacity * ca, 0, 1); if (st.filters.length) t.filter = st.filters.join(' '); if (st.glow) { t.shadowColor = st.glowColor || glowColor(v); t.shadowBlur = st.glow * sc; } }
       if (st.clip) wipe(t, scene.bounds(v, lt, fi), st.clip);
       const sopt = Object.assign({ boil: vec ? st.boil : null, prog: st.prog, progRev: st.progRev, dash: st.dash, map }, lineMotion(o, v, lt)); // T, amt: animated brushes
       if (map && !vec) meshWarp(t, v, fr, st, map, Mk, fi, def, lt);

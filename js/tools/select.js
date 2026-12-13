@@ -49,7 +49,7 @@
       const b = scene.bounds(o, lt), l = W.inverse().transformPoint(U.pt(P.x, P.y)), cs = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];
       let gi = 0, gd = Infinity; cs.forEach(([x, y], i) => { const dd = Math.hypot(x - l.x, y - l.y); if (dd < gd) { gd = dd; gi = i; } });
       const G = cs[gi], Op = cs[(gi + 2) % 4]; d.corner = { gi, G: { x: G[0], y: G[1] }, O: { x: Op[0], y: Op[1] }, O0: W.transformPoint(U.pt(Op[0], Op[1])) };
-      if (o.type === 'text' && o.boxW > 0 && !['scale', 'scx', 'scy'].some(k => TR.animated(o, k))) { const ti = SB.text.info(o, SB.frames.current(o)); d.box0 = { w: o.boxW, h: o.boxH > 0 ? o.boxH : ti.h }; } // a text box: resizing changes the box, not the letters
+      if (o.type === 'text' && o.boxW > 0 && !['scale', 'scx', 'scy'].some(k => TR.animated(o, k))) { const ti = SB.text.info(o, SB.frames.current(o)); d.box0 = { w: o.boxW, h: o.boxH > 0 ? o.boxH : ti.h, h0: o.boxH }; } // a text box: resizing changes the box, not the letters
     }
     if (mode.startsWith('side')) {
       const b = scene.bounds(o, lt), side = mode.slice(5), my = (b.y0 + b.y1) / 2, mx = (b.x0 + b.x1) / 2;
@@ -91,12 +91,14 @@
       const F1 = X.world(o).transformPoint(U.pt(Oq.x, Oq.y)), a = d.PInv.transformPoint(U.pt(F1.x, F1.y)), c = d.PInv.transformPoint(U.pt(C.O0.x, C.O0.y));
       TR.setMany(o, { x: U.r1(tr0.x + c.x - a.x), y: U.r1(tr0.y + c.y - a.y) }); SB.bump(); return;
     }
-    else if (d.mode === 'scale') { // Alt: around the pivot (the anchor point); Shift keeps the ratio
+    else if (d.mode === 'scale') { // Alt: around the pivot (the anchor point) where it was when the drag began; Shift keeps the ratio
+      // back to where the drag began first: Alt pressed after dragging a corner (which moves the layer) still scales around the first pivot
+      if (d.box0) { o.boxW = d.box0.w; if (d.box0.h0 == null) delete o.boxH; else o.boxH = d.box0.h0; }
       // Shift: the ratio the layer had when the drag began (width and height go back to it, then grow together)
-      if (e.shiftKey) vals = { scale: U.r3(U.clamp(tr0.scale * Math.hypot(P.x - d.aw.x, P.y - d.aw.y) / d.d0, 0.02, 50)), scx: tr0.scx ?? 1, scy: tr0.scy ?? 1 };
+      if (e.shiftKey) vals = { x: tr0.x, y: tr0.y, scale: U.r3(U.clamp(tr0.scale * Math.hypot(P.x - d.aw.x, P.y - d.aw.y) / d.d0, 0.02, 50)), scx: tr0.scx ?? 1, scy: tr0.scy ?? 1 };
       else { const l = d.Winv.transformPoint(U.pt(P.x, P.y)), l0 = d.l0 || (d.l0 = d.Winv.transformPoint(U.pt(d.P0.x, d.P0.y))), dx0 = l0.x - d.al.x, dy0 = l0.y - d.al.y;
         const fx = Math.abs(dx0) < 1 ? 1 : (l.x - d.al.x) / dx0, fy = Math.abs(dy0) < 1 ? 1 : (l.y - d.al.y) / dy0;
-        vals = { scale: tr0.scale, scx: U.r3(U.clamp((tr0.scx ?? 1) * fx, 0.02, 50)), scy: U.r3(U.clamp((tr0.scy ?? 1) * fy, 0.02, 50)) }; } }
+        vals = { x: tr0.x, y: tr0.y, scale: tr0.scale, scx: U.r3(U.clamp((tr0.scx ?? 1) * fx, 0.02, 50)), scy: U.r3(U.clamp((tr0.scy ?? 1) * fy, 0.02, 50)) }; } }
     else if (d.mode === 'rotate') { const a = Math.atan2(P.y - d.aw.y, P.x - d.aw.x); let da = a - d.lastA; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; d.acc += da; d.lastA = a; let r = tr0.rot + d.acc * 180 / Math.PI; if (e.shiftKey) r = Math.round(r / 15) * 15; vals = { rot: U.r1(r) }; }
     else if (d.mode === 'origin') {
       let l = d.Winv.transformPoint(U.pt(P.x, P.y)); const b = scene.bounds(o), k = SB.view.k(), Wf = d.Winv.inverse();
@@ -130,7 +132,7 @@
       if ((c.type === 'copyRot' || c.type === 'lookat') && 'rot' in vals) { c.offset = U.r1(q.off + vals.rot - tr0.rot); delete vals.rot; }
       if (c.type === 'copyScale' && 'scale' in vals) { c.k = U.r3(q.k * vals.scale / (tr0.scale || 1)); delete vals.scale; }
     }
-    if (d.mode === 'scale') { const cur = TR.keyed(o, tree.localTime(o)); for (const id of ['scale', 'scx', 'scy']) if (id in vals && Math.abs((cur[id] ?? 1) - vals[id]) < 1e-6) delete vals[id]; } // sizes that didn't change: no keys for them
+    if (d.mode === 'scale') { const cur = TR.keyed(o, tree.localTime(o)); for (const id of ['x', 'y', 'scale', 'scx', 'scy']) if (id in vals && Math.abs((cur[id] ?? 1) - vals[id]) < 1e-6) delete vals[id]; } // sizes that didn't change: no keys for them
     TR.setMany(o, vals); SB.bump(); if (o.rec) delete o.rec;
     if (d.others) for (const x of d.others) { const pl = x.PInv.transformPoint(U.pt(P.x, P.y)); TR.setMany(x.o, { x: U.r1(x.tr0.x + pl.x - x.pl0.x), y: U.r1(x.tr0.y + pl.y - x.pl0.y) }); }
   }
@@ -198,6 +200,7 @@
       if (SB.select.ctrlDbl && SB.select.ctrlDbl(P)) return; // a timeline controller: open its timeline
       const ph = SB.motionPath.hit(P), on = tree.sel() && scene.inside(tree.sel(), P); if (ph && (ph.kind !== 'line' || !on)) return SB.motionPath.dbl(ph, e);
       const sel = tree.sel(), hit = pick(P, false, true), top = scene.hit(P);
+      { const c = SB.rigLib && SB.rigLib.copyInfo(top || hit); if (c) return SB.rigLib.edit(c.entry); } // an instance of a Library master: open the master to edit it (like a symbol)
       if (top && top.isMask) { // a mask (selected or shown) is on top: double-click picks the layer it cuts there, not the mask
         const g = tree.parentOf(top), leaf = scene.hit(P, g ? g.children : undefined, true);
         if (leaf) { let x = leaf; while (x && tree.parentOf(x) !== g) x = tree.parentOf(x); tree.select([(x || leaf).id]); return; }

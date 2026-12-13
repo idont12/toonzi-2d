@@ -218,12 +218,13 @@
     m.set(sb, { key, pairs }); return pairs;
   };
   const mix = (a, b, u) => a.map((v, i) => v + (b[i] - v) * u), col = (a, b, u) => typeof a === 'string' && typeof b === 'string' && /^#[0-9a-f]{6}$/i.test(a) && /^#[0-9a-f]{6}$/i.test(b) ? U.lerpColor(a, b, u) : (u < 0.5 ? a : b), num = (a, b, u) => typeof a === 'number' && typeof b === 'number' ? a + (b - a) * u : (u < 0.5 ? a : b);
+  const pmix = (a, b, u) => a === b ? a : a == null || b == null ? (u < 0.5 ? a : b) : SB.paint ? SB.paint.mix(a, b, u) : col(a, b, u);
   /** The strokes part-way (u) from one frame to the next. */
   F.morphAt = (pairs, u) => pairs.map(P => {
     const s = Object.assign({}, u < 0.5 ? P.x : P.y);
-    if (P.k === 'l') { s.pts = mix(P.A, P.B, u); s.s = num(P.x.s, P.y.s, u); s.c = col(P.x.c, P.y.c, u); }
-    else if (P.k === 'f') { s.loops = P.A.map((l, i) => mix(l, P.B[i], u)); s.c = col(P.x.c, P.y.c, u); delete s.seed; delete s.links; }
-    else { s.subs = P.A.map((p, i) => ({ p: mix(p, P.B[i], u), cl: P.x.subs[i].cl })); s.c = col(P.x.c, P.y.c, u); s.fc = col(P.x.fc, P.y.fc, u); s.s = num(P.x.s, P.y.s, u); if (P.x.op != null || P.y.op != null) s.op = num(P.x.op ?? 1, P.y.op ?? 1, u); }
+    if (P.k === 'l') { s.pts = mix(P.A, P.B, u); s.s = num(P.x.s, P.y.s, u); s.c = pmix(P.x.c, P.y.c, u); }
+    else if (P.k === 'f') { s.loops = P.A.map((l, i) => mix(l, P.B[i], u)); s.c = pmix(P.x.c, P.y.c, u); delete s.seed; delete s.links; }
+    else { s.subs = P.A.map((p, i) => ({ p: mix(p, P.B[i], u), cl: P.x.subs[i].cl })); s.c = pmix(P.x.c, P.y.c, u); s.fc = pmix(P.x.fc, P.y.fc, u); /* gradients blend too */ s.s = num(P.x.s, P.y.s, u); if (P.x.op != null || P.y.op != null) s.op = num(P.x.op ?? 1, P.y.op ?? 1, u); }
     return s;
   });
 

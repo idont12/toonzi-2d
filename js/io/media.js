@@ -22,14 +22,24 @@
     get: id => id && files[id],
     /** Store a file and load it. kind: 'image' | 'video' | 'audio' */
     async add(blob, name, kind, id) {
-      id = id || U.uid();
+      const fresh = !!id; id = id || U.uid();
       const m = { id, kind, name, blob, src: URL.createObjectURL(blob) };
-      if (kind === 'image') { const img = new Image(); await load(img, m, 'load'); m.el = img; m.w = img.naturalWidth || 512; m.h = img.naturalHeight || 512; }
+      if (kind === 'image') {
+        let img = new Image(); await load(img, m, 'load'); const W0 = img.naturalWidth || 512, H0 = img.naturalHeight || 512, k = M.MAX_IMG / Math.max(W0, H0);
+        if (!fresh && k < 1) { // a new, very big picture: kept at most 4096 px on its longest side (a 8000 × 6000 photo takes 190 MB once opened)
+          try {
+            const cv = document.createElement('canvas'); cv.width = Math.round(W0 * k); cv.height = Math.round(H0 * k); const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(img, 0, 0, cv.width, cv.height);
+            const jpg = /jpe?g/i.test(blob.type || name), nb = await new Promise(r => cv.toBlob(r, jpg ? 'image/jpeg' : 'image/png', 0.92));
+            if (nb) { URL.revokeObjectURL(m.src); m.blob = nb; m.src = URL.createObjectURL(nb); img = new Image(); await load(img, m, 'load'); SB.toast(`${name} was ${W0} × ${H0}: made it ${cv.width} × ${cv.height} so the editor stays quick.`); }
+          } catch (e) { /* keep the original */ }
+        }
+        m.el = img; m.w = img.naturalWidth || 512; m.h = img.naturalHeight || 512;
+      }
       else {
         const el = document.createElement(kind === 'video' ? 'video' : 'audio'); el.preload = 'metadata'; el.muted = true; el.playsInline = true;
         await load(el, m, 'loadedmetadata');
         m.duration = isFinite(el.duration) ? el.duration : NaN; m.w = el.videoWidth || 0; m.h = el.videoHeight || 0;
-        M.decode(m).then(() => { M.waveform(m); SB.invalidate('timeline'); }).catch(() => {});
+        if (M.light(m)) M.decode(m).then(() => { M.waveform(m); SB.invalidate('timeline'); }).catch(() => {}); // a big file's sound is read only when it's needed (export, lip sync)
       }
       files[id] = m; return m;
     },
@@ -40,12 +50,16 @@
       const u = new Set(), scan = (p, list) => { if (p && p.bgImage) u.add(p.bgImage); tree.all(list).forEach(o => { if (o.mediaId) u.add(o.mediaId); (o.frames || []).forEach(f => f.mediaId && u.add(f.mediaId)); }); };
       scan(S.project, S.objects); (S.screens || []).forEach(s => { if (s.objects !== S.objects) scan(s.proj, s.objects || []); }); return u;
     },
+    MAX_IMG: 4096,
+    /** Small enough to read its whole sound at once (for the waveform): under 150 MB and 15 minutes. Reading a long
+        file's sound takes ~23 MB a minute, plus a copy of the whole file. */
+    light: m => m.blob.size < 150e6 && !(m.duration > 900),
     decode(m) {
       if (m.buffer) return Promise.resolve(m.buffer);
       if (m.noAudio) return Promise.reject(new Error('no audio'));
       if (!m.decoding) m.decoding = (async () => {
         const ab = await m.blob.arrayBuffer();
-        try { m.buffer = await new Promise((res, rej) => audioCtx().decodeAudioData(ab, res, rej)); } catch (e) { m.noAudio = true; throw e; }
+        try { m.buffer = await audioCtx().decodeAudioData(ab); } catch (e) { m.noAudio = true; m.decoding = null; throw e; }
         if (!isFinite(m.duration)) m.duration = m.buffer.duration;
         return m.buffer;
       })();
@@ -68,8 +82,23 @@
       if (el) { el.pause(); el.remove(); }
       el = document.createElement(o.type === 'video' ? 'video' : 'audio');
       el._mid = o.mediaId; el.preload = 'auto'; el.playsInline = true; el.src = m.src;
-      el.addEventListener('seeked', SB.dirty); el.addEventListener('loadeddata', SB.dirty);
+      el.addEventListener('seeked', () => { const t = el._want; el._want = null; if (t != null && Math.abs(el.currentTime - t) > 0.02) seekTo(el, t); SB.dirty(); }); // a seek asked for while another ran: now
+      el.addEventListener('loadeddata', SB.dirty);
       U.$('#avpool').appendChild(el); els[o.id] = el; return el;
+    },
+    /** What to draw for a video layer: the video itself when its frame is ready, else the last frame it showed (kept
+        while it seeks or starts playing, so scrubbing and playing never flash a "Loading video" box). null before its first frame. */
+    frameOf(o) {
+      const el = M.elementFor(o); if (!el) return null;
+      if (el.readyState >= 2 && !el.seeking && el.videoWidth) {
+        if ((el._ct !== el.currentTime || !el._snap) && !(S.playing && el._snap && performance.now() - (el._snapAt || 0) < 400)) { // keep a copy of this frame (at most 1280 wide) for the moments in between (while playing, now and then: it costs a copy)
+          const k = Math.min(1, 1280 / el.videoWidth), w = Math.max(1, Math.round(el.videoWidth * k)), hh = Math.max(1, Math.round(el.videoHeight * k));
+          const cv = el._snap || document.createElement('canvas'); if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; }
+          try { cv.getContext('2d').drawImage(el, 0, 0, w, hh); el._snap = cv; el._ct = el.currentTime; el._snapAt = performance.now(); } catch (e) { /* not drawable yet */ }
+        }
+        return el;
+      }
+      return el._snap || null;
     },
     prune() { for (const id in els) if (!tree.find(id)) { els[id].pause(); els[id].remove(); delete els[id]; } },
     pauseAll() { for (const id in els) els[id].pause(); },
@@ -95,15 +124,21 @@
         const el = M.elementFor(o); if (!el) continue;
         const lt = tree.rawLocal(o), active = tree.inRange(o), target = M.timeAt(o, lt), rate = M.rateAt(o, lt);
         el.volume = U.clamp(SB.tracks.now(o, 'volume'), 0, 1); el.muted = tree.hidden(o) || S.exporting === 'rt';
-        if (playing && active && rate > 0.01) {
+        const hold = playing && o.type === 'video' && S.playQ === 'every'; // every frame: the video doesn't play by itself; it's set to each frame and the clock waits for it
+        if (playing && active && rate > 0.01 && !hold) {
           const r = U.clamp(rate, 0.0625, 16); if (Math.abs(el.playbackRate - r) > 0.001) el.playbackRate = r;
-          if (force || el.paused || Math.abs(el.currentTime - target) > 0.25) { try { el.currentTime = target; } catch (e) {} }
+          if (force || el.paused || Math.abs(el.currentTime - target) > 0.25) seekTo(el, target, true);
           if (el.paused) el.play().catch(() => {});
         } else {
           if (!el.paused) el.pause();
-          if (active && o.type === 'video' && Math.abs(el.currentTime - target) > 0.02) { try { el.currentTime = target; } catch (e) {} } // stopped, or a held frame
+          if (active && o.type === 'video' && Math.abs((el._want ?? el.currentTime) - target) > (hold ? 0.4 / S.project.fps : 0.02)) seekTo(el, target); // stopped, scrubbing, a held frame, or playing frame by frame
         }
       }
+    },
+    /** A video on screen still getting its frame ready (Playback: every frame waits for it). */
+    waiting() {
+      for (const o of tree.all()) { if (o.type !== 'video' || tree.hidden(o) || !tree.inRange(o)) continue; const el = els[o.id]; if (el && (el.seeking || el._want != null || el.readyState < 2)) return true; }
+      return false;
     },
     /** For export: seek every visible video to time t and wait. */
     async seekVideos(t) {
@@ -140,7 +175,13 @@
     },
   };
   const rateCache = new Map();
+  /** Seek, one at a time: while a seek runs, only the newest time waits (scrubbing stays quick). now: go at once. */
+  function seekTo(el, t, now) {
+    if (el.seeking && !now) { el._want = t; return; }
+    el._want = null; try { el.currentTime = t; } catch (e) { /* not ready */ }
+  }
   function seekEl(el, t) {
+    el._want = null; // an export seek: forget any scrub waiting
     return new Promise(res => {
       let done = false; const fin = () => { if (done) return; done = true; el.removeEventListener('seeked', fin); res(); };
       const go = () => { el.addEventListener('seeked', fin); setTimeout(fin, 3000); try { el.currentTime = t; } catch (e) { fin(); } };

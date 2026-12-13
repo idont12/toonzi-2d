@@ -52,7 +52,7 @@
     id: 'gradient', label: 'Gradient', icon: 'gradient', key: 'Shift+F', tip: 'Drag across a layer to lay a gradient; drag its ends, line and color dots to change it', cursor: 'crosshair',
     down(P0, e) {
       let o = tree.sel(); const k = SB.view.k(), R = 10 / k;
-      const canFill = x => x && x.type === 'draw' && !tree.locked(x) && !tree.hidden(x);
+      const canFill = x => x && x.type === 'draw' && !tree.locked(x) && !tree.hidden(x) && !(SB.rigLib && SB.rigLib.isInstance(x));
       if (!o || !(targets(o).length || canFill(o))) { const hit = SB.scene.hit(P0); if (hit && targets(hit).length) { tree.select([hit.id]); o = hit; } else { o = SB.fillTool && SB.fillTool.fillLayer(P0); if (!o) return SB.toast('Select a shape or a drawing to give it a gradient.'); } } // empty stage: a Background drawing
       let t = active(o); const H = t && handles(t), Minv = () => t.M.inverse(), loc = Q => Minv().transformPoint(pt(Q.x, Q.y));
       const begin = (kind, extra = {}) => { SB.tool.drag = Object.assign({ kind: 'grad', part: kind, o, t, p0: P0, moved: false, v0: t.get() }, extra); };

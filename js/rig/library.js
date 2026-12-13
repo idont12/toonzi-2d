@@ -1,4 +1,4 @@
-/* Saved objects: keep any layers (a character, a rig with every layer that bends with it, rides on it
+/* The Library (saved objects): master symbols, like Flash's or Animate's. Keep any layers (a character, a rig with every layer that bends with it, rides on it
    or drives it, a prop, a group…) in the project, place them in any screen, and edit the saved
    original once to change every copy.
      save       right-click › Saved objects › Save as a saved object (a rig brings its layers along)
@@ -6,7 +6,9 @@
      edit       the pencil: the original opens on its own editing screen; change colors, styles,
                 drawings, bones, add or delete layers, then "Save and update everywhere" updates every copy
                 in every screen (each copy keeps its own animation: keyframes are never overwritten)
-   Copies keep the same links, so screens exported together to Unity or Godot are one character with
+   The copies are instances: their drawings come from the master and can't be drawn on (the drawing tools say so and
+   point at the master; double-click an instance to edit its master); each instance keeps its own animation, and its
+   drawings are the same in every action. Copies keep the same links, so screens exported together to Unity or Godot are one character with
    one animation per screen. S.doc.rigs = [{ id, name, link, objects, w, h, at }] (the old name stays) */
 'use strict';
 (function (SB) {
@@ -15,6 +17,7 @@
   const linkAll = o => { if (!o.link) o.link = o.id; (o.children || []).forEach(linkAll); };
   const walkL = (l, fn) => { for (const o of l) { fn(o); if (o.children) walkL(o.children, fn); } };
   const keyOf = o => o.link || o.id;
+  const DRAWN = new Set(['frames', 'shape', 'w', 'h', 'radius', 'sides', 'text', 'bones', 'cs', 'mediaId']); // what an instance can't change itself: its drawings, shapes, text and bones
 
   /** A rig and everything that belongs to it (layers bending with it or riding on it, controllers). */
   function rigSet(rig, set) {
@@ -45,18 +48,22 @@
     save(items = tree.selected()) {
       items = [].concat(items).filter(Boolean); if (!items.length) return SB.toast('Select what to save first.');
       const tops = members(items); tops.forEach(linkAll); const lead = items[0], name = tops.length === 1 ? tops[0].name : lead.name;
-      const old = L.entryOf(lead); if (old) return L.update(lead);
+      const old = L.entryOf(lead); if (old) { SB.toast(`${lead.name} is already an instance of “${old.name}”. Edit the master to change it everywhere.`); return L.edit(old); }
       list().push({ id: 'rl' + U.uid(), name, link: keyOf(tops[0]), objects: U.deep(tops), w: S.project.w, h: S.project.h, at: Date.now() });
-      SB.commit(); SB.toast(`${name} saved (${tops.length} layer${tops.length > 1 ? 's' : ''}). Place it in any screen; edit it with the pencil in Saved objects to change every copy.`);
+      SB.commit(); SB.toast(`${name} is in the Library now (${tops.length} layer${tops.length > 1 ? 's' : ''}), and this is its first instance. Place more anywhere; edit the master (the pencil in the Library, or double-click an instance) to change them all.`);
     },
     /** Put a copy in the screen you work on, with the same links. */
     place(entry) {
       const objs = U.deep(entry.objects); Sc.remapIds(objs);
       const into = tree.rootList(); objs.slice().reverse().forEach(o => into.unshift(o));
       tree.reindex(); tree.select(objs.map(o => o.id)); SB.commit();
-      SB.toast(`${entry.name} placed. Animate it here; edits to the saved object reach this copy too.`);
+      SB.toast(`An instance of ${entry.name}. Animate it here; edit the master to change its drawings everywhere.`);
     },
     remove(entry) { S.doc.rigs = list().filter(e => e !== entry); SB.commit(); },
+    /** Is o (or a group it is in) an instance of a master here (not on the master's own editing screen)? */
+    isInstance(o) { return !!L.copyInfo(o); },
+    /** A drawing tool was used on an instance: say where its drawings are edited. */
+    refuse(o) { const c = L.copyInfo(o); if (!c) return false; SB.toast(`${o.name} is an instance of “${c.entry.name}”: its drawings come from the master. Double-click it (or right-click › Library › Edit) to change the master, and every instance follows.`); return true; },
     /** The saved object a layer (or one of its groups) is a copy of. */
     entryOf(o) { if (!o) return null; const chain = [o, ...tree.ancestors(o)].map(keyOf); return list().find(e => { const t = topKeys(e); return chain.some(k => t.has(k)); }) || null; },
     /** Is o a copy of a saved object here? { entry, top } (top: o is the copy itself, not a layer inside it). */
@@ -74,7 +81,7 @@
       for (const sc of S.screens || []) {
         if (sc.editOf) continue; const found = [];
         (function w(l) { for (let i = l.length - 1; i >= 0; i--) { const o = l[i]; if (o.link && gone.has(o.link)) { l.splice(i, 1); continue; } if (o.link && tops.has(o.link)) found.push([o, l]); else if (o.children) w(o.children); } })(sc.objects || []);
-        if (!found.length) continue; found.reverse(); const dsts = found.map(f => f[0]), res = SB.templates.syncInto(entry.objects, dsts, null, { keys });
+        if (!found.length) continue; found.reverse(); const dsts = found.map(f => f[0]), res = SB.templates.syncInto(entry.objects, dsts, null, { keys, always: DRAWN }); // an instance's drawings always come from the master
         const [first, plist] = found[0]; let at = plist.indexOf(first); res.forEach(d => { if (!dsts.includes(d)) plist.splice(at++, 0, d); }); n++;
       }
       tree.reindex(); SB.bump(); return n;
@@ -84,7 +91,7 @@
       const before = new Set(); walkL(entry.objects, o => before.add(keyOf(o))); objects.forEach(linkAll);
       const after = new Set(); walkL(objects, o => after.add(keyOf(o))); const gone = new Set([...before].filter(k => !after.has(k)));
       Object.assign(entry, { name: name || entry.name, objects, at: Date.now() }); const n = L.propagate(entry, gone);
-      SB.commit(); SB.toast(`${entry.name} saved and updated in ${n} screen${n === 1 ? '' : 's'}. Each copy keeps its own animation.`); return n;
+      SB.commit(); SB.toast(`${entry.name} saved: its instances are updated in ${n} screen${n === 1 ? '' : 's'}. Each instance keeps its own animation.`); return n;
     },
     /** Open the saved object on its own editing screen. */
     edit(entry) {
@@ -110,12 +117,12 @@
     open() {
       let dlg = null; const sel = tree.selected(), ent = sel.length && L.entryOf(sel[0]);
       const thumb = e => { const c = h('canvas', { width: 112, height: 84 }); requestAnimationFrame(() => { try { drawThumb(c, e); } catch (err) { /* no thumbnail */ } }); return c; };
-      const render = () => dlg.el.replaceChildren(h('h2', null, 'Saved objects'),
-        h('p.sub', null, 'Save layers once, place them anywhere, and edit the saved one (the pencil) to update every copy. Each copy keeps its own animation.'),
-        sel.length ? h('div.row.btns', null, ent ? W.btn(`Update “${ent.name}” everywhere from this copy`, () => { L.update(sel[0]); render(); }, { cls: 'sm', icon: 'save' }) : W.btn(sel.length > 1 ? `Save ${sel.length} layers` : `Save ${sel[0].name}`, () => { L.save(sel); render(); }, { cls: 'sm primary', icon: 'save' })) : h('p.hint.keep', null, 'Select layers to save them here.'),
-        list().length ? h('div.rl-list', null, list().map(e => h('div.rl-item', null, thumb(e), h('div', null, h('b', null, e.name), h('small', null, `${countLayers(e.objects)} layers · in ${L.uses(e)} screen${L.uses(e) === 1 ? '' : 's'}`)),
-          h('div.row', null, W.btn('Place here', () => { dlg.close(); L.place(e); }, { cls: 'sm' }), W.iconBtn('edit', 'Edit: change styles, colors and layers, then update every copy', () => { dlg.close(); L.edit(e); }, 'sm'),
-            W.iconBtn('label', 'Rename', async () => { const v = await SB.dialog.prompt('Rename saved object', '', e.name); if (v) { e.name = v.trim() || e.name; SB.commit(); render(); } }, 'sm'), SB.examples ? W.iconBtn('export', 'Download as an example file (for the examples folder)', () => L.saveExample(e), 'sm') : null, W.iconBtn('trash', 'Remove from Saved objects (copies stay)', () => { L.remove(e); render(); }, 'sm')))))
+      const render = () => dlg.el.replaceChildren(h('h2', null, 'Library'),
+        h('p.sub', null, 'Masters (like symbols): save layers once, place instances anywhere, and edit the master (the pencil) to update every instance in every screen. Instances keep their own animation; their drawings come from the master.'),
+        sel.length ? h('div.row.btns', null, ent ? W.btn(`Edit the master “${ent.name}”`, () => { dlg.close(); L.edit(ent); }, { cls: 'sm', icon: 'edit' }) : W.btn(sel.length > 1 ? `Make ${sel.length} layers a master` : `Make ${sel[0].name} a master`, () => { L.save(sel); render(); }, { cls: 'sm primary', icon: 'save' })) : h('p.hint.keep', null, 'Select layers to save them here.'),
+        list().length ? h('div.rl-list', null, list().map(e => h('div.rl-item', null, thumb(e), h('div', null, h('b', null, e.name), h('small', null, `${countLayers(e.objects)} layers · instances in ${L.uses(e)} screen${L.uses(e) === 1 ? '' : 's'}`)),
+          h('div.row', null, W.btn('Place an instance', () => { dlg.close(); L.place(e); }, { cls: 'sm' }), W.iconBtn('edit', 'Edit the master: drawings, colors, styles and layers; every instance follows', () => { dlg.close(); L.edit(e); }, 'sm'),
+            W.iconBtn('label', 'Rename', async () => { const v = await SB.dialog.prompt('Rename the master', '', e.name); if (v) { e.name = v.trim() || e.name; SB.commit(); render(); } }, 'sm'), SB.examples ? W.iconBtn('export', 'Download as an example file (for the examples folder)', () => L.saveExample(e), 'sm') : null, W.iconBtn('trash', 'Remove from Saved objects (copies stay)', () => { L.remove(e); render(); }, 'sm')))))
           : h('p.hint.keep', null, 'Nothing saved yet.'),
         ...(exList() || []),
         h('div.sheet-actions', null, W.btn('Done', () => dlg.close(), { cls: 'primary' })));
@@ -146,17 +153,17 @@
     const wrap = U.$('#stageWrap'); if (!wrap) return; let el = U.$('#editBar'); const e = editing();
     if (!e) { if (el) el.hidden = true; return; }
     if (!el) { el = h('div.edit-bar', { id: 'editBar' }); wrap.appendChild(el); }
-    el.hidden = false; el.replaceChildren(h('span', { html: SB.icon('library') }), h('span', null, h('b', null, e.name), ' · editing the saved object'), W.info('Change colors, styles, drawings and bones, add or delete layers. Save sends it to every copy in every screen; each copy keeps its own animation.'),
+    el.hidden = false; el.replaceChildren(h('span', { html: SB.icon('library') }), h('span', null, h('b', null, e.name), ' · editing the master'), W.info('Change drawings, colors, styles and bones, add or delete layers. Save sends it to every instance in every screen (screens made from templates and shots too); each instance keeps its own animation.'),
       W.btn('Cancel', () => L.finishEdit(false), { cls: 'sm ghost' }), W.btn('Save and update everywhere', () => L.finishEdit(true), { cls: 'sm primary' }));
   }
   SB.on('commit', bar); SB.on('restore', bar); SB.on('select', bar);
 
   // ---------- where to find it
   SB.menus.extra.push((o, items) => { const def = SB.types.get(o.type); if (!def || !def.visual) return null; const e = L.entryOf(o);
-    return { label: 'Saved objects', icon: 'library', sub: [e ? { label: `Edit “${e.name}” (all copies)…`, icon: 'edit', run: () => L.edit(e) } : { label: 'Save as a saved object', icon: 'save', run: () => L.save(items) },
-      e ? { label: 'Update the saved object from this copy', run: () => L.update(o) } : null, { label: 'Open Saved objects…', run: () => L.open() }].filter(Boolean) }; });
+    return { label: 'Library', icon: 'library', sub: [e ? { label: `Edit the master “${e.name}” (every instance)…`, icon: 'edit', run: () => L.edit(e) } : { label: 'Make it a master (add to the Library)', icon: 'save', run: () => L.save(items) },
+      { label: 'Open the Library…', run: () => L.open() }].filter(Boolean) }; });
   // tags that say a layer is a copy of a saved object, in the timeline and the panel
-  const tip = e => `A copy of the saved object ${e.name}. Edit it in File › Saved objects to change every copy; animate this copy here.`;
-  SB.timeline.extraBadges.push(o => { const c = L.copyInfo(o); return c && c.top ? `<span class="cl-badge saved" title="${U.esc(tip(c.entry))}">copy of ${U.esc(c.entry.name)}</span>` : ''; });
-  if (SB.inspector) SB.inspector.badges.push(o => { const c = L.copyInfo(o); if (!c) return null; return h('span.badge.saved', { title: tip(c.entry), html: SB.icon('library') + U.esc(c.top ? `Copy of ${c.entry.name}` : `Part of ${c.entry.name}`) }); });
+  const tip = e => `An instance of the master ${e.name}. Its drawings come from the master: double-click it (or Library › Edit) to change the master and every instance; animate this instance here.`;
+  SB.timeline.extraBadges.push(o => { const c = L.copyInfo(o); return c && c.top ? `<span class="cl-badge saved" title="${U.esc(tip(c.entry))}">instance of ${U.esc(c.entry.name)}</span>` : ''; });
+  if (SB.inspector) SB.inspector.badges.push(o => { const c = L.copyInfo(o); if (!c) return null; return h('span.badge.saved', { title: tip(c.entry), html: SB.icon('library') + U.esc(c.top ? `Instance of ${c.entry.name}` : `Part of ${c.entry.name}`) }); });
 })(window.SB);

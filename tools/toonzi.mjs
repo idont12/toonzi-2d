@@ -32,7 +32,7 @@ const plain = args.slice(1).filter((a, i, l) => !a.startsWith('--') && !(i > 0 &
 const die = msg => { console.error(msg); process.exit(1); };
 
 // ---------- what the editor knows (kept in step with js/: types, effects, eases)
-const TYPES = ['draw', 'shape', 'group', 'text', 'image', 'video', 'audio', 'rig', 'null', 'pixels', 'particles', 'warp'];
+const TYPES = ['draw', 'shape', 'group', 'text', 'image', 'video', 'audio', 'rig', 'null', 'pixels', 'particles', 'warp', 'persp'];
 const SHAPES = ['rect', 'round', 'ellipse', 'triangle', 'star', 'arrow', 'bubble', 'line'];
 const EASES = ['smooth', 'linear', 'easeIn', 'easeOut', 'back', 'bounce', 'elastic', 'spline', 'hold', 'bez', 'pw'];
 const EFFECTS = ['shake', 'boil', 'wave', 'wobble', 'float', 'pulse', 'jelly', 'spin', 'swing', 'blink', 'rainbow', 'dashFlow', 'drawLoop',
