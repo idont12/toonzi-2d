@@ -54,8 +54,8 @@
   const prefixes = {};
   const fxById = (o, id) => (o.effects || []).find(e => e.id === id);
   prefixes.fx = {
-    get(o, [fid, p]) { const e = fxById(o, fid); if (!e) return 0; if (p === 'on') return e.on !== false; const d = SB.effects.get(e.type); return e[p] ?? (d && d.params[p] ? d.params[p].def : 0); },
-    set(o, [fid, p], v) { const e = fxById(o, fid); if (e) e[p] = p === 'on' ? !!v : v; },
+    get(o, [fid, p]) { const e = fxById(o, fid); if (!e) return 0; if (p === 'on' || p === 'play') return e[p] !== false; const d = SB.effects.get(e.type); return e[p] ?? (d && d.params[p] ? d.params[p].def : 0); },
+    set(o, [fid, p], v) { const e = fxById(o, fid); if (e) e[p] = (p === 'on' || p === 'play') ? !!v : v; },
   };
 
   // keys are stored rounded to the millisecond (U.r3), so a key put at the playhead can sit up to 0.5 ms after it (frame 4
@@ -64,7 +64,7 @@
   const T = SB.tracks = {
     TRANSFORM, TRANSFORM_SET: new Set(TRANSFORM), EASES, easeOf, bezier, bezierPath, MULTIPLY,
     prefix(name, handler) { prefixes[name] = handler; },
-    type: id => COLOR.has(id) || id.endsWith(':color') ? 'color' : id === 'frame' ? 'int' : id === 'text' ? 'str' : id.endsWith(':on') || id === 'paused' || id === 'emitOn' || id === 'vis' ? 'bool' : 'num',
+    type: id => COLOR.has(id) || id.endsWith(':color') ? 'color' : id === 'frame' ? 'int' : id === 'text' ? 'str' : id.endsWith(':on') || id.endsWith(':play') || id === 'paused' || id === 'emitOn' || id === 'vis' ? 'bool' : 'num',
     /** Is o shown at local time lt (its Shown keys; o.vis false hides it without keys)? */
     shown: (o, lt) => !(o.tracks && o.tracks.vis && o.tracks.vis.length) ? o.vis !== false : T.value(o, 'vis', lt) !== false,
     uiMul: id => PERCENT.has(id) || id.startsWith('bonesx:') || id.startsWith('bonesy:') ? 100 : 1,

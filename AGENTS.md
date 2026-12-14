@@ -118,7 +118,7 @@ More than one screen (for example screens of different characters, or animations
 - Any number property can be keyed: `x`, `y`, `scale`, `scx`, `scy`, `rot`, `opacity`, `ax`, `ay`, and type properties such as `w`, `h`, `radius`, `fontSize`, `strokeW`. Colors too: `fill`, `stroke`, `color`, `color2`, `bg`.
 - Drawing frames: `frame` (the frame number, use `hold`).
 - Bones: `bone:<boneId>` (extra angle in degrees), `bonex:`/`boney:` (move), `bonesx:`/`bonesy:` (scale), `bonebend:` (curl a segmented bone).
-- Effect amounts: `fx:<effectId>:<param>` (give the effect an `id`).
+- Effect amounts: `fx:<effectId>:<param>` (give the effect an `id`). An animated (loop) effect also has `fx:<id>:play` (a boolean): key it off to freeze the animation where it is, on to start it again.
 
 ### Layer types
 

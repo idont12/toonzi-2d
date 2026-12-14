@@ -1110,6 +1110,25 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 143 changes
+
+- **Touch studio — layer dropdown layout fixed**: the layer picker (tap a layer's name in the Timeline view) was laid out as a 2-column grid (it inherited `.pop-list`), so the title, the rows and the button scattered. It is now a clean vertical list: the title, the layers one under another (scrollable), and **New layer** at the bottom (`.pop-list.tui-lpop` is a flex column).
+- **New layer menu opens in place**: choosing *New layer* now opens its list (Drawing, Text, Shape…, Picture/video/sound, Perspective grid, and Pixel art on a pixel screen) anchored where the layer list was, not at the top of the screen, as a matching vertical list (`.tui-newpop`).
+
+## Round 142 changes
+
+- **Toolbar**: the Pixel art layer, and the new **Perspective grid**, sit under the Drawing layer button (right-click or hold it to pick them). A Perspective grid button was added to the tool bar (its icon picks 1-, 2- or 3-point). Existing customized bars are migrated (`r142`).
+- **Perspective grid on pixel art screens**: it draws crisp (not turned into the screen's pixels), as a guide should (`SB.pixel`'s render treats `persp` layers as smooth).
+- **Perspective points snap with Shift**: hold Shift while dragging a vanishing point or the horizon to move it only across or only up–down.
+- **Right panel**: "Position and look" is split into two sections, **Position** and **Look**. The *Smooth, not pixelated* and *Reference only* toggles moved from the "Pixel art" section into **Look** (Reference only now shows on any screen, so a guide layer can be kept out of exports anywhere).
+- **Animated effects — Playing / paused** (keyable): each loop effect (shake, wave, spin, float…) has a **Playing** toggle with a keyframe button. Pause freezes the animation where it is; key it off and on to stop and start it over time (`fx:<id>:play`; the phase holds while paused and resumes where it stopped).
+- **Touch studio (phones and tablets)**:
+  - The *Add layer* button is gone from the Timeline view's bar.
+  - The *layer you work on* dropdown is gone from the Timeline view's bar; tap a **layer's name** in the timeline rows to pick another layer or add one (it stays in the Frames view).
+  - **One timeline at a time** (Settings › Appearance; On / Off / Automatic — Automatic is on for narrow screens): the Timeline view shows only the layer you work on. (Off during a guided tutorial.)
+  - The bottom bar's **Menu** is now **Right click** with a mouse icon.
+  - A new drawing layer starts on **Hold** (the frame library) like everywhere else, not *Play once*.
+
 ## Round 141 changes
 
 - **Perspective grid** (new layer type `persp`, js/model/types/persp.js): 1, 2 or 3 vanishing points, a horizon, *Lines from the points* or *A tiled floor*, line count, area, color and width; round handles on the stage drag the vanishing points, a square the horizon. Everything can be keyed (the camera moves). *Brush snaps to it* (`S.perspSnap`): a brush stroke that starts heading toward a vanishing point (or across / up where the grid has those) runs straight along it (`SB.persp.snap`, in the brush's straight-line path). *Make it a drawing* turns its lines into a drawing; *Morph between these* works with grids (each line kept, so two grids with as many lines morph line by line). Added from the stage menu (*Add a perspective grid* › 1-, 2-, 3-point) and the touch studio's new-layer menu; it is picked by its horizon or vanishing points only, so what's under it stays easy to click.

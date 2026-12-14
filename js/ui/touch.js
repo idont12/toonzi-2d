@@ -39,6 +39,8 @@
     view: () => 'complex', // one view with everything (the Simple / Complex switch is gone: they differed little)
     setView(v) { T().view = v; SB.prefs.save(); SB.invalidate('transport', 'tui', 'inspector', 'top'); SB.toast(v === 'complex' ? 'Complex view: keyframes, every setting and the animation tools.' : 'Simple view: drawing, frames and layers.'); },
     landscape: () => innerWidth > innerHeight,
+    /** Timeline rows: show only the layer you work on, one at a time (Settings › Appearance). 'auto' = on for narrow screens. */
+    oneTl() { if (!X.on() || (SB.tours && SB.tours.running)) return false; const m = T().oneTl || 'auto'; return m === 'on' || (m === 'auto' && Math.min(innerWidth, innerHeight) < 720); }, // a guided tutorial points at specific layers, so show them all
     /** With a pen: fingers move and zoom the stage, only the pen draws (palm rejection). */
     penOnly() { const p = T().pen; return p === 'on' || (p === 'auto' && penSeen); },
     sawPen() { if (!penSeen) { penSeen = true; if (X.on() && T().pen === 'auto') SB.toast('Pen found: the pen draws, fingers move and zoom the stage.'); } },
@@ -64,6 +66,16 @@
     const fb = U.$('#framesBar'); let wasOn = null;
     fb.addEventListener('pointerdown', e => { const b = X.on() && e.target.closest('.th[data-fi]'); wasOn = b && b.classList.contains('on') ? b : null; }, true);
     fb.addEventListener('click', e => { const b = e.target.closest('.th[data-fi]'); if (!X.on() || !b || b !== wasOn || e.target.closest('input')) return; wasOn = null; const r = b.getBoundingClientRect(); setTimeout(() => b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 8, clientY: r.top - 4 })), 0); });
+    // tap a layer's name in the timeline rows to pick the layer you work on (and add layers) — the dropdown moved here from the bar.
+    // Handled on pointerdown (capture) so the timeline doesn't grab the tap to select or drag the row.
+    const tl = U.$('#tl'); if (tl) tl.addEventListener('pointerdown', e => {
+      if (!X.on()) return; const nm = e.target.closest('.tl-head .nm'), row = nm && nm.closest('.tl-row[data-id]:not(.sub):not(.subh)');
+      if (!row || e.target.closest('.ib,input')) return; e.stopImmediatePropagation(); e.preventDefault();
+      const x0 = e.clientX, y0 = e.clientY, id = e.pointerId; let moved = false;
+      const mv = ev => { if (ev.pointerId === id && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) moved = true; };
+      const up = ev => { tl.removeEventListener('pointermove', mv, true); tl.removeEventListener('pointerup', up, true); tl.removeEventListener('pointercancel', up, true); if (ev.pointerId !== id || moved) return; const o = tree.find(row.dataset.id); if (o && o.id !== S.sel) tree.select([o.id]); layerList(nm); };
+      tl.addEventListener('pointermove', mv, true); tl.addEventListener('pointerup', up, true); tl.addEventListener('pointercancel', up, true);
+    }, true);
   }
   /** Called by SB.layout.apply when the studio turns on or off: the properties panel moves into the side panel and back. */
   X.place = on => { ensure(); const insp = U.$('#inspector'); if (on) U.$('#tuiSideBody').appendChild(insp); return on; };
@@ -98,7 +110,7 @@
     const mk = withLabels ? big : (i, l, r, off) => { const b = W.iconBtn(i, l, r); b.disabled = !!off; return b; };
     const c = mk('copy', 'Copy', copy), p = mk('paste', 'Paste', paste, !S.clip && !S.frameClip);
     holdable(c, b => { const r = b.getBoundingClientRect(); X.clipMenu(r.left, r.top - 8); });
-    const m = mk('more', 'Menu', e => X.menu(e.currentTarget)); m.title = 'Menu: everything right-click does, for the selected layer (long-press on the stage opens it too)';
+    const m = mk('mouse', 'Right click', e => X.menu(e.currentTarget)); m.title = 'Right click: everything right-click does, for the selected layer (long-press on the stage opens it too)';
     return [mk('undo', 'Undo', SB.undo, !SB.canUndo()), mk('redo', 'Redo', SB.redo, !SB.canRedo()), c, p, keysBtn(mk), m];
   }
 
@@ -164,7 +176,7 @@
     const items = tlItems(o, fr, tlv), pins = tlPins(), inBar = items.filter(it => pins.includes(it.id)).map(it => it.make()).filter(Boolean);
     const tm = W.iconBtn('more', 'More timeline tools: seconds or frames, how frames play, cut, loop, record, keyframe tools… ✓ puts one in the bar', e => tlMore(e.currentTarget, o, fr, tlv), ''); tm.classList.add('tui-tlmore');
     const start = inBar.find(el => el.dataset.tlid === 'start'), rest = inBar.filter(el => el !== start);
-    t.replaceChildren(...[h('span.tui-tp', null, start || null, play, back, fwd, tc), h('span.vsep'), layerChip(o), h('span.tui-anim', null, ...rest), h('span.spacer'), mode, tm].filter(Boolean));
+    t.replaceChildren(...[h('span.tui-tp', null, start || null, play, back, fwd, tc), h('span.vsep'), tlv ? null : layerChip(o), h('span.tui-anim', null, ...rest), h('span.spacer'), mode, tm].filter(Boolean));
   };
   // ---------- the layer picker (like FlipaClip's): the active layer above the frames; tap for every layer, + for a new one
   const typeIcon = o => (SB.types.get(o.type) || {}).icon || 'layers';
@@ -178,7 +190,7 @@
   function newLayer(btn) {
     const it = (icon, label, run) => h('button', { type: 'button', html: SB.icon(icon) + label, onclick: () => { SB.popover.close(); run(); SB.invalidate('transport', 'frames', 'timeline', 'tui'); } });
     const px = SB.pixel && SB.pixel.on && SB.pixel.on();
-    SB.popover(btn, h('div.pop-list', null, h('div.pop-head', null, 'New layer'),
+    SB.popover(btn, h('div.pop-list.tui-newpop', null, h('div.pop-head', null, 'New layer'),
       px ? it('pixel', 'Pixel art', () => SB.add.pixels()) : null, it('brush', 'Drawing', () => { SB.add.drawing(); SB.commit(); }),
       it('text', 'Text', () => { SB.add.text(); SB.commit(); }), it('shape', 'Shape…', () => setTimeout(() => SB.add.shapeMenu(btn), 30)),
       it('image', 'Picture, video or sound…', () => setTimeout(() => SB.add.importMenu(btn), 30)), it('persp', 'Perspective grid', () => SB.add.persp(2))), { side: 'top' });
@@ -190,7 +202,7 @@
       h('span.tl-ic', { html: SB.icon(typeIcon(x)), style: x.tlColor ? { color: x.tlColor } : null }), h('span.tl-nm', null, x.name), (x.frames && x.frames.length > 1) ? h('small', null, `${x.frames.length} frames`) : null,
       W.iconBtn(x.hidden ? 'eyeOff' : 'eye', x.hidden ? 'Show' : 'Hide', () => { x.hidden = !x.hidden; SB.commit(); SB.popover.close(); layerList(btn); }, 'sm'))) : h('p.hint', null, 'No layers yet.'));
     SB.popover(btn, h('div.pop-list.tui-lpop', null, h('div.pop-head', null, 'Layers (top is front)'), body,
-      h('div.row.btns', null, W.btn('New layer', e => newLayer(e.currentTarget), { cls: 'sm', icon: 'plus' }))), { side: 'top' });
+      h('div.row.btns', null, W.btn('New layer', () => newLayer(btn), { cls: 'sm', icon: 'plus' }))), { side: 'top' });
     const on = body.querySelector('.tui-lrow.on'); if (on) on.scrollIntoView({ block: 'nearest' });
   }
   /** What the timeline bar can show besides play, the arrows, the time and the view switch: [{ id, label, make }] (make() → a new control, or null when it does not apply now). */

@@ -11,7 +11,7 @@
     const extra = scene.viewExtra ? scene.viewExtra(o, lt) : null, fv = o.type === 'shape' && o.frames && o.frames.length > 1 ? SB.frames.shapeView(o, lt) : null; // fv: that frame's own shape
     if (!need && !extra && !fv) return o;
     const v = Object.assign({}, o); v.effects = (o.effects || []).map(e => Object.assign({}, e));
-    const put = (id, val) => { const parts = id.split(':'); if (parts[0] === 'fx' && parts.length === 3) { const e = v.effects.find(x => x.id === parts[1]); if (e) e[parts[2]] = parts[2] === 'on' ? !!val : val; } else if (parts.length === 1) v[id] = val; };
+    const put = (id, val) => { const parts = id.split(':'); if (parts[0] === 'fx' && parts.length === 3) { const e = v.effects.find(x => x.id === parts[1]); if (e) e[parts[2]] = parts[2] === 'on' || parts[2] === 'play' ? !!val : val; } else if (parts.length === 1) v[id] = val; };
     for (const id in o.tracks) { if (TR.TRANSFORM_SET.has(id) || id === 'frame') continue; put(id, TR.value(o, id, lt)); }
     if (fv) Object.assign(v, fv);
     if (extra) for (const id in extra) if (!TR.TRANSFORM_SET.has(id)) put(id, extra[id]);

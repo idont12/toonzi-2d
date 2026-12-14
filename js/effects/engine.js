@@ -55,7 +55,13 @@
         if (d.cat === 'loop' && (L < at || (e.len != null && L >= at + e.len))) continue;
         const D = d.duration ? d.duration(o, e) : Math.max(0.05, e.dur ?? 0.6), speed = e.speed ?? 1;
         const u = d.cat === 'in' ? U.clamp((L - at) / D, 0, 1) : d.cat === 'out' ? U.clamp((left - (e.gap || 0)) / D, 0, 1) : 1;
-        d.apply(r, { e, o, amt: e.amt ?? 1, speed, T: (L - at) * speed, u, seed, sc: opt.sc || 1 });
+        let T = (L - at) * speed;
+        if (d.cat === 'loop') { // Playing / paused (fx:<id>:play): while paused the phase holds, so the animation freezes and resumes where it stopped
+          const pk = `fx:${e.id}:play`;
+          if (o.tracks && o.tracks[pk] && o.tracks[pk].length) { const span = L - at, n = Math.min(1200, Math.max(1, Math.ceil(Math.abs(span) * 30))), dt = span / n; let acc = 0; for (let i = 0; i < n; i++) if (SB.tracks.value(o, pk, at + (i + 0.5) * dt) !== false) acc += dt; T = acc * speed; }
+          else if (e.play === false) continue; // paused from the start and never played: nothing to show
+        }
+        d.apply(r, { e, o, amt: e.amt ?? 1, speed, T, u, seed, sc: opt.sc || 1 });
       }
       return r;
     },

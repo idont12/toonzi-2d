@@ -187,8 +187,15 @@ select.tui-cat { flex: 1; min-width: 0; height: 42px; font-weight: 600; font-siz
 .tui-layer .tl-ic { display: inline-flex; width: 18px; height: 18px; flex: none; color: var(--brand); } .tui-layer .tl-ic svg { width: 18px; height: 18px; }
 .tui-layer .tl-nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; min-width: 0; }
 .tui-layer .tl-dd { display: inline-flex; width: 14px; flex: none; opacity: .6; } .tui-layer .tl-dd svg { width: 14px; height: 14px; }
-.tui-lpop { min-width: 240px; max-width: min(320px, 92vw); }
-.tui-llist { max-height: min(50vh, 380px); overflow: auto; display: flex; flex-direction: column; gap: 2px; margin: 4px 0 8px; }
+.pop-list.tui-lpop { display: flex; flex-direction: column; align-items: stretch; gap: 0; width: min(300px, 92vw); min-width: 230px; max-width: none; padding: 6px; }
+.tui-lpop .pop-head, .tui-newpop .pop-head { font-size: 11.5px; font-weight: 600; color: var(--ink-2); padding: 4px 8px 6px; }
+.tui-llist { max-height: min(52vh, 420px); overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 2px; margin: 2px 0 8px; }
+.tui-lpop .btns { margin-top: auto; }
+.tui-lpop .btns .btn { width: 100%; justify-content: center; }
+/* New layer: a clean vertical list, in the same spot the layer list was */
+.pop-list.tui-newpop { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: min(280px, 90vw); max-width: none; padding: 6px; }
+.tui-newpop button { min-height: 44px; flex-direction: row; justify-content: flex-start; gap: 10px; padding: 0 12px; font-size: 14px; }
+.tui-newpop button svg { width: 20px; height: 20px; flex: none; }
 .tui-lrow { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 8px; border-radius: 9px; cursor: pointer; }
 .tui-lrow:hover { background: var(--panel-2); } .tui-lrow.on { background: var(--brand-soft); } .tui-lrow.hid .tl-nm { opacity: .5; }
 .tui-lrow .tl-ic { display: inline-flex; width: 20px; height: 20px; flex: none; color: var(--brand); } .tui-lrow .tl-ic svg { width: 20px; height: 20px; }

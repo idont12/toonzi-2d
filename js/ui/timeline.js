@@ -28,10 +28,13 @@
   function rows() {
     const out = [], solo = S.solo;
     const walk = (list, d) => { for (const o of list) { out.push([o, d, false]); if (o.children && !o.collapsed && !o.seq) walk(o.children, d + 1); } };
-    if (!solo) { walk(tree.rootList(), 0); return out; }
-    // only the chosen layers and what is inside them, without the groups around them
-    const tops = []; (function find(list) { for (const o of list) { if (solo.has(o.id)) tops.push(o); else if (o.children && !o.seq) find(o.children); } })(tree.rootList());
-    walk(tops, 0); return out;
+    if (!solo) walk(tree.rootList(), 0);
+    else { // only the chosen layers and what is inside them, without the groups around them
+      const tops = []; (function find(list) { for (const o of list) { if (solo.has(o.id)) tops.push(o); else if (o.children && !o.seq) find(o.children); } })(tree.rootList());
+      walk(tops, 0);
+    }
+    if (SB.tui && SB.tui.oneTl && SB.tui.oneTl() && S.sel) { const one = out.find(r => r[0].id === S.sel); if (one) return [[one[0], 0, false]]; } // touch: one timeline at a time (the layer you work on)
+    return out;
   }
   /** A time on o's parent clock, as a time on the timeline's clock (through parent groups that were cut or moved). */
   const toDom = (o, t) => { const q = tree.ctx(); for (const a of tree.ancestors(o)) { if (a === q) break; t = tree.parentClock(a, t); } return t; };

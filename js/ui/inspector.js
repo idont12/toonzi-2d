@@ -75,19 +75,25 @@
     if (items.length >= 3) A.push(['dh', 'distH', 'Spread across evenly'], ['dv', 'distV', 'Spread down evenly']); // spreading is always between the layers
     const canAlign = def.render !== false && def.fx, toScreen = !many || S.alignTo === 'screen';
     const pct = (k, label) => cfield(o, k, label, { unit: '%', step: 1, title: label === 'W' ? 'Width %' : 'Height %' });
-    return sec('Position and look', [
+    const position = sec('Position', [
       canAlign ? [h('div.subrow', null, subh('Alignment'), alignTo(many)), h('div.alrow', null, ...A.map(([k, ic, t]) => W.iconBtn(ic, t + (toScreen ? ' (to the screen)' : ' (to each other)'), () => SB.ops.align(k, toScreen), 'sm')))] : null,
       subh('Position'), h('div.g2', null, cfield(o, 'x', 'X', { locked: lk('x') }), cfield(o, 'y', 'Y', { locked: lk('y') })),
       subh('Size'), h('div.g2', null, pct('scx', 'W'), pct('scy', 'H')), cslider(o, 'scale', 'fit', 'Scale % (both ways)', 1, 400),
       subh('Rotation'), cslider(o, 'rot', 'redo', 'Rotation in degrees', -360, 360, h('span.flips', null, W.iconBtn('flipH', 'Flip horizontally', () => flip('h'), 'sm'), W.iconBtn('flipV', 'Flip vertically', () => flip('v'), 'sm'))),
-      subh('Appearance'), cslider(o, 'opacity', 'eye', 'Opacity %', 0, 100), shownRow(o),
-      (() => { const ok = !SB.targets || SB.targets.allows('blend') || (o.blend && o.blend !== 'normal'), sel = W.select(o.blend || 'normal', Object.entries(SB.BLEND_MODES || { normal: 'Normal' }), v => { if (v !== 'normal' && SB.targets && !SB.targets.allows('blend')) return SB.targets.blocked('Blend modes'); tree.selected().forEach(x => { if (v === 'normal') delete x.blend; else x.blend = v; }); SB.commit(); }, 'Blend mode');
-        if (!ok) { sel.disabled = true; sel.title = SB.targets.why(); } return h('div.blendrow' + (ok ? '' : '.off'), { title: ok ? '' : SB.targets.why() }, h('span.blab', null, 'Blend'), sel); })(),
       subh('Pivot'), h('div.pivrow', null, h('div.g2', null, cfield(o, 'ax', 'X', { set: (x, v) => originSet(x, 'ax', v), title: 'Pivot X' }), cfield(o, 'ay', 'Y', { set: (x, v) => originSet(x, 'ay', v), title: 'Pivot Y' })), grid),
       h('div.row.btns', null, W.btn(orKeyed ? 'Pivot is animated' : 'Animate pivot', () => {
         if (orKeyed) { const tr = TR.transform(o, tree.localTime(o)); delete o.tracks.ax; delete o.tracks.ay; o.ax = tr.ax; o.ay = tr.ay; } else { const tr = TR.transform(o, tree.localTime(o)); TR.keyMany(o, { ax: U.r1(tr.ax), ay: U.r1(tr.ay) }); SB.toast('Pivot keyed. Move the playhead and drag the pink cross.'); }
         SB.commit(); }, { cls: 'sm ghost' + (orKeyed ? ' on' : '') })),
     ], { key: 'pos', badge: TR.anyKeys(o) ? h('span.badge', null, 'Animated') : null });
+    const onPx = SB.pixel && SB.pixel.on(); // the two pixel-screen toggles live here, in Look
+    const look = sec('Look', [
+      subh('Opacity'), cslider(o, 'opacity', 'eye', 'Opacity %', 0, 100), shownRow(o),
+      (() => { const ok = !SB.targets || SB.targets.allows('blend') || (o.blend && o.blend !== 'normal'), sel = W.select(o.blend || 'normal', Object.entries(SB.BLEND_MODES || { normal: 'Normal' }), v => { if (v !== 'normal' && SB.targets && !SB.targets.allows('blend')) return SB.targets.blocked('Blend modes'); tree.selected().forEach(x => { if (v === 'normal') delete x.blend; else x.blend = v; }); SB.commit(); }, 'Blend mode');
+        if (!ok) { sel.disabled = true; sel.title = SB.targets.why(); } return h('div.blendrow' + (ok ? '' : '.off'), { title: ok ? '' : SB.targets.why() }, h('span.blab', null, 'Blend'), sel); })(),
+      onPx && o.type !== 'group' ? FL.row(o, { k: 'pxSmooth', label: '', type: 'check', text: 'Smooth, not pixelated', help: ['Drawn as it is, at full sharpness, not turned into the screen’s pixels: a picture or video to use as a reference, a guide.', 'It keeps its place in front of or behind the other layers.'] }) : null,
+      o.type !== 'group' ? FL.row(o, { k: 'refOnly', label: '', type: 'check', text: 'Reference only (left out of exports)', help: ['Shows while you work, but no export includes it: videos, GIFs, pictures, game engines and the rest.'] }) : null,
+    ], { key: 'look' });
+    return [position, look];
   }
   /** A Figma-style paint row: keyframe, color chip, hex code, and an eye to switch it off. */
   function paintRow(o, k, label, onK) {
@@ -161,6 +167,7 @@
     const d = SB.effects.get(e.type), on = TR.now(o, `fx:${e.id}:on`);
     const same = o.effects.filter(x => x.type === e.type), name = same.length > 1 ? `${d.label} ${same.indexOf(e) + 1}` : d.label;
     const chk = W.check(on, name, v => { TR.set(o, `fx:${e.id}:on`, v); tree.others(o).forEach(x => (x.effects || []).filter(y => y.type === e.type).forEach(y => y.on = v)); SB.commit(); });
+    const playRow = d.cat === 'loop' ? h('div.row.fxanim', { title: 'Pause to freeze the animation where it is; key it off and on to stop and start it over time' }, FL.keyButton(o, `fx:${e.id}:play`), W.check(TR.now(o, `fx:${e.id}:play`) !== false, 'Playing', v => { TR.set(o, `fx:${e.id}:play`, v); tree.others(o).forEach(x => (x.effects || []).filter(y => y.type === e.type).forEach(y => y.play = v)); SB.commit(); })) : null;
     const rows = Object.entries(d.params).filter(([, p]) => !p.show || p.show(e)).map(([k, p]) => p.options
       ? FL.row(o, { label: p.label, type: 'select', options: p.options, get: () => e[k] ?? p.def, set: (x, v) => { (x === o ? [e] : (x.effects || []).filter(y => y.type === e.type)).forEach(y => y[k] = v); if (Object.values(d.params).some(q => q.show)) SB.invalidate('inspector'); } }) // rows that show for some choices only: redraw
       : p.type === 'color' ? FL.row(o, { k: `fx:${e.id}:${k}`, label: p.label, type: 'color', anim: true, single: true })
@@ -168,7 +175,7 @@
     const lost = !SB.fx.usable(d), warned = !lost && SB.fx.warned(d); // the project's target can't carry it (not exported), or only drawn into pictures (yellow)
     const wtxt = warned ? (SB.targets.get() === 'blender' ? `Not recommended for Blender: drawn frame by frame when exporting (heavier files, can’t be changed in Blender).` : `Not recommended for game engines: drawn onto the sprite (when it doesn’t change) or frame by frame when exporting. Heavier, and it can look a little different.`) : '';
     const order = list && list.length > 1 ? h('span.fx-order', null, W.iconBtn('up', 'Move it up (it works before the ones below it)', () => fxMove(o, e, list, -1), 'sm' + (list[0] === e ? '.dis' : '')), W.iconBtn('down', 'Move it down', () => fxMove(o, e, list, 1), 'sm' + (list[list.length - 1] === e ? '.dis' : ''))) : null;
-    const el = h('div.fxitem' + (on ? '' : '.off') + (lost ? '.lost' : '') + (warned ? '.warned' : ''), warned ? { title: wtxt } : null, lost ? h('p.hint.warn', null, `Not exported to ${SB.targets.short()}.`) : warned ? h('p.hint.bake.fx-nr.keep', { title: wtxt }, h('b', null, `(${SB.targets.NOT_REC}) `), SB.targets.get() === 'blender' ? 'Blender can’t make it: drawn frame by frame.' : 'Game engines can’t make it: drawn into the pictures.') : null, h('div.hd', null, h('span.row', null, FL.keyButton(o, `fx:${e.id}:on`), chk), list && list.length > 1 ? h('span.fx-ordslot') : null, d.designed ? W.iconBtn('edit', 'Edit this transition', () => SB.transitions.open((S.doc.transitions || []).find(t => 'tr:' + t.id === e.type)), 'sm') : d.fxDesign && SB.fxDesigner ? W.iconBtn('edit', 'Edit this effect in the designer', () => SB.fxDesigner.open(SB.fxDesigner.find(d.fxDesign)), 'sm') : null, SB.fx.timed(e) ? fxPlayBtn(o, e) : null, W.iconBtn('x', 'Remove', () => { SB.fx.remove(o, e.id); tree.others(o).forEach(x => (x.effects || []).filter(y => y.type === e.type).forEach(y => SB.fx.remove(x, y.id))); SB.commit(); }, 'sm')), ...rows);
+    const el = h('div.fxitem' + (on ? '' : '.off') + (lost ? '.lost' : '') + (warned ? '.warned' : ''), warned ? { title: wtxt } : null, lost ? h('p.hint.warn', null, `Not exported to ${SB.targets.short()}.`) : warned ? h('p.hint.bake.fx-nr.keep', { title: wtxt }, h('b', null, `(${SB.targets.NOT_REC}) `), SB.targets.get() === 'blender' ? 'Blender can’t make it: drawn frame by frame.' : 'Game engines can’t make it: drawn into the pictures.') : null, h('div.hd', null, h('span.row', null, FL.keyButton(o, `fx:${e.id}:on`), chk), list && list.length > 1 ? h('span.fx-ordslot') : null, d.designed ? W.iconBtn('edit', 'Edit this transition', () => SB.transitions.open((S.doc.transitions || []).find(t => 'tr:' + t.id === e.type)), 'sm') : d.fxDesign && SB.fxDesigner ? W.iconBtn('edit', 'Edit this effect in the designer', () => SB.fxDesigner.open(SB.fxDesigner.find(d.fxDesign)), 'sm') : null, SB.fx.timed(e) ? fxPlayBtn(o, e) : null, W.iconBtn('x', 'Remove', () => { SB.fx.remove(o, e.id); tree.others(o).forEach(x => (x.effects || []).filter(y => y.type === e.type).forEach(y => SB.fx.remove(x, y.id))); SB.commit(); }, 'sm')), playRow, ...rows);
     const slot = el.querySelector('.fx-ordslot'); if (slot && order) slot.replaceWith(h('span.fx-order', null, fxDrag(o, e, list, el), ...order.children));
     return el;
   }

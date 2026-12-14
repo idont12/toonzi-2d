@@ -32,12 +32,15 @@
   // ---------- the screen filter: draw small, show big
   const R0 = scene.render, buf = document.createElement('canvas'), bgBuf = document.createElement('canvas'); let busy = false;
   const fit = (cv, w, h) => { if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; } const c = cv.getContext('2d', { willReadFrequently: true }); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, w, h); return c; };
-  /** Layers drawn smooth on a pixel art screen (o.pxSmooth: a reference picture or video), back to front, split into runs:
+  /** A layer drawn smooth (not turned into the screen's pixels) on a pixel art screen: a reference picture or video
+      (o.pxSmooth), or a perspective grid (a crisp drawing guide). */
+  const isSm = x => !!x.pxSmooth || x.type === 'persp';
+  /** Layers drawn smooth on a pixel art screen, back to front, split into runs:
       [{ smooth, set }]. One pixel run, no smooth layers: null. */
   function runs() {
     const leaves = []; (function walk(list) { for (let i = list.length - 1; i >= 0; i--) { const x = list[i]; if (x.hidden) continue; if (x.type === 'group') walk(x.children || []); else if (!x.isMask) leaves.push(x); } })(S.objects);
-    if (!leaves.some(x => x.pxSmooth)) return null; const out = [];
-    for (const x of leaves) { const sm = !!x.pxSmooth, last = out[out.length - 1]; if (last && last.smooth === sm) last.set.add(x); else out.push({ smooth: sm, set: new Set([x]) }); }
+    if (!leaves.some(isSm)) return null; const out = [];
+    for (const x of leaves) { const sm = isSm(x), last = out[out.length - 1]; if (last && last.smooth === sm) last.set.add(x); else out.push({ smooth: sm, set: new Set([x]) }); }
     return out;
   }
   scene.render = function (ctx, t, sc, opt = {}) {
@@ -368,14 +371,7 @@
     const z = PX.size(), fit = SIZES.filter(v => v <= S.project.w), opts = fit.includes(z.w) ? fit : fit.concat(z.w).sort((a, b) => a - b);
     return W.select(String(z.w), opts.map(v => [String(v), `${v} × ${Math.round(v * S.project.h / S.project.w)} pixels`]), v => set({ w: +v, on: true }), 'Pixels across the screen');
   }
-  // panel: on a pixel art screen any layer can stay smooth (a reference to draw over), and be left out of exports
-  SB.inspector.top.push(o => {
-    if (!PX.on() || !o || !SB.types.get(o.type).visual || o.type === 'group') return null; const FL = SB.fields;
-    return FL.section('Pixel art', [
-      FL.row(o, { k: 'pxSmooth', label: '', type: 'check', text: 'Smooth, not pixelated', help: ['Drawn as it is, at full sharpness, not turned into the screen’s pixels: a picture or video to use as a reference, a guide.', 'It keeps its place in front of or behind the other layers.'] }),
-      FL.row(o, { k: 'refOnly', label: '', type: 'check', text: 'Reference only (left out of exports)', help: ['Shows while you work, but no export includes it: videos, GIFs, pictures, game engines and the rest.'] }),
-    ], { key: 'pxref', badge: o.pxSmooth || o.refOnly ? h('span.badge', null, o.refOnly ? 'reference' : 'smooth') : null });
-  });
+  // (The "Smooth, not pixelated" and "Reference only" toggles now live in the Look section, js/ui/inspector.js.)
   SB.tools.add({
     id: 'pixel', label: 'Pixel brush', icon: 'pixel', key: 'Shift+B', tip: 'Pixel art: paints squares on the pixel grid (Alt-click picks a color)', cursor: 'crosshair',
     down: (P, e) => { if (SB.mirror.down(P)) return; down(P, e, false); }, move: (P, e) => move(P, e), up, cancel: () => SB.revert(),

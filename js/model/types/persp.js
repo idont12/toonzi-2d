@@ -127,7 +127,8 @@
     const o = sel(); if (!o || tree.locked(o)) return false; const H = handles(o), tol = (e.pointerType === 'touch' ? 22 : 12) / SB.view.k();
     const q = H.out.find(x => Math.hypot(P0.x - x.p.x, P0.y - x.p.y) < tol); if (!q) return false;
     const Minv = H.M.inverse(), d = SB.tool.drag = { kind: 'perspHandle', moved: false,
-      move(P2) { const l = Minv.transformPoint(U.pt(P2.x, P2.y)), set = {};
+      move(P2, e2) { let l = Minv.transformPoint(U.pt(P2.x, P2.y)); const set = {};
+        if (e2 && e2.shiftKey) l = Math.abs(l.x - q.l[0]) >= Math.abs(l.y - q.l[1]) ? { x: l.x, y: q.l[1] } : { x: q.l[0], y: l.y }; // Shift: move it only across or only up–down
         if (q.kind === 'hor') set.hy = U.r1(l.y);
         else if (q.i === 2) { set.vp3x = U.r1(l.x); set.vp3y = U.r1(l.y); }
         else { set[q.i ? 'vp2x' : 'vp1x'] = U.r1(l.x); set.hy = U.r1(l.y); } // points 1 and 2 sit on the horizon: dragging one up or down moves the horizon
@@ -139,4 +140,5 @@
   // ---------- adding one
   SB.add = SB.add || {};
   SB.add.persp = (mode = 2) => { const p = S.project, o = tree.make('persp', { pmode: mode, x: Math.round(p.w / 2), y: Math.round(p.h / 2) }); tree.add(o); SB.tool.set('select'); tree.select([o.id]); SB.commit(); SB.toast(`A ${mode}-point perspective grid. Drag its round handles and the square on the horizon; Brush snaps to it in its panel.`); return o; };
+  SB.add.perspMenu = btn => SB.popover(btn, h('div.pop-list', null, h('div.pop-head', null, 'Perspective grid'), [1, 2, 3].map(n => h('button', { type: 'button', html: SB.icon('persp') + `${n}-point`, onclick: () => { SB.popover.close(); SB.add.persp(n); } }))), { side: 'right' });
 })(window.SB);

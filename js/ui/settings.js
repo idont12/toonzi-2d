@@ -75,6 +75,8 @@
       h('p.hint', null, 'Automatic picks the phone layout for narrow windows and the desktop layout for the rest. Phones and tablets (touch screens) get the touch studio, below.'),
       SB.tui ? W.row('Touch studio', W.select((S.touch && S.touch.mode) || 'auto', { auto: 'On for touch screens', on: 'Always on', off: 'Off' }, v => { SB.tui.set(v); render(); }, 'Touch studio')) : null,
       SB.tui ? W.row('Pen', W.select((S.touch && S.touch.pen) || 'auto', { auto: 'Once I use a pen, fingers move the stage', on: 'Only the pen draws', off: 'Fingers draw too' }, v => { S.touch = Object.assign({}, S.touch, { pen: v }); SB.prefs.save(); }, 'Pen and fingers')) : null,
+      SB.tui ? W.row('One timeline at a time', W.select((S.touch && S.touch.oneTl) || 'auto', { auto: 'Automatic (on for narrow screens)', on: 'On', off: 'Off' }, v => { S.touch = Object.assign({}, S.touch, { oneTl: v }); SB.prefs.save(); SB.invalidate('timeline'); }, 'One timeline at a time')) : null,
+      SB.tui ? h('p.hint', null, 'In the Timeline view, show only the layer you work on. Tap its name to pick another layer or add one.') : null,
       SB.tui ? h('p.hint', null, 'The touch studio is made for phones and drawing tablets, like FlipaClip: five tool buttons on the stage (drag them to any side), the frames below, and gestures: two fingers tap to undo, three to redo, four to hide the tools.') : null,
       h('h3', null, 'Playback'),
       W.row('While playing', W.select(S.playQ || 'time', { time: 'Real time (lower quality if it lags)', every: 'Every frame (full quality, slower if needed)' }, v => { S.playQ = v; save(); SB.media.sync(S.playing, true); }, 'Playback')),

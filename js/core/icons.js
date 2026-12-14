@@ -54,6 +54,7 @@
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
     bulb: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
     persp: '<path d="M2 12h20M12 12L3 21M12 12l9 9M12 12L5 21.5M12 12l7 9.5M12 12v10M8.5 15.5h7M6 18.5h12"/>',
+    mouse: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v4"/>',
     pixel: '<path d="M4 4h5v5H4zM9.5 9.5h5v5h-5zM15 4h5v5h-5zM4 15h5v5H4zM15 15h5v5h-5z" fill="currentColor" stroke="none"/>',
     pixlayer: '<rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17" stroke-width="1.3"/><path d="M9.2 9.2h5.6v5.6H9.2z" fill="currentColor" stroke="none"/>', // a pixel art layer: a grid with one square filled
     particles: '<circle cx="12" cy="20" r="1.7"/><circle cx="12" cy="13" r="1.3"/><circle cx="6.5" cy="14.5" r="1.2"/><circle cx="17.5" cy="14.5" r="1.2"/><circle cx="8.5" cy="8" r="1.5"/><circle cx="15.5" cy="8" r="1.5"/><circle cx="12" cy="4" r="1"/><circle cx="4" cy="9" r="1"/><circle cx="20" cy="9" r="1"/>',

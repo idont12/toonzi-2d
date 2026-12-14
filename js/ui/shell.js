@@ -82,6 +82,7 @@
   const ADD = [
     { icon: 'draw', label: 'Drawing', tip: 'New drawing layer', run: () => SB.add.drawing() },
     { icon: 'pixlayer', label: 'Pixel art', tip: 'New pixel art layer (paint it with the Pixel brush)', run: () => SB.add.pixels() },
+    { icon: 'persp', label: 'Perspective grid', tip: 'New perspective grid: a guide to draw with (1, 2 or 3 points)', run: b => SB.add.perspMenu ? SB.add.perspMenu(b) : SB.add.persp(2) },
     { icon: 'text', label: 'Text', tip: 'Text (T): click on the stage where it goes, then type', run: () => SB.place ? SB.place.text() : SB.add.text(), on: () => !!SB.place && SB.place.kind() === 'text' },
     { icon: 'shape', label: 'Shape', tip: 'Shape: pick one, then drag on the stage to draw it', run: b => SB.add.shapeMenu(b), on: () => !!SB.place && SB.place.kind() === 'shape' },
     { icon: 'particles', label: 'Particles', tip: 'Add particles: fire, smoke, snow, confetti, sparkles…', run: b => SB.add.particlesMenu(b) },
@@ -93,11 +94,11 @@
       Tool groups work like Illustrator: one button shows one tool of its group; right-click or press and hold it to pick another
       tool of the group, which then shows in the bar (S.railActive). */
   const RAIL_PRESETS = {
-    studio: { label: 'Toonzi 2D (default)', order: ['tool:select', 'tool:points', 'tool:brush', 'tool:fillbrush', 'tool:pixel', 'tool:pen', 'tool:eraser', 'tool:fill', 'tool:gradient', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:hand', 'tool:cut', 'tool:screen', 'tool:bone', 'sep', 'add:draw', 'add:pixlayer', 'add:text', 'add:shape', 'add:particles', 'add:import'], group: { 'tool:points': 'tool:select', 'tool:fillbrush': 'tool:brush', 'tool:pixel': 'tool:brush', 'tool:pen': 'tool:brush', 'tool:gradient': 'tool:fill', 'tool:width': 'tool:smooth', 'tool:pull': 'tool:smooth' } },
+    studio: { label: 'Toonzi 2D (default)', order: ['tool:select', 'tool:points', 'tool:brush', 'tool:fillbrush', 'tool:pixel', 'tool:pen', 'tool:eraser', 'tool:fill', 'tool:gradient', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:hand', 'tool:cut', 'tool:screen', 'tool:bone', 'sep', 'add:draw', 'add:pixlayer', 'add:persp', 'add:text', 'add:shape', 'add:particles', 'add:import'], group: { 'tool:points': 'tool:select', 'tool:fillbrush': 'tool:brush', 'tool:pixel': 'tool:brush', 'tool:pen': 'tool:brush', 'tool:gradient': 'tool:fill', 'tool:width': 'tool:smooth', 'tool:pull': 'tool:smooth', 'add:pixlayer': 'add:draw', 'add:persp': 'add:draw' } },
     flash: { label: 'Adobe Animate (Flash)', order: ['tool:select', 'tool:points', 'tool:pen', 'tool:brush', 'tool:fill', 'tool:fillbrush', 'tool:gradient', 'tool:eraser', 'tool:bone', 'tool:hand', 'sep', 'add:text', 'add:shape', 'add:import'], group: {} },
     photoshop: { label: 'Photoshop', order: ['tool:select', 'tool:brush', 'tool:eraser', 'tool:fill', 'tool:fillbrush', 'tool:gradient', 'tool:smooth', 'tool:pull', 'tool:pen', 'tool:points', 'tool:hand', 'sep', 'add:text', 'add:shape', 'add:import'], group: { 'tool:points': 'tool:pen', 'tool:smooth': 'tool:brush', 'tool:pull': 'tool:brush' } },
     opentoonz: { label: 'OpenToonz', order: ['tool:select', 'tool:brush', 'tool:fill', 'tool:fillbrush', 'tool:gradient', 'tool:eraser', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:pen', 'tool:points', 'tool:cut', 'tool:bone', 'tool:hand', 'sep', 'add:draw', 'add:pixlayer', 'add:text'], group: {} },
-    all: { label: 'Every tool', order: ['tool:select', 'tool:points', 'tool:brush', 'tool:pen', 'tool:eraser', 'tool:fill', 'tool:fillbrush', 'tool:pixel', 'tool:gradient', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:hand', 'tool:cut', 'tool:screen', 'tool:bone', 'sep', 'add:draw', 'add:pixlayer', 'add:text', 'add:shape', 'add:particles', 'add:import'], group: {} },
+    all: { label: 'Every tool', order: ['tool:select', 'tool:points', 'tool:brush', 'tool:pen', 'tool:eraser', 'tool:fill', 'tool:fillbrush', 'tool:pixel', 'tool:gradient', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:hand', 'tool:cut', 'tool:screen', 'tool:bone', 'sep', 'add:draw', 'add:pixlayer', 'add:persp', 'add:text', 'add:shape', 'add:particles', 'add:import'], group: {} },
     simple: { label: 'Simple', order: ['tool:select', 'tool:brush', 'tool:eraser', 'tool:fill', 'tool:fillbrush', 'tool:gradient', 'tool:hand', 'sep', 'add:text', 'add:shape'], group: {} },
   };
   const railCustom = id => (S.railCustom || []).find(c => 'c:' + c.id === id);
@@ -116,6 +117,10 @@
       mv('tool:points', 'tool:select'); mv('tool:pen', ed.order && ed.order.includes('tool:pixel') ? 'tool:pixel' : 'tool:brush');
       if (ed.hidden) for (const id of ['tool:pixel', 'tool:pen', 'tool:points']) { const i = ed.hidden.indexOf(id); if (i >= 0 && !ed.hidden.includes(g[id])) ed.hidden.splice(i, 1); }
     }
+    if (L0 === 'studio' && ed && ed.group && !ed.r142) { // round 142: the Pixel art layer (and the new Perspective grid) go under the Drawing layer button
+      const g = ed.group; ed.r142 = true;
+      if (ed.order && ed.order.includes('add:pixlayer') && ed.order.includes('add:draw')) { g['add:pixlayer'] = 'add:draw'; const mv = (id, after) => { const o = ed.order, i = o.indexOf(id); if (i >= 0) { o.splice(i, 1); o.splice(o.indexOf(after) + 1, 0, id); } }; mv('add:pixlayer', 'add:draw'); if (ed.hidden) { const i = ed.hidden.indexOf('add:pixlayer'); if (i >= 0 && !ed.hidden.includes('add:draw')) ed.hidden.splice(i, 1); } }
+    }
     const P = RAIL_PRESETS[L0] || RAIL_PRESETS.studio, order = (ed ? ed.order : P.order).slice(), hidden = ed ? (ed.hidden || []).slice() : [], group = Object.assign({}, ed ? ed.group || (old ? DEFAULT_GROUPS : {}) : P.group);
     for (const id of railAllIds()) if (!order.includes(id)) {
       const after = NEW_TOOLS[id], at = after ? order.indexOf(after) : -1; // a tool added in an update sits next to its kin, in a bar you changed too
@@ -124,8 +129,8 @@
     }
     return { order, hidden, group };
   }
-  const DEFAULT_GROUPS = { 'tool:points': 'tool:select', 'tool:pixel': 'tool:brush', 'tool:pen': 'tool:brush' };
-  const NEW_TOOLS = { 'tool:fillbrush': 'tool:fill', 'tool:gradient': 'tool:fillbrush', 'tool:pixel': 'tool:fillbrush', 'add:particles': 'add:shape', 'add:pixlayer': 'add:draw' }; // new tool → the tool it goes after
+  const DEFAULT_GROUPS = { 'tool:points': 'tool:select', 'tool:pixel': 'tool:brush', 'tool:pen': 'tool:brush', 'add:pixlayer': 'add:draw', 'add:persp': 'add:draw' };
+  const NEW_TOOLS = { 'tool:fillbrush': 'tool:fill', 'tool:gradient': 'tool:fillbrush', 'tool:pixel': 'tool:fillbrush', 'add:particles': 'add:shape', 'add:pixlayer': 'add:draw', 'add:persp': 'add:pixlayer' }; // new tool → the tool it goes after
   const groups = () => railCfg().group;
   function railItems() {
     const all = new Map(), cfg = railCfg();
@@ -318,7 +323,7 @@
 
   // ---------- adding things
   SB.add = {
-    drawing() { const o = tree.make('draw'); o._fresh = true; if (SB.tui && SB.tui.on()) o.play = 'once'; /* touch studio: a new drawing plays once */ tree.add(o); SB.tool.set('brush'); },
+    drawing() { const o = tree.make('draw'); o._fresh = true; tree.add(o); SB.tool.set('brush'); },
     /** A new Pixel art layer on top (several are fine: each is its own layer), then the Pixel brush. */
     pixels() { if (!SB.pixel || !SB.pixel.addLayer) return; SB.pixel.addLayer(); SB.commit(); SB.tool.set('pixel'); },
     text() { const o = tree.add(tree.make('text')); SB.tool.set('select'); setTimeout(() => SB.textEdit.start(o), 40); },
