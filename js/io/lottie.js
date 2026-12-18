@@ -56,7 +56,10 @@
     // morphing frames: the lines as they morph, and after it in the same resampled form, so each frame keeps one point count (Lottie animates the paths)
     if (o.type === 'draw' && !info.fadeOnly) { const lib = o.play === 'library', chg = (lib || (o.morph && o.morph.mode === 'morph')) && SB.frames.change(o, info.lt, !lib), pairs = chg && chg.mode === 'morph' && SB.frames.morphPairs((o.frames[chg.a] || { strokes: [] }).strokes, (o.frames[chg.b] || fr).strokes); if (pairs) fr = { strokes: SB.frames.morphAt(pairs, chg.u) }; }
     const bent = !!(o.bind && o.bind.mode === 'deform' && SB.scene.deformer); // bending layers are always point lists, so every frame has the same points
-    const map = bent ? SB.scene.deformer(o, info.T, info.M, new DOMMatrix()) || ((x, y) => [x, y]) : null;
+    const bones = bent ? SB.scene.deformer(o, info.T, info.M, new DOMMatrix()) || ((x, y) => [x, y]) : null;
+    // bending with a warp (grid, sphere, line): its paths become point lists, moved where the warp puts them each frame
+    const wp = o.type !== 'warp' && o.warp && SB.warp && SB.warp.moves(o), wf = wp ? SB.warp.mapFor(o, info.T, info.M, new DOMMatrix()) || ((x, y) => [x, y]) : null;
+    const map = bones && wf ? (x, y) => { const q = bones(x, y); return wf(q[0], q[1]); } : bones || wf;
     const list = (o.type === 'shape' ? [def.asPath(v)] : []).concat(fr.strokes);
     return list.map(s => itemOf(s, map, warn)).filter(Boolean);
   }
@@ -111,7 +114,7 @@
         }
         if (o.type === 'draw' || o.type === 'shape') { if (info.visible) (nd.geo[info.fi] = nd.geo[info.fi] || [])[i] = vectorItems(info, warn); }
         else if (o.type === 'particles') warn.add('Particles (Lottie has none: export a video, a GIF or a web page to keep them)');
-        else if (o.type === 'image' || o.type === 'text' || o.type === 'pixels') { if (info.visible || !Object.keys(nd.pics).length) { const p = nd.pics[info.fi] || (nd.pics[info.fi] = picture(info, warn)); if (p) nd.picAt[i] = p.place(info.v); } if (o.bind && o.bind.mode === 'deform') warn.add('Pictures bending with bones (they follow without bending)'); }
+        else if (o.type === 'image' || o.type === 'text' || o.type === 'pixels') { if (info.visible || !Object.keys(nd.pics).length) { const p = nd.pics[info.fi] || (nd.pics[info.fi] = picture(info, warn)); if (p) nd.picAt[i] = p.place(info.v); } if (o.bind && o.bind.mode === 'deform') warn.add('Pictures bending with bones (they follow without bending)'); if (o.warp && SB.warp && SB.warp.moves(o)) warn.add('Pictures bending with a warp (they follow without bending: draw them as vectors, or export a video or GIF)'); }
         else if (o.type === 'video') warn.add('Video layers');
         if (i === 0) {
           (o.effects || []).forEach(e => { if (e.on !== false && unsupportedFx(e)) warn.add(`The ${SB.effects.get(e.type).label} effect`); });

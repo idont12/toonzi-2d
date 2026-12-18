@@ -48,7 +48,7 @@
       }
       SB.invalidate('tabs', 'timeline', 'inspector', 'frames');
     },
-    /** F (and a four-finger tap): in the touch studio, hide everything but the drawing. (Big stage is gone.) */
+    /** F (and a four-finger tap): in the touch studio, Big canvas (the drawing fills the screen; tools float on it). */
     focus() { if (L.tui) SB.tui.toggleClean(); },
   };
   addEventListener('resize', () => L.apply());
@@ -72,6 +72,7 @@
     if (L.tui) { SB.tui.top(left, right); U.$('#projName').value = S.project.name; return; } // touch studio: menu, Simple / Complex, the side panel, settings
     right.replaceChildren(...[
       SB.targets ? SB.targets.chip(phone) : null,
+      SB.tui ? SB.tui.viewChip(phone) : null, // Normal, Minimal, Big canvas
       phone ? null : nb('gear', 'Settings', () => SB.settings.open(), '', 'Settings'),
     ].filter(Boolean));
     U.$('#projName').value = S.project.name;
@@ -258,7 +259,7 @@
     el.classList.add('tb-grp'); if (el.title) el.title += ' · right-click or hold for more';
     let held = false, t = 0;
     const open = () => {
-      const list = h('div.pop-list.toolgrp', null, members.map(m => h('button' + (m.id === ((S.tbar && S.tbar.active) || {})[head] ? '.on' : ''), { type: 'button', html: SB.icon(m.icon) + `<span>${U.esc(m.label)}</span>`, onclick: () => {
+      const list = h('div.pop-list.toolgrp', null, [...members].sort((a, b) => a.label.localeCompare(b.label)).map(m => h('button' + (m.id === ((S.tbar && S.tbar.active) || {})[head] ? '.on' : ''), { type: 'button', html: SB.icon(m.icon) + `<span>${U.esc(m.label)}</span>`, onclick: () => {
         SB.popover.close(); S.tbar = Object.assign({}, S.tbar); S.tbar.active = Object.assign({}, S.tbar.active, { [head]: m.id }); SB.prefs.save();
         const b = m.make(ctx); SB.invalidate('transport'); if (b && b.click && b.tagName === 'BUTTON') b.click(); } })));
       SB.popover(el, list, { side: L.current === 'phone' ? 'top' : undefined });
@@ -270,7 +271,7 @@
   }
   /** The tools of a group, in a small list next to its button. */
   function openGroup(btn, head, members) {
-    const list = h('div.pop-list.toolgrp', null, members.map(m => h('button' + (m.on && m.on() ? '.on' : ''), { type: 'button', html: SB.icon(m.icon) + `<span>${U.esc(m.label)}</span>` + (m.id.startsWith('tool:') && SB.keys.label(m.id.slice(5)) ? `<kbd>${U.esc(SB.keys.label(m.id.slice(5)))}</kbd>` : ''), onclick: () => {
+    const list = h('div.pop-list.toolgrp', null, [...members].sort((a, b) => a.label.localeCompare(b.label)).map(m => h('button' + (m.on && m.on() ? '.on' : ''), { type: 'button', html: SB.icon(m.icon) + `<span>${U.esc(m.label)}</span>` + (m.id.startsWith('tool:') && SB.keys.label(m.id.slice(5)) ? `<kbd>${U.esc(SB.keys.label(m.id.slice(5)))}</kbd>` : ''), onclick: () => {
       SB.popover.close(); S.railActive = Object.assign({}, S.railActive, { [head]: m.id }); SB.prefs.save(); m.run(btn); SB.invalidate('rail'); } })));
     SB.popover(btn, list, { side: L.current === 'phone' ? 'top' : 'right' });
   }
@@ -402,7 +403,7 @@
       { id: 'action', icon: 'rig', label: 'Actions', make: () => { const A = SB.actions; if (!A || !A.inView) return null; const ow = A.inView(), c = A.current(ow), nm = A.nameOf(ow);
         const b = h('button.btn.sm.tb-act', { type: 'button', title: c ? `${nm} is showing the action ${c.name}. Click to switch, add or rename actions` : `Actions: several animations of this screen (idle, walk, jump…), each with its own keyframes for every layer`, html: SB.icon('rig') + `<span>${U.esc(c ? c.name : 'Actions')}</span>` + SB.icon('down') });
         b.onclick = () => { const q = b.getBoundingClientRect(); SB.menu.open(q.left, q.top - 4, A.menuItems(ow)); }; return b; } },
-      { id: 'interactive', icon: 'target', label: 'Interactions (interactive web only)', make: () => SB.ix ? (() => { const ok = SB.ix.webOk(), b = h('button.btn.sm.tb-ix' + (ok ? '' : '.off'), { type: 'button', title: ok ? 'Interactions: rules for clicks, hovers, drags, keys and screens (the timeline area becomes the interaction board)' : 'Interactions are for Interactive web animation projects: click to switch this project', html: SB.icon('target') + '<span>Interactions</span>' }); b.onclick = () => SB.ix.setMode(true); return b; })() : null },
+      { id: 'interactive', icon: 'target', label: 'Interactions (interactive web only)', make: () => SB.ix && SB.ix.webOk() ? (() => { /* only in Interactive web projects: hidden for video and the rest */ const ok = SB.ix.webOk(), b = h('button.btn.sm.tb-ix' + (ok ? '' : '.off'), { type: 'button', title: ok ? 'Interactions: rules for clicks, hovers, drags, keys and screens (the timeline area becomes the interaction board)' : 'Interactions are for Interactive web animation projects: click to switch this project', html: SB.icon('target') + '<span>Interactions</span>' }); b.onclick = () => SB.ix.setMode(true); return b; })() : null },
       { id: 'frames', icon: 'frames', label: 'Frame view', make: () => nb('frames', S.tlFrames ? 'Frame view: the timeline counts frames, and the playhead, keyframes and clips stop only on whole frames. Click to show seconds' : 'Frame view: count frames instead of seconds, with the playhead, keyframes and clips stopping only on whole frames', () => { S.tlFrames = !S.tlFrames; if (S.tlFrames) SB.time.set(S.time); SB.prefs.save(); SB.invalidate('transport', 'timeline'); SB.emit('time'); }, S.tlFrames ? 'on' : '', 'Frames') },
       { id: 'split', icon: 'split', label: 'Cut tool', make: () => nb('split', S.tool === 'cut' ? `Cut tool is on: click a clip in the timeline (or a layer on the stage) to cut it there. Click again or press ${SB.keys.label('razor')} to stop` : `Cut tool (${SB.keys.label('razor')}): click clips in the timeline to cut them where you click. Cut at the playhead: ${SB.keys.label('split')}`, () => SB.tool.set(S.tool === 'cut' ? 'select' : 'cut'), S.tool === 'cut' ? 'on' : '', 'Cut') },
       { id: 'shot', icon: 'shot', label: 'Make shot', make: () => nb('shot', tree.selected().length ? 'Make a shot from the selected layers (Ctrl+Shift+S)' : 'New empty shot', () => tree.selected().length ? SB.ops.makeShot() : SB.ops.newShot(), '', 'Shot') },
@@ -410,8 +411,7 @@
       { id: 'nextkey', icon: 'keyNext', label: 'Next key', make: () => nb('keyNext', `Go to the next keyframe (${SB.keys.label('nextKey')})`, () => SB.ops.goKey(1), '', 'Next key') },
       { id: 'keysnap', icon: 'keySnap', label: 'Snap to keys', make: () => nb('keySnap', S.keySnap === false ? 'The playhead moves freely. Click to make it snap to keyframes near it' : 'The playhead snaps to keyframes near it (hold Alt to move freely). Click to turn off', () => { S.keySnap = S.keySnap === false; SB.prefs.save(); SB.invalidate('transport'); }, S.keySnap === false ? '' : 'on', 'Snap to keys') },
       { id: 'key', icon: 'key', label: 'Add keyframe', make: () => nb('key', `Add a keyframe at the playhead (${SB.keys.label('key')})`, () => SB.ops.addKey(), '', 'Keyframe') },
-      { id: 'blankkey', icon: 'keyBlank', label: 'Blank keyframe', make: () => { const why = SB.frames.blankWhy(), b = nb('keyBlank', why ? `Blank keyframe: ${why}` : `Blank keyframe: an empty frame from the playhead on, to draw something new (${SB.keys.label('blankKey')})`, () => SB.frames.blankKey(), why ? 'off' : '', 'Blank key'); if (why) b.setAttribute('aria-disabled', 'true'); return b; } },
-      { id: 'rows', icon: 'rows', label: 'Animation rows', make: () => nb('rows', 'Show the animation rows of every animated layer', () => SB.timeline.toggleAllRows(), '', 'Rows') },
+      { id: 'rows', icon: 'rows', label: 'Open animation properties', make: () => nb('rows', 'Open (or close) the animation properties of every animated layer', () => SB.timeline.toggleAllRows(), '', 'Properties') },
       { id: 'filter', icon: 'filter', label: 'Animated only', make: () => nb('filter', 'Show only animated properties in open rows', () => { S.tlAnimOnly = !S.tlAnimOnly; SB.invalidate('timeline', 'transport'); }, S.tlAnimOnly ? 'on' : '', 'Animated only') },
       { id: 'zoom', icon: 'zoom', label: 'Zoom', make: c => h('span.tb-zoom', null, c.phone ? null : h('span.lbl', { style: { color: 'var(--ink-2)', fontSize: '12px' } }, 'Zoom'), Object.assign(W.slider(S.zoom, { min: 20, max: SB.timeline && SB.timeline.maxZoom ? SB.timeline.maxZoom() : 320, width: c.phone ? '70px' : '110px', label: 'Timeline zoom', input: v => SB.timeline.zoom(v, true) }), { id: 'tlZoom' })) },
     ];
@@ -420,12 +420,12 @@
       You pick one (Settings › Appearance, or the bar's ⋯; S.tbarLayout) and it stays the same whatever the format. Your changes are kept
       per layout (S.tbarEdits); layouts of your own are saved in S.tbarCustom ('c:<id>'). */
   const TB_PRESETS = {
-    studio: { label: 'Toonzi 2D (default)', order: ['start', 'prevkey', 'prevframe', 'play', 'nextkey', 'nextframe', 'loop', 'time', 'action', 'sep:a', 'onion', 'frames', 'filter', 'sep:b', 'mic', 'rec', 'split', 'interactive', 'space:a', 'key', 'blankkey', 'autokey', 'keysnap', 'zoom'], group: { prevframe: 'prevkey', nextframe: 'nextkey', framelock: 'frames', mic: 'rec', keysnap: 'autokey' } },
-    opentoonz: { label: 'OpenToonz', order: ['start', 'prevkey', 'prevframe', 'play', 'nextframe', 'nextkey', 'loop', 'time', 'action', 'sep:a', 'onion', 'frames', 'sep:b', 'mic', 'rec', 'split', 'interactive', 'space:a', 'key', 'blankkey', 'autokey', 'zoom'], group: {} },
-    flash: { label: 'Adobe Animate (Flash)', order: ['start', 'prevframe', 'play', 'nextframe', 'loop', 'time', 'action', 'sep:a', 'onion', 'frames', 'sep:b', 'key', 'blankkey', 'prevkey', 'nextkey', 'autokey', 'split', 'interactive', 'space:a', 'zoom'], group: {} },
+    studio: { label: 'Toonzi 2D (default)', order: ['start', 'prevkey', 'prevframe', 'play', 'nextkey', 'nextframe', 'loop', 'time', 'action', 'sep:a', 'onion', 'frames', 'filter', 'sep:b', 'mic', 'rec', 'split', 'interactive', 'space:a', 'key', 'autokey', 'keysnap', 'zoom'], group: { prevframe: 'prevkey', nextframe: 'nextkey', framelock: 'frames', mic: 'rec', keysnap: 'autokey' } },
+    opentoonz: { label: 'OpenToonz', order: ['start', 'prevkey', 'prevframe', 'play', 'nextframe', 'nextkey', 'loop', 'time', 'action', 'sep:a', 'onion', 'frames', 'sep:b', 'mic', 'rec', 'split', 'interactive', 'space:a', 'key', 'autokey', 'zoom'], group: {} },
+    flash: { label: 'Adobe Animate (Flash)', order: ['start', 'prevframe', 'play', 'nextframe', 'loop', 'time', 'action', 'sep:a', 'onion', 'frames', 'sep:b', 'key', 'prevkey', 'nextkey', 'autokey', 'split', 'interactive', 'space:a', 'zoom'], group: {} },
     premiere: { label: 'Adobe Premiere Pro', order: ['start', 'prevframe', 'play', 'nextframe', 'loop', 'time', 'sep:a', 'split', 'shot', 'sep:b', 'prevkey', 'key', 'nextkey', 'keysnap', 'interactive', 'space:a', 'rows', 'filter', 'zoom'], group: {} },
-    simple: { label: 'Simple animation', order: ['prevkey', 'prevframe', 'play', 'nextkey', 'nextframe', 'time', 'space:a', 'onion', 'key', 'blankkey', 'autokey', 'split', 'interactive', 'space:b', 'zoom'], group: { prevframe: 'prevkey', nextframe: 'nextkey' } },
-    all: { label: 'Every button', order: ['start', 'prevkey', 'prevframe', 'play', 'nextframe', 'nextkey', 'loop', 'time', 'action', 'sep:a', 'onion', 'frames', 'sep:b', 'rec', 'mic', 'sep:c', 'key', 'blankkey', 'autokey', 'keysnap', 'sep:d', 'split', 'shot', 'sep:e', 'rows', 'filter', 'interactive', 'space:a', 'zoom'], group: {} }, // every button in view, in groups between dividers
+    simple: { label: 'Simple animation', order: ['prevkey', 'prevframe', 'play', 'nextkey', 'nextframe', 'time', 'space:a', 'onion', 'key', 'autokey', 'split', 'interactive', 'space:b', 'zoom'], group: { prevframe: 'prevkey', nextframe: 'nextkey' } },
+    all: { label: 'Every button', order: ['start', 'prevkey', 'prevframe', 'play', 'nextframe', 'nextkey', 'loop', 'time', 'action', 'sep:a', 'onion', 'frames', 'sep:b', 'rec', 'mic', 'sep:c', 'key', 'autokey', 'keysnap', 'sep:d', 'split', 'shot', 'sep:e', 'rows', 'filter', 'interactive', 'space:a', 'zoom'], group: {} }, // every button in view, in groups between dividers
   };
   const urlBar = new URLSearchParams(location.search).get('bar'); // index.html?bar=flash picks a layout from the address
   const tbMode = () => (urlBar && TB_PRESETS[urlBar] ? urlBar : null) || (S.tbarLayout && (TB_PRESETS[S.tbarLayout] || tbCustom(S.tbarLayout)) ? S.tbarLayout : 'studio');

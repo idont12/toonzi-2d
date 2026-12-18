@@ -1110,6 +1110,21 @@ Both use `js/io/engines.js`, which samples the chosen screens frame by frame (li
   - AGENTS.md: "Inside a chat window (no long links)"; docs: "Right in the chat".
 - **Hide or delete effects from the game export**: in the export dialog's visual effects warning (Unity, Godot, Blender), Show where now lists each effect with **Hide** (left out of this export only, the layer keeps it; **Show** puts it back) and a trash button (delete it from the layer, with undo). The list stays open while you work through it.
 
+## Round 145 changes
+
+- **Weight paint on mobile** (note 2): the touch studio's rig bar now has a **Weights** step beside Pose and Bones, so you can weight-paint which parts of a bending layer follow each bone without leaving the phone.
+- **Copy weights to the mirror bone** (note 3): with a bone that has a mirror (`Arm_L` ↔ `Arm_R`), the Weights bar shows a **Mirror weights** button, and the rig ⋯ menu lists it too, that copies the bone's painted weights to its mirror bone, flipped across the line between the two bones (`R.mirrorWeights`). Weight-painting one side of a person is now enough.
+- **Toggle a bone's mirror on mobile** (note 7): the rig ⋯ menu now offers *Mirror ⟨bone⟩ to the other side* / *Unlink the mirror of ⟨bone⟩* for the selected bone, so the mirror pairing can be set and cleared in the touch studio.
+- **Quick timeline in the clean screen** (note 5): in the hide-the-tools (clean) screen, a small arrow at the bottom opens a one-layer timeline bar — the current-layer chip (tap to switch layers, + for a new one), back/play/forward a frame, add keyframe, auto-key, and a ⋯ menu (loop, onion skin, jump between keys, show all tools) — so you can animate without bringing the whole UI back.
+- **Save a library master as a group** (note 9): saving layers to the Library now asks whether to save them *as separate layers* or *as one group element*; the group option wraps them in a group first, so the master places as a single tidy group.
+
+## Round 144 changes
+
+- **Bone hover highlight** (notes 1, 11): hovering a bone's name in the panel — the Bone tree, the "Bent by" list, or the new bone pickers — lights that bone up on the stage with a bright, thick, glowing gold outline (`S.hoverBone`, drawn in `drawRig`). The "Bone" bind and constraint dropdowns are now hover-aware pickers (`boneSelectBtn`) instead of plain menus, so each option highlights its bone as you point at it.
+- **Mobile timeline auto-zoom** (note 6): in the touch studio the Timeline view zooms to fit the whole animation across the width (`SB.timeline.autoZoom`), and re-fits when the screen size changes; once you pinch or drag the zoom it leaves it alone (`S.tlManualZoom`).
+- **One-layer timeline refinement** (note 10): tapping a layer's name opens the layer dropdown only when *One timeline at a time* is active; when several layers are shown, tapping a row just selects it as usual.
+- **Removed "Blank keyframe"** (note 8): the Blank keyframe button is gone from the timeline bar (every layout) and the touch bar. The keyboard shortcut (F7 in the Adobe Animate keymap) and the underlying action remain.
+
 ## Round 143 changes
 
 - **Touch studio — layer dropdown layout fixed**: the layer picker (tap a layer's name in the Timeline view) was laid out as a 2-column grid (it inherited `.pop-list`), so the title, the rows and the button scattered. It is now a clean vertical list: the title, the layers one under another (scrollable), and **New layer** at the bottom (`.pop-list.tui-lpop` is a flex column).

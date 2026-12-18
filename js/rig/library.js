@@ -45,12 +45,31 @@
   const L = SB.rigLib = {
     list, members, editing, rigSet: rig => rigSet(rig, new Set()),
     /** Save the selection as a new saved object. */
-    save(items = tree.selected()) {
+    save(items = tree.selected(), asGroup, nm) {
       items = [].concat(items).filter(Boolean); if (!items.length) return SB.toast('Select what to save first.');
-      const tops = members(items); tops.forEach(linkAll); const lead = items[0], name = tops.length === 1 ? tops[0].name : lead.name;
+      let tops = members(items);
+      if (asGroup && !(tops.length === 1 && tops[0].type === 'group' && !tops[0].seq)) {
+        const g = SB.ops.group(tops); if (!g) return; if (nm) g.name = nm; tops = [g]; items = [g];
+      }
+      tops.forEach(linkAll); const lead = items[0], name = nm || (tops.length === 1 ? tops[0].name : lead.name);
       const old = L.entryOf(lead); if (old) { SB.toast(`${lead.name} is already an instance of “${old.name}”. Edit the master to change it everywhere.`); return L.edit(old); }
       list().push({ id: 'rl' + U.uid(), name, link: keyOf(tops[0]), objects: U.deep(tops), w: S.project.w, h: S.project.h, at: Date.now() });
       SB.commit(); SB.toast(`${name} is in the Library now (${tops.length} layer${tops.length > 1 ? 's' : ''}), and this is its first instance. Place more anywhere; edit the master (the pencil in the Library, or double-click an instance) to change them all.`);
+    },
+    /** Add to the Library, asking first: its name, and whether it goes in as one group or as the layers themselves. */
+    saveDialog(items = tree.selected()) {
+      items = [].concat(items).filter(Boolean); if (!items.length) return SB.toast('Select what to add to the Library first.');
+      const old = L.entryOf(items[0]); if (old) { SB.toast(`${items[0].name} is already an instance of “${old.name}”.`); return L.edit(old); }
+      const tops = members(items), canGroup = !(tops.length === 1 && tops[0].type === 'group' && !tops[0].seq); let asGroup = tops.length > 1;
+      const name = h('input', { type: 'text', value: tops.length === 1 ? tops[0].name : items[0].name, maxlength: 60, 'aria-label': 'Its name in the Library', style: { width: '100%', border: '1px solid var(--line)', background: 'var(--panel-2)', borderRadius: '8px', padding: '6px 9px' } });
+      const how = canGroup ? W.seg(asGroup ? 'g' : 'l', [['l', tops.length > 1 ? 'Separate layers' : 'Plain layer', tops.length > 1 ? 'The layers go in as they are, each its own layer' : 'The layer goes in as it is'], ['g', 'One group', 'They go into one group first: you move, scale and animate it as one thing']], v => { asGroup = v === 'g'; }) : null;
+      const go = () => { const n = name.value.trim(); dlg.close(); L.save(items, canGroup && asGroup, n || null); };
+      const dlg = SB.dialog.sheet([h('h2', null, 'Add to the Library'),
+        h('p.sub', null, `${tops.length > 1 ? tops.length + ' layers' : tops[0].name} become${tops.length > 1 ? '' : 's'} a master: place instances anywhere, and edit the master to change them all.`),
+        W.row('Name', name), how ? W.row('Save as', how) : null,
+        h('div.sheet-actions', null, W.btn('Cancel', () => dlg.close(), { cls: 'ghost' }), W.btn('Add to the Library', go, { cls: 'primary', icon: 'save' }))].filter(Boolean));
+      name.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+      setTimeout(() => { name.focus(); name.select(); }, 60);
     },
     /** Put a copy in the screen you work on, with the same links. */
     place(entry) {
@@ -95,6 +114,8 @@
     },
     /** Open the saved object on its own editing screen. */
     edit(entry) {
+      const open = (S.screens || []).find(sc => sc.editOf === entry.id); // already open for editing: go to that screen, don't open another
+      if (open) { if (open !== Sc.active()) { SB.board.focus(open, true); SB.view.reset(); bar(); SB.invalidate(); } return SB.toast(`“${entry.name}” is already open for editing: here it is.`); }
       if (editing()) return SB.toast('Finish the saved object you are editing first.');
       Sc.sync(); const back = Sc.active(), s = Sc.add('same'), objs = U.deep(entry.objects); Sc.remapIds(objs);
       let len = 2; walkL(objs, o => { if (o.dur && o.start != null) len = Math.max(len, o.start + o.dur); });
@@ -119,7 +140,8 @@
       const thumb = e => { const c = h('canvas', { width: 112, height: 84 }); requestAnimationFrame(() => { try { drawThumb(c, e); } catch (err) { /* no thumbnail */ } }); return c; };
       const render = () => dlg.el.replaceChildren(h('h2', null, 'Library'),
         h('p.sub', null, 'Masters (like symbols): save layers once, place instances anywhere, and edit the master (the pencil) to update every instance in every screen. Instances keep their own animation; their drawings come from the master.'),
-        sel.length ? h('div.row.btns', null, ent ? W.btn(`Edit the master “${ent.name}”`, () => { dlg.close(); L.edit(ent); }, { cls: 'sm', icon: 'edit' }) : W.btn(sel.length > 1 ? `Make ${sel.length} layers a master` : `Make ${sel[0].name} a master`, () => { L.save(sel); render(); }, { cls: 'sm primary', icon: 'save' })) : h('p.hint.keep', null, 'Select layers to save them here.'),
+        sel.length ? h('div.row.btns', null, ent ? [W.btn(`Edit the master “${ent.name}”`, () => { dlg.close(); L.edit(ent); }, { cls: 'sm', icon: 'edit' }), W.btn('Update the master from this instance', () => { L.update(sel[0]); render(); }, { cls: 'sm ghost', title: 'Its colors, styles and settings go into the master and every other instance (each keeps its own animation)' })]
+          : W.btn(sel.length > 1 ? `Make ${sel.length} layers a master…` : `Make ${sel[0].name} a master…`, () => { dlg.close(); L.saveDialog(sel); }, { cls: 'sm primary', icon: 'save' })) : h('p.hint.keep', null, 'Select layers to save them here.'),
         list().length ? h('div.rl-list', null, list().map(e => h('div.rl-item', null, thumb(e), h('div', null, h('b', null, e.name), h('small', null, `${countLayers(e.objects)} layers · instances in ${L.uses(e)} screen${L.uses(e) === 1 ? '' : 's'}`)),
           h('div.row', null, W.btn('Place an instance', () => { dlg.close(); L.place(e); }, { cls: 'sm' }), W.iconBtn('edit', 'Edit the master: drawings, colors, styles and layers; every instance follows', () => { dlg.close(); L.edit(e); }, 'sm'),
             W.iconBtn('label', 'Rename', async () => { const v = await SB.dialog.prompt('Rename the master', '', e.name); if (v) { e.name = v.trim() || e.name; SB.commit(); render(); } }, 'sm'), SB.examples ? W.iconBtn('export', 'Download as an example file (for the examples folder)', () => L.saveExample(e), 'sm') : null, W.iconBtn('trash', 'Remove from Saved objects (copies stay)', () => { L.remove(e); render(); }, 'sm')))))
@@ -159,9 +181,13 @@
   SB.on('commit', bar); SB.on('restore', bar); SB.on('select', bar);
 
   // ---------- where to find it
-  SB.menus.extra.push((o, items) => { const def = SB.types.get(o.type); if (!def || !def.visual) return null; const e = L.entryOf(o);
-    return { label: 'Library', icon: 'library', sub: [e ? { label: `Edit the master “${e.name}” (every instance)…`, icon: 'edit', run: () => L.edit(e) } : { label: 'Make it a master (add to the Library)', icon: 'save', run: () => L.save(items) },
+  SB.menus.extra.push((o, items) => { const def = SB.types.get(o.type); if (!def || !def.visual) return null; const e = L.entryOf(o), ed = editing();
+    if (ed) return { label: 'Library', icon: 'library', sub: [{ head: `Editing the master “${ed.name}”` }, { label: 'Save and update everywhere', icon: 'save', run: () => L.finishEdit(true) }, { label: 'Cancel editing', run: () => L.finishEdit(false) }] };
+    return { label: 'Library', icon: 'library', sub: [e ? { label: `Open the master “${e.name}” to edit it…`, icon: 'edit', title: 'Its drawings, colors, styles and layers; every instance follows when you save', run: () => L.edit(e) } : { label: 'Add to the Library…', icon: 'save', title: 'Make it a master: pick its name and whether it goes in as one group', run: () => L.saveDialog(items) },
+      e && { label: 'Update the master from this instance', icon: 'library', title: 'This instance’s colors, styles and settings go into the master and every other instance (each keeps its own animation)', run: () => L.update(o) },
       { label: 'Open the Library…', run: () => L.open() }].filter(Boolean) }; });
+  /** For the stage's right-click menu: place an instance of a master. */
+  L.addItems = () => { const l = list(); return [...(l.length ? l.map(e => ({ label: e.name, icon: 'library', run: () => L.place(e) })) : [{ label: 'Nothing in the Library yet', disabled: true }]), '-', { label: 'Open the Library…', run: () => L.open() }]; };
   // tags that say a layer is a copy of a saved object, in the timeline and the panel
   const tip = e => `An instance of the master ${e.name}. Its drawings come from the master: double-click it (or Library › Edit) to change the master and every instance; animate this instance here.`;
   SB.timeline.extraBadges.push(o => { const c = L.copyInfo(o); return c && c.top ? `<span class="cl-badge saved" title="${U.esc(tip(c.entry))}">instance of ${U.esc(c.entry.name)}</span>` : ''; });

@@ -457,6 +457,13 @@ void fragment() {
       }
       if (nd.kind === 'particles') { const g = mk(parent, nd.name, 'CPUParticles2D', { nd, world: (c, i) => tr(c) && tr(c).W[i], alpha: true }); gnode.set(nd.key, g); g.props.push(...particleProps(nd)); return; }
       if (nd.kind !== 'layer' || nd.mask || !nd.pics.length) return;
+      if (nd.wpoly) { // a live warp: a Polygon2D over its picture whose points are keyed where the warp puts them (polygon track)
+        const s = nd.wpoly, g = mk(parent, nd.name, 'Polygon2D', { nd, world: (c, i) => tr(c) && tr(c).W[i], alpha: true, wpoly: s }), ssh = sheetOf(nd, [s.pic]); g.skinSheet = ssh;
+        g.props.push(`polygon = PackedVector2Array(${s.verts.map(([x, y]) => `${f(x)}, ${f(y)}`).join(', ')})`,
+          () => `uv = PackedVector2Array(${s.verts.map(([x, y]) => `${f(ssh.parts[0].ax + (x - ssh.x0) * ssh.k)}, ${f(ssh.parts[0].ay + (y - ssh.y0) * ssh.k)}`).join(', ')})`,
+          `polygons = [${chunk(s.tris, 3).map(t => `PackedInt32Array(${t.join(', ')})`).join(', ')}]`);
+        gnode.set(nd.key, g); return;
+      }
       if (nd.skin) {
         const s = nd.skin, pic = s.pic, g = mk(parent, nd.name, 'Polygon2D', { nd, world: (c, i) => tr(c) && tr(c).W[i] && g.carry(c, i), alpha: true, skinned: s });
         // Godot bends a polygon in its skeleton's space, so the polygon itself moves along when the whole rig moves
@@ -579,13 +586,14 @@ void fragment() {
       for (const g of animated) {
         const tr = c.tracks.get(g.nd.key), L = [], vis = [], a = [], fi = [], em = [];
         for (let i = 0; i < c.n; i++) { L.push(g.ridden ? null : localAt(g, c, i)); vis.push(!!(tr && tr.on[i])); a.push(tr ? U.clamp(tr.a[i] || 0, 0, 1) : 0); fi.push(tr ? tr.fi[i] || 0 : 0); em.push(!(tr && tr.em && tr.em[i] === false)); }
-        m.set(g, { L: E.steady(E.filled(L)), vis, a, fi, em, here: !!tr, fx: g.fxAt ? fxSeries(tr, c.n) : null }); // a flip stays a flip (negative scale), never a half turn
+        m.set(g, { L: E.steady(E.filled(L)), vis, a, fi, em, here: !!tr, fx: g.fxAt ? fxSeries(tr, c.n) : null, wv: g.wpoly && tr && tr.wv ? tr.wv.map(v => v.flat()) : null }); // a flip stays a flip (negative scale), never a half turn
         const P = props.get(g) || new Set(); props.set(g, P);
         if (c.pose) continue; // pose grids live in their controller; the controllers stay free to move while an animation plays
         const L0g = L0.get(g), Lf = m.get(g).L;
         if (L0g && Lf[0]) { if (!bodyOf(g) && Lf.some(l => Math.abs(l.x - L0g.x) > 0.01 || Math.abs(l.y - L0g.y) > 0.01)) P.add('position'); if (!bodyOf(g) && Lf.some(l => Math.abs(l.rot - L0g.rot) > 0.01)) P.add('rotation'); if (Lf.some(l => Math.abs(l.sx - L0g.sx) > 1e-4 || Math.abs(l.sy - L0g.sy) > 1e-4)) P.add('scale'); }
         if (g.alpha || g.nd.kind === 'layer') { if (vis.some(v => !v)) P.add('visible'); if (a.some((x, i) => vis[i] && Math.abs(x - 1) > 0.004)) P.add('modulate'); }
         if (g.sheet && g.sheet.index.size > 1 && (new Set(fi).size > 1 || (tr && tr.fev))) P.add('frames');
+        if (g.wpoly && m.get(g).wv && m.get(g).wv.some(v => v.some((x, k) => Math.abs(x - g.wpoly.verts[k >> 1][k & 1]) > 0.05))) P.add('polygon'); // a live warp bends it
         if (g.nd.kind === 'particles' && em.some(x => x !== em[0] || !x)) P.add('emitting'); // Emitting, keyed: the node starts and stops
         const fx = m.get(g).fx; if (fx) { const v0 = fx[0]; FXP.forEach(([k, get]) => { if (fx.some(v => JSON.stringify(get(v)) !== JSON.stringify(get(v0)))) P.add('fx:' + k); }); } // shader values that change
       }
@@ -609,6 +617,9 @@ void fragment() {
         if (P.has('visible')) { const k = s.vis.map((v, i) => i).filter(i => i === 0 || s.vis[i] !== s.vis[i - 1]); valueTrack(g.path, 'visible', k.map(times), k.map(i => s.vis[i] ? 'true' : 'false'), true); }
         if (P.has('modulate')) { const v = end(s.a.map(x => [x * 100])), { k, trans } = keyed(v, 20); valueTrack(g.path, g.self ? 'self_modulate' : 'modulate', k.map(i => f(i / fps)), k.map(i => `Color(1, 1, 1, ${f(v[i][0] / 100)})`), false, trans); } // a blink switches, it doesn't fade
         if (P.has('emitting')) { const k = s.em.map((v, i) => i).filter(i => i === 0 || s.em[i] !== s.em[i - 1]); valueTrack(g.path, 'emitting', k.map(times), k.map(i => s.em[i] ? 'true' : 'false'), true); }
+        if (P.has('polygon')) { const rest = g.wpoly.verts.flat(), v = end(s.wv || L.map(() => rest)), k = v.map((_, i) => i), trans = k.map(() => '1'), // every frame: plays right whether Godot blends point lists or not
+           pts = a => `PackedVector2Array(${a.map(f).join(', ')})`; // Godot blends the points between keys
+          valueTrack(g.path, 'polygon', k.map(i => f(Math.min(i, c.n) / fps)), k.map(i => pts(v[i])), false, trans); }
         if (s.fx) for (const [nm, get, out] of FXP) { if (!P.has('fx:' + nm)) continue; const path = `${g.fxAt.path}:material:shader_parameter/${nm}`, vals = end(s.fx.map(get));
           if (nm === 'tint_mode') { const k = vals.map((v, i) => i).filter(i => i === 0 || vals[i] !== vals[i - 1]); valueTrack(path, '', k.map(i => f(Math.min(i, c.n) / fps)), k.map(i => out(vals[i])), true); continue; }
           const arr = vals.map(v => Array.isArray(v) ? v.map(x => x * 100) : [v * (nm === 'hue' ? 1 : 100)]), { k, trans } = keyed(arr, nm === 'hue' ? 20 : 10); // 1 % (or 1°) apart at most; on and off switches hold
@@ -671,6 +682,7 @@ void fragment() {
       if (P.has('visible')) valueTrack(g.path, 'visible', ['0'], [s.vis[0] ? 'true' : 'false'], true); if (P.has('modulate')) valueTrack(g.path, g.self ? 'self_modulate' : 'modulate', ['0'], [`Color(1, 1, 1, ${f(s.a[0])})`]);
       if (P.has('frames')) { valueTrack(g.pic.path, 'frame', ['0'], [String(cellOf(g.sheet, s.fi[0]))], true); if (g.sheet.parts.length > 1) { valueTrack(g.pic.path, 'texture', ['0'], [texOf(partOf(g.sheet, s.fi[0]))], true); valueTrack(g.pic.path, 'region_rect', ['0'], [regionOf(g.sheet, partOf(g.sheet, s.fi[0]))], true); } }
       if (P.has('emitting')) valueTrack(g.path, 'emitting', ['0'], [s.em[0] ? 'true' : 'false'], true);
+      if (P.has('polygon')) valueTrack(g.path, 'polygon', ['0'], [`PackedVector2Array(${(s.wv ? s.wv[0] : g.wpoly.verts.flat()).map(f).join(', ')})`]);
       if (s.fx) for (const [nm, get, out] of FXP) if (P.has('fx:' + nm)) valueTrack(`${g.fxAt.path}:material:shader_parameter/${nm}`, '', ['0'], [out(get(s.fx[0]))], nm === 'tint_mode'); }
       const lines = ['resource_name = "RESET"', 'length = 0.001'];
       tracks.forEach((t, k) => lines.push(`tracks/${k}/type = "value"`, `tracks/${k}/imported = false`, `tracks/${k}/enabled = true`, `tracks/${k}/path = NodePath(${q(t.path)})`, `tracks/${k}/interp = 1`, `tracks/${k}/loop_wrap = true`,

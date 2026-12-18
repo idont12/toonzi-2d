@@ -37,6 +37,8 @@
   const BLEND_OP = { normal: 'source-over', add: 'lighter' };
   const op = b => BLEND_OP[b] || b || 'source-over';
   function fresh(key, W, H) { const c = U.poolCtx(W, H, key); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1; c.filter = 'none'; c.clearRect(0, 0, W, H); return c; }
+  /** Every pixel of c either fully there or gone (cut at half): sharp edges for pixel art. */
+  function hardAlpha(c, W, H) { const id = c.getImageData(0, 0, W, H), d = id.data; for (let i = 3; i < d.length; i += 4) d[i] = d[i] < 128 ? 0 : 255; c.putImageData(id, 0, 0); }
   /** The layer's shape filled with one color. */
   function silhouette(cv, color, key) { const c = fresh(key, cv.width, cv.height); c.drawImage(cv, 0, 0); c.globalCompositeOperation = 'source-in'; c.fillStyle = color; c.fillRect(0, 0, cv.width, cv.height); c.globalCompositeOperation = 'source-over'; return c; }
   /** Grow a silhouette by r pixels, smoothly at any size: dilate in steps that double (1, 1, 2, 4, 8…),
@@ -64,9 +66,10 @@
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = U.clamp(st.opacity * s.alpha, 0, 1); ctx.globalCompositeOperation = op(s.blend); if (s.blur && bl <= 6) ctx.filter = `blur(${bl.toFixed(2)}px)`; ctx.drawImage(src, s.dx * sc, s.dy * sc); ctx.restore();
     }
     const inner = st.styles.filter(s => s.kind === 'inner'); if (!inner.length) return cv;
+    const sharp = !!(SB.pixel && SB.pixel.sharp && SB.pixel.sharp());
     const L = fresh(':st3', W, H); L.drawImage(cv, 0, 0);
     for (const s of inner) {
-      const m = fresh(':st4', W, H); m.fillStyle = s.color; m.fillRect(0, 0, W, H); m.globalCompositeOperation = 'destination-out'; if (s.blur) m.filter = `blur(${(s.blur * sc).toFixed(2)}px)`; m.drawImage(cv, s.dx * sc, s.dy * sc); m.filter = 'none'; m.globalCompositeOperation = 'destination-in'; m.drawImage(cv, 0, 0);
+      const m = fresh(':st4', W, H); m.fillStyle = s.color; m.fillRect(0, 0, W, H); m.globalCompositeOperation = 'destination-out'; if (s.blur) m.filter = `blur(${(s.blur * sc).toFixed(2)}px)`; m.drawImage(cv, s.dx * sc, s.dy * sc); m.filter = 'none'; m.globalCompositeOperation = 'destination-in'; m.drawImage(cv, 0, 0); if (sharp) hardAlpha(m, W, H); // a pixel art screen (or Pixel layer) with sharp edges: the shadow is fully on or off, like the drop shadow
       L.globalCompositeOperation = op(s.blend); L.globalAlpha = U.clamp(s.alpha, 0, 1); L.drawImage(m.canvas, 0, 0); L.globalAlpha = 1; L.globalCompositeOperation = 'destination-in'; L.drawImage(cv, 0, 0); L.globalCompositeOperation = 'source-over';
     }
     return L.canvas;
@@ -109,9 +112,10 @@
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = U.clamp(st.opacity * s.alpha, 0, 1); ctx.globalCompositeOperation = op(s.blend); if (s.blur && bl <= 6) ctx.filter = `blur(${bl.toFixed(2)}px)`; ctx.drawImage(src, s.dx * sc, s.dy * sc); ctx.restore();
     }
     const inner = st.styles.filter(s => s.kind === 'inner'); if (!inner.length) return cv;
+    const sharp = !!(SB.pixel && SB.pixel.sharp && SB.pixel.sharp());
     const L = fresh(':st3', W, H); L.drawImage(cv, 0, 0);
     for (const s of inner) {
-      const m = fresh(':st4', W, H); m.fillStyle = s.color; m.fillRect(0, 0, W, H); m.globalCompositeOperation = 'destination-out'; if (s.blur) m.filter = `blur(${(s.blur * sc).toFixed(2)}px)`; m.drawImage(cv, s.dx * sc, s.dy * sc); m.filter = 'none'; m.globalCompositeOperation = 'destination-in'; m.drawImage(cv, 0, 0);
+      const m = fresh(':st4', W, H); m.fillStyle = s.color; m.fillRect(0, 0, W, H); m.globalCompositeOperation = 'destination-out'; if (s.blur) m.filter = `blur(${(s.blur * sc).toFixed(2)}px)`; m.drawImage(cv, s.dx * sc, s.dy * sc); m.filter = 'none'; m.globalCompositeOperation = 'destination-in'; m.drawImage(cv, 0, 0); if (sharp) hardAlpha(m, W, H); // a pixel art screen (or Pixel layer) with sharp edges: the shadow is fully on or off, like the drop shadow
       L.globalCompositeOperation = op(s.blend); L.globalAlpha = U.clamp(s.alpha, 0, 1); L.drawImage(m.canvas, 0, 0); L.globalAlpha = 1; L.globalCompositeOperation = 'destination-in'; L.drawImage(cv, 0, 0); L.globalCompositeOperation = 'source-over';
     }
     return L.canvas;

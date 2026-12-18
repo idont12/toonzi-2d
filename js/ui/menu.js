@@ -49,6 +49,8 @@
     return pop;
   };
   SB.popover.close = () => { if (pop) { const p0 = pop; pop.remove(); pop = null; if (p0._onClose) p0._onClose(); } };
+  /** Is a popover showing now? */
+  SB.popover.isOpen = () => !!(pop && pop.isConnected);
   /** A popover at a screen point (for things opened from a menu). */
   SB.popover.at = (x, y, content, opt) => { const a = h('div', { style: { position: 'fixed', left: x + 'px', top: y + 'px', width: '1px', height: '1px' } }); document.body.appendChild(a); const p = SB.popover(a, content, opt); setTimeout(() => a.remove(), 0); return p; };
   document.addEventListener('pointerdown', e => { if (pop && !e.target.closest('.pop,.menu') && !(pop._anchor && pop._anchor.contains(e.target))) SB.popover.close(); }, true);

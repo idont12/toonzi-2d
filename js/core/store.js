@@ -28,6 +28,8 @@
   SB.tools = SB.registry('tools');        // see js/tools/
   SB.importers = SB.registry('importers');// see js/io/
   SB.actions = SB.registry('actions');    // commands with shortcuts, used by menus and keys
+  /** A layer's icon in the timeline and the panels: its type's, or the pixel art icon for a Pixel layer (Look › Pixel layer). */
+  SB.layerIcon = o => { if (!o) return 'layers'; const d = SB.types.get(o.type) || {}; if (o.pxLayer && !(SB.pixel && SB.pixel.on())) return 'pixel'; return d.iconOf ? d.iconOf(o) : d.icon || 'layers'; };
 
   // ---------- events
   const listeners = {};

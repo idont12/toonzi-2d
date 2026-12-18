@@ -5,8 +5,15 @@
 'use strict';
 (function (SB) {
   const U = SB.util, S = SB.state, TR = SB.tracks, tree = SB.tree, X = SB.xf, R = SB.rig, PH = SB.physics, C = SB.controls, h = U.h, W = SB.w, FL = SB.fields, pt = U.pt, G = SB.paths;
-  const sec = FL.section, RIG = '#C2369A', ORANGE = '#E8730C', HOT = '#FF4F8B', TEAL = '#0F8F82';
-  S.selBone = null; S.boneDraft = null; S.boneMode = 'turn'; S.wpaint = { add: true, r: 60, k: 0.5 }; S.poseLink = null;
+  const sec = FL.section, RIG = '#C2369A', ORANGE = '#E8730C', HOT = '#FF4F8B', TEAL = '#0F8F82', HOVER = '#FFC400';
+  S.selBone = null; S.boneDraft = null; S.boneMode = 'turn'; S.wpaint = { add: true, r: 60, k: 0.5 }; S.poseLink = null; S.hoverBone = null;
+  // Hover a bone's name anywhere in the panel (bone tree, the bone's own section, the "bent by" list) to light it up on the stage.
+  const setHoverBone = id => { if (S.hoverBone !== id) { S.hoverBone = id; SB.dirty(); } };
+  const hoverBone = id => ({ onpointerenter: e => { if (!e || e.pointerType === 'mouse') setHoverBone(id); }, onpointerleave: () => { if (S.hoverBone === id) setHoverBone(null); } });
+  /** A "pick a bone" dropdown (in place of a plain menu) whose options light up their bone on the stage as you hover them. */
+  const boneSelectBtn = (cur, bones, onPick, label) => { const b = bones.find(x => x.id === cur); return W.btn((b ? b.name : 'Pick a bone') + ' ▾', e => {
+    const body = h('div.pop-list.toolgrp', { onpointerleave: () => setHoverBone(null) }, bones.map(x => h('button' + (x.id === cur ? '.on' : ''), Object.assign({ type: 'button', onclick: () => { SB.popover.close(); setHoverBone(null); onPick(x.id); } }, hoverBone(x.id)), h('span', null, x.name))));
+    SB.popover(e.currentTarget, body, { side: 'right' }); }, { cls: 'sm dd', title: label }); };
   const rigVisible = r => r.showBones || r.id === S.sel || S.tool === 'bone' || S.tool === 'weights' || !!(S.picking && S.picking.bones);
   const usable = o => o && tree.inRange(o) && !tree.locked(o) && !tree.hidden(o);
   /** A locked rig layer (the padlock) can't change at all: no posing either. Lock the setup (r.setupLock) keeps the bones'
@@ -16,7 +23,7 @@
   const lockedMsg = () => SB.toast('The rig’s setup is locked: its bones can be posed but not changed. Unlock the setup to edit the bones.');
   const poseLockedMsg = () => SB.toast('The rig layer is locked: its bones can’t move. Unlock it (the padlock) to pose it.');
   const fxable = o => o && SB.types.get(o.type).fx;
-  SB.on('select', () => { const o = tree.sel(); if (!o || o.type !== 'rig') S.selBone = null; if (S.poseLink && !S.poseLink.multi && (!o || o.id !== S.poseLink.oid)) C.cancelSlot(); }); /* editing a controller's layers: pick any layer meanwhile */
+  SB.on('select', () => { const o = tree.sel(); if (!o || o.type !== 'rig') S.selBone = null; S.hoverBone = null; if (S.poseLink && !S.poseLink.multi && (!o || o.id !== S.poseLink.oid)) C.cancelSlot(); }); /* editing a controller's layers: pick any layer meanwhile */
 
   // ================= stage handles (run before the Select tool picks layers)
   /** Controller knob or its dashed box under P. */
@@ -245,6 +252,7 @@
         r && r.type === 'rig' && R.hasGoals(r) ? W.btn('Clear fixes', () => { R.clearGoals(r); SB.commit(); SB.invalidate('ctxbar'); SB.toast('Fixes removed (goal curves and Even out).'); }, { cls: 'sm ghost', icon: 'trash', title: 'Remove every goal-curve fix of this rig' }) : null,
         grad || lasso ? null : W.popSlider(goal ? 'Reach' : 'Size', S.wpaint.r, { min: 10, max: 200, input: v => { S.wpaint.r = v; SB.dirty(); } }), W.popSlider('Strength', Math.round(S.wpaint.k * 100), { min: 5, max: 100, unit: '%', input: v => S.wpaint.k = v / 100 }), h('span.vsep'),
         ib('fit', 'Normalize: make the strongest painted spot of this bone fully follow it (100%)', () => { if (!b) return; const f = R.normalizeW(r, b.id); SB.commit(); SB.toast(f === 0 ? `Nothing painted for ${b.name} yet.` : f === 1 ? `${b.name} already reaches 100% where painted.` : `${b.name} now reaches 100% where painted (paint ×${f}).`); }, false, 'Normalize'),
+        b && R.mirrorOf(r, b) ? ib('flipH', `Copy ${b.name}'s weights to ${R.mirrorOf(r, b).name} (flipped), so the other side matches`, () => { const msg = R.mirrorWeights(r, b.id); if (msg) return SB.toast(msg); SB.commit(); SB.toast(`${b.name}'s weights copied to ${R.mirrorOf(r, b).name}, flipped to the other side.`); }, false, 'Mirror weights') : null,
         ib('check', 'Clean up weights: find messy weights on the bending layers and tidy them, keeping the poses', () => SB.weightFix.open(r), false, 'Clean up'),
         ib('trash', 'Clear the weights painted for this bone (right-click: every bone)', () => { if (!b) return; R.clearW(r, b.id); SB.commit(); SB.toast(`Painted weights of ${b.name} cleared.`); }, false, 'Clear'),
         W.btn('Done', () => SB.tool.set('select'), { cls: 'sm ghost' })];
@@ -354,19 +362,21 @@
     const segs = R.segsWorld(rig), sel = rig.id === S.sel, c = O.c, d = O.dpr; c.save();
     for (const s of segs) {
       const [hx, hy] = O.P(s.h.x, s.h.y), [tx, ty] = O.P(s.t.x, s.t.y), L = Math.hypot(tx - hx, ty - hy) || 1, nx = -(ty - hy) / L, ny = (tx - hx) / L, w = Math.min(L * 0.16, 11 * d);
-      const mx = hx + (tx - hx) * 0.22, my = hy + (ty - hy) * 0.22, on = sel && (s.b.id === S.selBone || !!(S.selBones && S.selBones.has(s.b.id))), dyn = s.b.dyn && s.b.dyn.on;
+      const mx = hx + (tx - hx) * 0.22, my = hy + (ty - hy) * 0.22, on = sel && (s.b.id === S.selBone || !!(S.selBones && S.selBones.has(s.b.id))), dyn = s.b.dyn && s.b.dyn.on, hov = s.b.id === S.hoverBone;
       if (s.curve) { // a B-bone: one slim bone per segment, with a dot at every joint you can drag to turn that segment
         const pts = s.curve.map(p => O.P(p.x, p.y)), ss = S.selSeg && S.selSeg.bone === s.b.id ? S.selSeg.k : -1;
         for (let k = 0; k < pts.length - 1; k++) {
           const [ax, ay] = pts[k], [bx, by] = pts[k + 1], l = Math.hypot(bx - ax, by - ay) || 1, ex = -(by - ay) / l, ey = (bx - ax) / l, ww = Math.min(l * 0.22, 7 * d), cx2 = ax + (bx - ax) * 0.3, cy2 = ay + (by - ay) * 0.3, hot = on && k === ss;
           c.beginPath(); c.moveTo(ax, ay); c.lineTo(cx2 + ex * ww, cy2 + ey * ww); c.lineTo(bx, by); c.lineTo(cx2 - ex * ww, cy2 - ey * ww); c.closePath();
           c.fillStyle = hot ? 'rgba(255,79,139,.75)' : on ? 'rgba(255,79,139,.4)' : dyn ? 'rgba(24,169,153,.42)' : 'rgba(194,54,154,.3)'; c.fill(); c.strokeStyle = on ? HOT : dyn ? TEAL : RIG; c.lineWidth = 1.2 * d; c.stroke();
+          if (hov) { c.save(); c.strokeStyle = HOVER; c.lineWidth = 3.5 * d; c.shadowColor = HOVER; c.shadowBlur = 7 * d; c.stroke(); c.restore(); }
         }
         if (sel) for (let k = 1; k < pts.length - 1; k++) { c.beginPath(); c.arc(pts[k][0], pts[k][1], (on ? 4 : 3) * d, 0, Math.PI * 2); c.fillStyle = on && k - 1 === ss ? HOT : '#fff'; c.fill(); c.strokeStyle = on ? HOT : RIG; c.lineWidth = 1.4 * d; c.stroke(); }
         continue;
       }
       c.beginPath(); c.moveTo(hx, hy); c.lineTo(mx + nx * w, my + ny * w); c.lineTo(tx, ty); c.lineTo(mx - nx * w, my - ny * w); c.closePath();
       c.fillStyle = on ? 'rgba(255,79,139,.55)' : dyn ? 'rgba(24,169,153,.42)' : 'rgba(194,54,154,.32)'; c.fill(); c.strokeStyle = on ? HOT : dyn ? TEAL : RIG; c.lineWidth = 1.5 * d; c.stroke();
+      if (hov) { c.save(); c.fillStyle = 'rgba(255,196,0,.28)'; c.fill(); c.strokeStyle = HOVER; c.lineWidth = 4 * d; c.shadowColor = HOVER; c.shadowBlur = 9 * d; c.stroke(); c.stroke(); c.restore(); } // a bright, glowing outline so it is easy to see
     }
     const big = matchMedia('(pointer:coarse)').matches ? 1.4 : 1;
     for (const s of segs) if (s.float && s.par) { const [ax, ay] = O.P(s.par.x, s.par.y), [bx, by] = O.P(s.h.x, s.h.y); c.save(); c.setLineDash([4 * d, 4 * d]); c.strokeStyle = RIG; c.globalAlpha = 0.7; c.lineWidth = 1.2 * d; c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by); c.stroke(); c.restore(); } // a free bone: a dashed line to the bone it follows
@@ -557,7 +567,7 @@
   }
   /** The bone tree in a window: drag a bone onto another to hang it there (or onto "Top level"), or pick its parent in the list. */
   function boneTree(rig) {
-    let dragId = null; const body = h('div.btree');
+    let dragId = null; const body = h('div.btree', { onpointerleave: () => setHoverBone(null) });
     const depth = x => { let n = 0; for (let p = x.parent && R.boneById(rig, x.parent); p; p = p.parent && R.boneById(rig, p.parent)) n++; return n; };
     const under = (x, b) => { for (let y = x; y && y.parent; y = R.boneById(rig, y.parent)) if (y.parent === b.id) return true; return false; };
     const move = (id, np) => { if (np === id) return; const b = R.boneById(rig, id); if (!b || (b.parent || null) === (np || null)) return; const t = np && R.boneById(rig, np); if (t && under(t, b)) return SB.toast(`${t.name} hangs on ${b.name}: it can't be its parent.`);
@@ -567,7 +577,7 @@
       const locked = rigLocked(rig), top = h('div.bt-top', null, 'Top level (no parent)'); drop(top, null);
       body.replaceChildren(locked ? note('The rig is locked: unlock it to change the tree.') : top, ...rig.bones.map(x => {
         const opts = [['', '— none (top level)'], ...rig.bones.filter(y => y !== x && !under(y, x)).map(y => [y.id, y.name])];
-        const row = h('div.bt-row' + (x.id === S.selBone ? '.on' : ''), { draggable: locked ? 'false' : 'true', style: { paddingLeft: 8 + depth(x) * 18 + 'px' } },
+        const row = h('div.bt-row' + (x.id === S.selBone ? '.on' : ''), Object.assign({ draggable: locked ? 'false' : 'true', style: { paddingLeft: 8 + depth(x) * 18 + 'px' } }, hoverBone(x.id)),
           h('span.bt-grip', { html: SB.icon('grip') }), h('button.bt-name', { type: 'button', title: 'Pick this bone', onclick: () => { S.selBone = x.id; SB.invalidate('inspector', 'ctxbar'); SB.dirty(); render(); } }, x.name),
           locked ? null : W.select(x.parent || '', opts, v => move(x.id, v || null), 'Parent of ' + x.name));
         row.ondragstart = e => { dragId = x.id; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', x.id); } catch (er) { /* ok */ } }; row.ondragend = () => { dragId = null; };
@@ -630,7 +640,7 @@
   function bendBonesPop(o, r, anchor) {
     const B = o.bind, ids = Object.keys(B.inv || {}).filter(id => B.seg && B.seg[id] && R.boneById(r, id) && (!B.rigOf || !B.rigOf[id] || B.rigOf[id] === r.id)), list = r.bones.filter(b => ids.includes(b.id));
     const depth = x => { let n = 0; for (let p = x.parent && R.boneById(r, x.parent); p; p = p.parent && R.boneById(r, p.parent)) n++; return n; };
-    const others = Object.keys(B.inv || {}).filter(id => !ids.includes(id)), body = h('div.bbpick');
+    const others = Object.keys(B.inv || {}).filter(id => !ids.includes(id)), body = h('div.bbpick', { onpointerleave: () => setHoverBone(null) });
     const set = sel => { if (!sel.length) return; const keep = (B.only ? others.filter(id => B.only.includes(id)) : others).concat(sel); if (keep.length >= others.length + ids.length) delete B.only; else B.only = keep; R.wChanged(); SB.commit(); render(); SB.invalidate('inspector'); }; // bones of other rigs stay as they were
     const cur = () => R.bindBoneIds(B).filter(id => ids.includes(id));
     function render() {
@@ -641,7 +651,7 @@
         ...list.map(b => { const c = h('input', { type: 'checkbox' }); c.checked = now.has(b.id);
           c.onchange = () => { const s2 = new Set(cur()); if (c.checked) s2.add(b.id); else { if (s2.size <= 1) { c.checked = true; return SB.toast('Keep at least one bone.'); } s2.delete(b.id); } set(ids.filter(id => s2.has(id))); };
           const chain = W.iconBtn('plus', `Add ${b.name} and the bones under it`, () => { const s2 = new Set(cur()); list.forEach(x => { if (x === b || under(x, b)) s2.add(x.id); }); set(ids.filter(id => s2.has(id))); }, 'sm');
-          return h('label.bb-row', { style: { paddingLeft: 4 + depth(b) * 14 + 'px' } }, c, h('span', null, b.name), chain); }),
+          return h('label.bb-row', Object.assign({ style: { paddingLeft: 4 + depth(b) * 14 + 'px' } }, hoverBone(b.id)), c, h('span', null, b.name), chain); }),
         h('p.hint', null, 'Checked bones move this layer, the others leave it alone. + adds a bone with everything under it (a whole leg).'));
     }
     render(); SB.popover(anchor, h('div.bb-pop', null, h('div.bb-title', null, `Bones that bend ${o.name}`), body));
@@ -668,7 +678,7 @@
         h('button.linkbtn', { type: 'button', title: 'Select the rig and this bone', onclick: () => { if (r) { tree.select([r.id]); S.selBone = B.bone; SB.invalidate('inspector'); } } }, h('span', { html: SB.icon('bone') }), b ? `${b.name} · ${r.name}` : 'A deleted bone'),
         W.iconBtn('target', 'Attach to another bone: pick it on the stage', () => pickBone(tree.selected()), 'sm'),
         W.iconBtn('x', 'Detach from the rig', () => { delete o.bind; SB.commit(); }, 'sm')),
-      r ? W.row('Bone', W.select(B.bone, r.bones.map(x => [x.id, x.name]), v => { R.bindTo(o, r, v, 'follow'); SB.commit(); }, 'Bone')) : null,
+      r ? W.row('Bone', boneSelectBtn(B.bone, r.bones, v => { R.bindTo(o, r, v, 'follow'); SB.commit(); }, 'The bone this layer follows')) : null,
       lockRow,
       row(btn('Keep it here', () => { R.rebind(o); SB.commit(); }, 'ghost', 'link'), h('span.hint', null, 'Moved it? Attach again where it is now.')));
     return sec('Rig', [card, note('It moves and turns with the bone. Use Physics › Hang to let it swing from the bone instead.')], { key: 'bind', badge: h('span.badge', null, 'on bone') });
@@ -866,12 +876,16 @@
       { label: 'Surface (others land on it)', run: () => { ph.forEach(x => PH.add(x, Object.assign({}, x.phys || {}, { mode: 'static' }))); SB.commit(); } },
       { label: 'Hang from a bone…', disabled: !R.rigs().length, run: () => pickHang(ph[0]) },
       on ? { label: 'Remove physics', run: () => { ph.forEach(x => { if (x.phys) PH.remove(x); }); SB.commit(); } } : null].filter(Boolean) } : null;
-    const W0 = SB.warp, grids = W0 ? W0.grids() : [], bendable = items.filter(x => W0 && W0.canBend(x)), warped = items.filter(x => x.warp);
-    const warp = W0 && bendable.length ? { label: 'Warp grid', icon: 'warp', sub: [
-      { label: bendable.length > 1 ? `New warp grid around them (${bendable.length} layers)` : 'New warp grid around it', run: () => SB.add.warp(bendable.length > 1 ? bendable : o) },
-      { label: bendable.length > 1 ? 'New sphere warp around them (turn in 3D)' : 'New sphere warp around it (turn in 3D)', run: () => SB.add.warp(bendable.length > 1 ? bendable : o, { cols: 2, rows: 2, sphere: true }) },
-      ...grids.map(g => ({ label: `Bend with “${g.name}”`, run: () => { bendable.forEach(x => W0.attach(x, g)); SB.commit(); SB.toast(`${bendable.length > 1 ? bendable.length + ' layers bend' : o.name + ' bends'} with ${g.name}.`); } })),
-      warped.length ? { label: 'Stop bending with its grid', run: () => { warped.forEach(x => W0.detach(x)); SB.commit(); } } : null].filter(Boolean) } : null;
+    const W0 = SB.warp, grids = W0 ? W0.grids() : [], bendable = items.filter(x => W0 && W0.canBend(x)), warped = items.filter(x => W0 && W0.linksOf(x).length), bentBy = W0 ? [...new Set(warped.flatMap(x => W0.linksOf(x)))].map(id => tree.find(id)).filter(Boolean) : [];
+    const tgt = bendable.length > 1 ? bendable : bendable[0], free = g => !bendable.includes(g) && !bendable.some(b => b.type === 'warp' && W0.chainOf(g).includes(b)); // no loops: a warp can't ride on one that rides on it
+    const warp = W0 && bendable.length ? { label: 'Warp', icon: 'warp', sub: [
+      { label: 'Grid', icon: 'warp', title: 'A grid of points around it: drag them to bend it', run: () => SB.add.warp(tgt) },
+      { label: 'Sphere (3D)', title: 'A ball it is drawn on: turn it in 3D', run: () => SB.add.warp(tgt, { cols: 2, rows: 2, sphere: true }) },
+      { label: 'Line (pen)', title: 'Click points over it, like the Pen: a smooth line goes through them and its points bend it (like Moho’s Smart Warp)', run: () => W0.drawLine(bendable, 'pen') },
+      { label: 'Line (freehand)', title: 'Draw a line over it with a drag, like a brush: points along it bend it', run: () => W0.drawLine(bendable, 'free') },
+      ...(grids.some(free) ? ['-'] : []),
+      ...grids.filter(g => free(g) && !bendable.every(x => W0.linksOf(x).includes(g.id))).map(g => ({ label: `${warped.length ? 'Also bend' : 'Bend'} with “${g.name}”`, title: 'On top of the warps it has (they bend it one after another)', run: () => { const n = bendable.filter(x => W0.attach(x, g)).length; SB.commit(); if (n) SB.toast(`${n > 1 ? n + ' layers bend' : bendable[0].name + ' bends'} with ${g.name}.`); } })),
+      ...(bentBy.length ? ['-'] : []), ...bentBy.map(g => ({ label: `Stop bending with “${g.name}”`, run: () => { warped.forEach(x => W0.detach(x, g)); SB.commit(); } }))].filter(Boolean) } : null;
     return [ctrl, rig, phys, warp].filter(Boolean);
   }
   /** Toggle controller: one point per layer along a line; at each point its layer shows and the others hide (Snap: no
@@ -1103,7 +1117,7 @@
     const tg = tree.find(c.target), bn = tg && tg.type === 'rig' && c.bone ? R.boneById(tg, c.bone) : null;
     return h('div.fxitem', null, h('div.hd', null, h('span', null, C.CONS[c.type]), W.iconBtn('x', 'Remove', () => { o.cons = o.cons.filter(x => x !== c); TR.drop(o, 'cn:' + c.id + ':'); SB.commit(); }, 'sm')),
       W.row('Follows', h('button.linkbtn', { type: 'button', title: tg ? 'Select it' : '', onclick: () => tg && tree.select([tg.id]) }, tg ? (bn ? `${bn.name} of ${tg.name}` : tg.name) : 'Nothing yet'), W.iconBtn('target', 'Pick what it follows on the stage (a layer, a controller or a bone)', () => SB.picker.start({ title: `Pick what ${o.name} should ${CONS_VERB[c.type]}`, bones: true, test: consTest([o]), done: k => { c.target = k.o.id; if (k.bone && k.o.type === 'rig') { c.bone = k.bone.id; if (c.at == null) c.at = c.type === 'follow' ? 0 : 1; } else { delete c.bone; delete c.at; } C.captureRest(o, c); SB.commit(); } }), 'sm')),
-      bn ? W.row('Bone', W.select(c.bone, tg.bones.map(x => [x.id, x.name]), v => { c.bone = v; C.captureRest(o, c); SB.commit(); }, 'Bone'), W.seg(c.at ?? 1, [[0, 'Head', 'Its start'], [0.5, 'Middle', 'Its middle'], [1, 'Tip', 'Its tip']], v => { c.at = +v; C.captureRest(o, c); SB.commit(); })) : null,
+      bn ? W.row('Bone', boneSelectBtn(c.bone, tg.bones, v => { c.bone = v; C.captureRest(o, c); SB.commit(); }, 'Bone'), W.seg(c.at ?? 1, [[0, 'Head', 'Its start'], [0.5, 'Middle', 'Its middle'], [1, 'Tip', 'Its tip']], v => { c.at = +v; C.captureRest(o, c); SB.commit(); })) : null,
       FL.row(o, { k: `cn:${c.id}:on`, label: 'Active', type: 'check', anim: true, single: true, text: 'Follows its target', set: (x, v) => C.setActive(x, c, v), rerender: true }),
       c.type === 'follow' ? null : FL.row(c, { k: 'space', label: 'Space', type: 'seg', single: true, options: [['local', 'Relative'], ['global', 'Exact']], set: (x, v) => { x.space = v; C.captureRest(o, x); } }),
       FL.row(o, { k: `cn:${c.id}:amt`, label: 'Influence', type: 'range', min: 0, max: 1, step: 0.05, anim: true, single: true }),
@@ -1210,8 +1224,8 @@
     };
     const seg = W.seg(cur, [['bones', 'Bones', 'Draw and adjust the bones'], ['pose', 'Pose', 'Turn, move and scale the bones to pose the rig'], ['weights', 'Weights', 'Paint which parts of the bending layers follow each bone']], go);
     const ctlItems = () => [...driveItems([r]), '-', S.selBone && R.nSegs(R.boneById(r, S.selBone) || {}) ? { label: `Bend controller for ${(R.boneById(r, S.selBone) || {}).name}`, run: () => { const c = bendCtrl(r, R.boneById(r, S.selBone)); if (c) { SB.commit(); tree.select([c.id]); } else SB.toast('It has one already.'); } } : null].filter(Boolean);
-    if (SB.tui && SB.tui.on()) { // touch studio: just Pose and Bones; the rest in ⋯ (rigMore)
-      const seg2 = W.seg(cur === 'weights' ? 'pose' : cur, [['pose', 'Pose', 'Turn, move and scale the bones to pose the rig'], ['bones', 'Bones', 'Draw and adjust the bones']], go);
+    if (SB.tui && SB.tui.on()) { // touch studio: Pose, Bones and Weights
+      const seg2 = W.seg(cur, [['pose', 'Pose', 'Turn, move and scale the bones to pose the rig'], ['bones', 'Bones', 'Draw and adjust the bones'], ['weights', 'Weights', 'Paint which parts of the bending layers follow each bone']], go);
       return h('span.rig-steps', null, seg2, h('span.vsep'));
     }
     const ctl = W.btn('Controls', e => { const q = e.currentTarget.getBoundingClientRect(); SB.menu.open(q.left, q.bottom + 4, [{ head: `Controllers for ${r.name}` }, ...ctlItems()]); }, { cls: 'sm ghost', icon: 'ctrl', title: 'Add a controller that poses the rig (a handle to drag)' });
@@ -1223,6 +1237,10 @@
       { label: 'Paint weights', icon: 'weights', run: () => { if (!tree.all().some(x => R.bendsWith(x, o))) return SB.toast('No layer bends with this rig yet: select a layer, then Rig › Bend with a rig.'); if (!S.selBone) S.selBone = (o.bones[0] || {}).id; S.wpaint.mode = S.wpaint.mode || 'brush'; SB.tool.set('weights'); } },
       { label: 'Controllers', icon: 'ctrl', sub: [...driveItems([o]), S.selBone && R.nSegs(R.boneById(o, S.selBone) || {}) ? { label: `Bend controller for ${(R.boneById(o, S.selBone) || {}).name}`, run: () => { const c = bendCtrl(o, R.boneById(o, S.selBone)); if (c) { SB.commit(); tree.select([c.id]); } else SB.toast('It has one already.'); } } : null].filter(Boolean) }, '-',
       o.bones.some(b => b.plant) ? { label: (S.rigPlant !== false ? '✓ ' : '') + 'Feet stay planted', run: () => { S.rigPlant = S.rigPlant === false; SB.invalidate('ctxbar'); } } : null,
+      // create or unlink the mirror of the selected bone (there was no way to do this on a touch screen)
+      S.selBone && !rigLocked(o) && R.boneById(o, S.selBone) ? (R.mirrorOf(o, R.boneById(o, S.selBone))
+        ? { label: `Unlink the mirror of ${R.boneById(o, S.selBone).name}`, icon: 'flipH', run: () => { R.unmirror(o, S.selBone); SB.commit(); SB.invalidate('inspector', 'ctxbar'); SB.toast('They pose on their own now.'); } }
+        : { label: `Mirror ${R.boneById(o, S.selBone).name} to the other side`, icon: 'flipH', run: () => mirrorBone(o, R.boneById(o, S.selBone)) }) : null,
       o.bones.some(b => R.mirrorOf(o, b)) ? { label: (S.rigMirror !== false ? '✓ ' : '') + 'Mirror posing (left and right together)', run: () => { S.rigMirror = S.rigMirror === false; SB.invalidate('ctxbar'); } } : null,
       { label: (o.setupLock ? '✓ ' : '') + 'Lock the setup (pose only)', run: () => { o.setupLock = !o.setupLock; if (!o.setupLock) delete o.setupLock; if (o.setupLock && S.tool === 'bone') SB.tool.set('select'); SB.commit(); } },
       { label: (o.showBones ? '✓ ' : '') + 'Always show the bones', run: () => { o.showBones = !o.showBones; SB.commit(); } }].filter(Boolean);

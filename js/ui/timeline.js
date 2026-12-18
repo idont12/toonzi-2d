@@ -75,7 +75,7 @@
     const timed = (o.effects || []).filter(e => SB.effects.get(e.type) && SB.fx.timed(e)); // turned-off ones stay (dimmed) so they can be turned on again here
     // a group header: click it to fold its rows away (a folded group shows its keyframes on the header)
     const header = (key, title, lane) => { const shut = isFolded(o, key);
-      return `<div${tintA} class="tl-row subh${tintC}${shut ? ' shut' : ''}" data-id="${o.id}" data-g="${esc(key)}"><div class="tl-head" style="padding-left:${Math.max(4, pad - 18)}px"><button class="caret${shut ? ' closed' : ''}" data-act="gfold" title="${shut ? 'Show' : 'Hide'} these rows">${SB.icon('down')}</button><span class="gt" data-act="gfold">${esc(title)}</span></div><div class="tl-lane" style="width:${Wd}px;--z:${z}px;--c:${col}">${lane || ''}</div></div>`; };
+      return `<div${tintA} class="tl-row subh${tintC}${shut ? ' shut' : ''}" data-id="${o.id}" data-g="${esc(key)}"><div class="tl-head" style="padding-left:${Math.max(4, pad - 18)}px"><button class="caret${shut ? ' closed' : ''}" data-act="gfold" title="${shut ? 'Open' : 'Close'} these properties">${SB.icon('down')}</button><span class="gt" data-act="gfold">${esc(title)}</span></div><div class="tl-lane" style="width:${Wd}px;--z:${z}px;--c:${col}">${lane || ''}</div></div>`; };
     if (timed.length) {
       const shut = isFolded(o, 'fx-timing');
       html += header('fx-timing', 'Effect timing', shut ? ghost + timed.map(e => { const [a, dd] = SB.fx.span(o, e); return `<span class="gspan${e.on === false ? ' off' : ''}" style="left:${ltX(o, a) * z}px;width:${Math.max(4, dd * z)}px"></span>`; }).join('') : '');
@@ -141,7 +141,7 @@
       if (xm) bad.push(`not recommended for ${S.expMarks.who}`);
       const tint = o.tlColor && o.tlTint !== false;
       html += `<div${tint ? ` style="--rc:${o.tlColor}"` : ''} class="tl-row${tint ? ' tinted' : ''}${sel ? ' sel' : ''}${msel ? ' msel' : ''}${o.hidden ? ' hid' : ''}${ctx ? ' ctx' : ''}${bad.length ? ' bad' : nr.length ? ' nr' : ''}" data-id="${o.id}"${xm ? ` title="${esc(`Marked red from the export window: it has something ${S.expMarks.who} leaves out or that is not recommended there. Export › Clear the red marks takes the marks away.`)}"` : bad.length ? ` title="${esc(`Can't go in ${SB.targets.short()}: ${bad.join(', ')}. Right-click › Remove what ${SB.targets.short()} can't show.`)}"` : nr.length ? ` title="${esc(`${nr.join(', ')} (${SB.targets.NOT_REC}): ${SB.targets.short()} can’t make ${nr.length > 1 ? 'these effects' : 'this effect'}, so ${nr.length > 1 ? 'they are' : 'it is'} drawn into pictures when exporting. Heavier, and it can look a little different.`)}"` : ''}>
-        <div class="tl-head" data-id="${o.id}">${visBtn}<button class="ib sm lead${o.locked ? ' on' : ''}" data-act="lock" title="${o.locked ? 'Unlock' : 'Lock'}">${SB.icon(o.locked ? 'lock' : 'unlock')}</button><span style="flex:0 1 ${d * 14}px;min-width:${Math.min(d, 1) * 3}px"></span><span class="chip" data-act="color" title="Layer color: click to change it" style="--c:${col}">${SB.icon(o.seq ? 'shot' : def.iconOf ? def.iconOf(o) : def.icon)}</span><span class="nm">${esc(o.name)}</span>${g ? `<button class="caret after${o.collapsed ? ' closed' : ''}" data-act="fold" title="${o.collapsed ? 'Show' : 'Hide'} the layers inside">${SB.icon('down')}</button>` : o.seq ? `<button class="caret after" data-act="open" title="Open the shot">${SB.icon('right')}</button>` : ''}<button class="ib sm${o.showProps ? ' on' : ''}" data-act="props" title="${o.showProps ? 'Hide' : 'Show'} animation rows" style="${TR.anyKeys(o) ? 'color:var(--brand)' : ''}">${SB.icon('rows')}</button></div>
+        <div class="tl-head" data-id="${o.id}">${visBtn}<button class="ib sm lead${o.locked ? ' on' : ''}" data-act="lock" title="${o.locked ? 'Unlock' : 'Lock'}">${SB.icon(o.locked ? 'lock' : 'unlock')}</button><span style="flex:0 1 ${d * 14}px;min-width:${Math.min(d, 1) * 3}px"></span><span class="chip" data-act="color" title="Layer color: click to change it" style="--c:${col}">${SB.icon(o.seq ? 'shot' : SB.layerIcon(o))}</span><span class="nm">${esc(o.name)}</span>${g ? `<button class="caret after${o.collapsed ? ' closed' : ''}" data-act="fold" title="${o.collapsed ? 'Show' : 'Hide'} the layers inside">${SB.icon('down')}</button>` : o.seq ? `<button class="caret after" data-act="open" title="Open the shot">${SB.icon('right')}</button>` : ''}<button class="ib sm${o.showProps ? ' on' : ''}" data-act="props" title="${o.showProps ? 'Close' : 'Open'} animation properties" style="${TR.anyKeys(o) ? 'color:var(--brand)' : ''}">${SB.icon('rows')}</button></div>
         <div class="tl-lane" style="width:${Wd}px;--z:${z}px">${pieces(o).map((pc, n) => clipHtml(pc, `<span class="cl-name">${esc(o.name)}</span>${n === 0 ? badge + extra : ''}`)).join('')}</div></div>`;
       if (o.showProps) html += subRows(o, d, Wd, z);
     }
@@ -548,9 +548,17 @@
     /** The Cut tool: while on, clicking a clip cuts it there. */
     razor(v = !cutMode()) { SB.tool.set(v ? 'cut' : 'select'); },
     /** fromSlider: the zoom slider is being dragged, so leave it alone (rebuilding it would drop the drag). */
-    zoom(z, fromSlider) { const mx = SB.timeline.maxZoom(); S.zoom = U.clamp(Math.round(z), 20, mx); render(); const sl = document.getElementById('tlZoom'); if (sl) { sl.max = mx; if (!fromSlider) sl.value = S.zoom; } },
+    zoom(z, fromSlider) { const mx = SB.timeline.maxZoom(); if (fromSlider) S.tlManualZoom = true; S.zoom = U.clamp(Math.round(z), 20, mx); render(); const sl = document.getElementById('tlZoom'); if (sl) { sl.max = mx; if (!fromSlider) sl.value = S.zoom; } },
     /** The closest zoom: about 30 frames across the timeline (never less than 320 px a second). */
     maxZoom() { const tl = document.getElementById('tl'), hd = tl && tl.querySelector('.tl-head'), w = tl ? tl.clientWidth - (hd ? hd.offsetWidth : 0) : 900; return Math.max(320, Math.round(Math.max(300, w) * (S.project.fps || 24) / 30)); },
+    /** Touch: zoom so the whole animation fills the timeline width (a comfortable default on a small screen). Skipped once the person pinches or drags the zoom, until the screen size changes (force re-fits). */
+    autoZoom(force) {
+      const tl = document.getElementById('tl'); if (!tl) return; const hd = tl.querySelector('.tl-head'), w = tl.clientWidth - (hd ? hd.offsetWidth : 0); if (w < 60) return;
+      if (!force && S.tlManualZoom) return;
+      const dur = Math.max(0.6, S.project.duration || 4);
+      const z = U.clamp(Math.round((w - 20) / dur), 24, SB.timeline.maxZoom()); S.tlManualZoom = false; S.zoom = z;
+      const sl = document.getElementById('tlZoom'); if (sl) sl.value = z; render();
+    },
     toggleAllRows() { const an = tree.all().filter(TR.anyKeys); if (!an.length) return SB.toast('Nothing is animated yet.'); const open = an.some(o => !o.showProps); an.forEach(o => { o.showProps = open; if (open) tree.ancestors(o).forEach(a => a.collapsed = false); }); SB.commit(); },
     rename, propGroups, liveValues,
   };
@@ -566,7 +574,7 @@
     const move = e => {
       if (!g || e.touches.length !== 2 || e.timeStamp === g.ts) return; g.ts = e.timeStamp; if (e.cancelable) e.preventDefault();
       const t = two(e), d = dist(t); if (g.d < 10) return;
-      const z = U.clamp(Math.round(g.z * d / g.d), 20, SB.timeline.maxZoom()); if (z === S.zoom) return; SB.timeline.zoom(z);
+      const z = U.clamp(Math.round(g.z * d / g.d), 20, SB.timeline.maxZoom()); if (z === S.zoom) return; S.tlManualZoom = true; SB.timeline.zoom(z);
       const r = tl.getBoundingClientRect(); tl.scrollLeft = Math.max(0, g.at * S.zoom - (mid(t) - r.left - headW()));
     };
     const end = e => { if (e.touches.length >= 2 || !g) return; g.els.forEach(el => { el.removeEventListener('touchmove', move); el.removeEventListener('touchend', end); el.removeEventListener('touchcancel', end); }); g = null; };

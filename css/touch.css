@@ -41,11 +41,11 @@
 .app.tui:not(.tui-fbtools) .fb-tools { display: none; }
 .app.tui.tui-fbtools .framesbar { flex-wrap: wrap; }
 .app.tui.tui-fbtools .fb-tools { margin-left: 0; border-left: 0; padding-left: 0; width: 100%; overflow-x: auto; padding-top: 4px; }
-.app.tui .th { width: 84px; height: 60px; border-radius: 11px; }
+.app.tui .th { width: calc(84px * var(--tui-fz, 1)); height: calc(60px * var(--tui-fz, 1)); border-radius: 11px; }
 .app.tui .th.add { width: 56px; }
 .app.tui .th .fname { font-size: 11.5px; }
 .app.tui .fb-hint { flex: 1; color: var(--ink-2); font-size: 12.5px; }
-.app.tui[data-tori="l"] .th { width: 72px; height: 48px; }
+.app.tui[data-tori="l"] .th { width: calc(72px * var(--tui-fz, 1)); height: calc(48px * var(--tui-fz, 1)); }
 .app.tui[data-tori="l"][data-tuitl="frames"] .framesbar { min-height: 60px; }
 
 /* bottom bar (upright) */
@@ -119,10 +119,47 @@ select.tui-cat { flex: 1; min-width: 0; height: 42px; font-weight: 600; font-siz
 .tui-cic { width: 28px; height: 28px; border-radius: 8px; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; flex: none; }
 .tui-cic svg { width: 16px; height: 16px; }
 
-/* hide everything but the drawing (four-finger tap or F) */
+/* Big canvas (four-finger tap or F): the drawing fills the screen; the tools still float on it, the timeline is a small video player */
 .app.tui.tui-clean { --top: 0px; }
-.app.tui.tui-clean .top, .app.tui.tui-clean .dock, .app.tui.tui-clean .tui-bar, .app.tui.tui-clean .tui-tools, .app.tui.tui-clean .ctxbar, .app.tui.tui-clean .tui-side, .app.tui.tui-clean .tui-coach { display: none !important; }
+.app.tui.tui-clean .top, .app.tui.tui-clean .dock, .app.tui.tui-clean .tui-bar, .app.tui.tui-clean .tui-side, .app.tui.tui-clean .tui-coach { display: none !important; }
 .app.tui.tui-clean .tui-unhide { display: grid; position: absolute; right: 10px; top: calc(10px + env(safe-area-inset-top)); width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 80%, transparent); place-items: center; z-index: 6; color: var(--ink-2); cursor: pointer; }
+/* Big canvas: hover the arrow at the bottom for the timeline; click it to keep it open (pinned), click again to hide it */
+.tui-cleanbar { display: none; }
+.app.tui.tui-clean .tui-cleanbar { display: block; position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 6px); z-index: 7; width: min(640px, calc(100% - 20px)); pointer-events: none; }
+.app.tui.tui-clean .tui-cleantab { pointer-events: auto; display: grid; place-items: center; margin: 0 auto; width: 56px; height: 24px; border: 1px solid var(--line); border-bottom: 0; border-radius: 12px 12px 0 0; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--ink-2); cursor: pointer; }
+.app.tui.tui-clean .tui-cleantab svg { width: 18px; height: 18px; transition: transform .15s; }
+.app.tui.tui-clean .tui-cleanbar.open .tui-cleantab svg { transform: rotate(180deg); }
+.app.tui.tui-clean .tui-cleanbar.pinned .tui-cleantab { color: var(--brand); }
+.app.tui.tui-clean .tui-cleanbody { pointer-events: auto; display: none; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--panel) 94%, transparent); box-shadow: 0 10px 30px rgba(0,0,0,.18); backdrop-filter: blur(8px); }
+.app.tui.tui-clean .tui-cleanbar.open .tui-cleanbody { display: flex; }
+.app.tui.tui-clean .tui-cleanbar.open .tui-cleantab { background: var(--panel); }
+.tui-cleanbody .tui-vp-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tui-cleanbody .tui-layerbox { flex: 1 1 auto; min-width: 0; }
+/* the line: drag the playhead along it; the selected layer's keys sit on it (diamonds; drawing frames are small squares) and drag in time */
+.tui-vp-track { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.tui-vp-time { flex: none; min-width: 92px; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--ink); }
+.tui-vp-time small { color: var(--ink-2); font-size: 11px; }
+.tui-vp-line { position: relative; flex: 1 1 auto; height: 26px; cursor: pointer; touch-action: none; }
+.tui-vp-line::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: color-mix(in srgb, var(--ink-2) 28%, transparent); }
+.tui-vp-fill { position: absolute; left: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--brand); pointer-events: none; }
+.tui-vp-head { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 2px solid var(--brand); box-shadow: 0 1px 4px rgba(0,0,0,.25); pointer-events: none; z-index: 2; }
+.tui-vp-key { position: absolute; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; transform: rotate(45deg); background: var(--key, #F4B400); border: 1.5px solid color-mix(in srgb, #000 35%, var(--key, #F4B400)); border-radius: 2px; cursor: ew-resize; z-index: 1; }
+.tui-vp-add.off { opacity: .4; }
+/* Big canvas ⋯: a plain list, one option under the other */
+.tui-vlist { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 220px; }
+.tui-vlist .vl-item { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.tui-vlist .vl-item svg, .tui-vlist .vl-row > span:first-child svg { width: 18px; height: 18px; flex: none; color: var(--ink-2); }
+.tui-vlist .vl-item:hover { background: var(--panel-2); }
+.tui-vlist .vl-item.on { background: var(--brand-soft); color: var(--brand); }
+.tui-vlist .vl-item.on svg { color: var(--brand); }
+.tui-vlist .vl-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; font-size: 13.5px; }
+.tui-vlist .vl-row .vl-lbl { flex: 1 1 auto; }
+.tui-vlist .vl-row select { max-width: 96px; }
+.tui-vp-key:hover, .tui-vp-key.drag { outline: 2px solid var(--brand); outline-offset: 1px; z-index: 3; }
+.tui-cleanbody .tui-ctl { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.tui-cleanbody .tui-ctl .vsep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; }
+.tui-cleanbody .tui-cib { min-width: 38px; min-height: 38px; }
+.tui-cleanbody .tui-cib.on { color: var(--brand); background: color-mix(in srgb, var(--brand) 16%, transparent); }
 .app.tui.previewing .tui-tools { display: none; }
 .app.tui .transport .seg.ftl { position: sticky; right: -8px; z-index: 2; box-shadow: -8px 0 8px var(--panel); }
 
@@ -202,3 +239,9 @@ select.tui-cat { flex: 1; min-width: 0; height: 42px; font-weight: 600; font-siz
 .tui-lrow .tl-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tui-lrow small { color: var(--ink-2); flex: none; }
 @media (max-width: 559px) { .tui-layer { max-width: 104px; } }
+
+.tui-zoom { display: inline-flex; gap: 2px; align-items: center; }
+
+/* portrait: the layers and settings panel is a sheet over the bottom part (like the timeline), not the full height */
+.app.tui[data-tori="p"] .tui-side { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: min(52vh, 560px); border-left: 0; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -12px 30px rgba(20,18,40,.16); transform: translateY(105%); }
+.app.tui[data-tori="p"].tui-side-open .tui-side { transform: none; }

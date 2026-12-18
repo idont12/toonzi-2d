@@ -57,7 +57,10 @@
   /** For the whole project (every screen): the layer colors. */
   function projectWideTab() {
     return [h('p.sub', null, 'These belong to the whole project and every screen in it. Size, length and background are set per screen (Screen settings).'),
-      SB.layerColors ? SB.layerColors.rows(render) : null];
+      SB.layerColors ? SB.layerColors.rows(render) : null,
+      h('h3', null, 'Export'),
+      W.row('Warps', W.select(S.doc.warpExport === 'frames' ? 'frames' : 'live', [['live', 'Live: a mesh that bends'], ['frames', 'Frame by frame: a picture a frame']], v => { S.doc.warpExport = v; SB.commit(); render(); }, 'Warps when exporting')),
+      h('p.hint', null, 'For Unity, Godot and Rive. Live: each layer bending with a warp goes as one picture on a mesh that bends in the game (light, smooth, changeable there). Frame by frame: a picture of it for every frame, exactly as here (heavier). The export window can change it too.')];
   }
   /** What the project is made for: switch between the full tool and the one limited to a format. */
   function targetTab() {
@@ -72,12 +75,10 @@
     return [
       W.row('Theme', W.select(S.theme, { auto: 'Match my device', light: 'Light', dark: 'Dark' }, v => { S.theme = v; SB.settings.theme(v); save(); })),
       W.row('Layout', W.select(S.layout === 'tablet' ? 'auto' : S.layout, { auto: 'Automatic (fits the screen)', desktop: 'Desktop', phone: 'Phone' }, v => { S.layout = v; save(); })),
-      h('p.hint', null, 'Automatic picks the phone layout for narrow windows and the desktop layout for the rest. Phones and tablets (touch screens) get the touch studio, below.'),
-      SB.tui ? W.row('Touch studio', W.select((S.touch && S.touch.mode) || 'auto', { auto: 'On for touch screens', on: 'Always on', off: 'Off' }, v => { SB.tui.set(v); render(); }, 'Touch studio')) : null,
+      h('p.hint', null, 'Automatic picks the phone layout for narrow windows and the desktop layout for the rest. To switch between Normal, Minimal and Big canvas, use the View button on the top bar.'),
       SB.tui ? W.row('Pen', W.select((S.touch && S.touch.pen) || 'auto', { auto: 'Once I use a pen, fingers move the stage', on: 'Only the pen draws', off: 'Fingers draw too' }, v => { S.touch = Object.assign({}, S.touch, { pen: v }); SB.prefs.save(); }, 'Pen and fingers')) : null,
       SB.tui ? W.row('One timeline at a time', W.select((S.touch && S.touch.oneTl) || 'auto', { auto: 'Automatic (on for narrow screens)', on: 'On', off: 'Off' }, v => { S.touch = Object.assign({}, S.touch, { oneTl: v }); SB.prefs.save(); SB.invalidate('timeline'); }, 'One timeline at a time')) : null,
       SB.tui ? h('p.hint', null, 'In the Timeline view, show only the layer you work on. Tap its name to pick another layer or add one.') : null,
-      SB.tui ? h('p.hint', null, 'The touch studio is made for phones and drawing tablets, like FlipaClip: five tool buttons on the stage (drag them to any side), the frames below, and gestures: two fingers tap to undo, three to redo, four to hide the tools.') : null,
       h('h3', null, 'Playback'),
       W.row('While playing', W.select(S.playQ || 'time', { time: 'Real time (lower quality if it lags)', every: 'Every frame (full quality, slower if needed)' }, v => { S.playQ = v; save(); SB.media.sync(S.playing, true); }, 'Playback')),
       h('p.hint', null, 'Real time keeps the speed of the animation: if the stage can’t keep up (big videos, many effects) it’s drawn less sharp while it plays, and videos play on their own. Every frame shows each frame at full quality and waits for each video frame, so it can play slower than real time. Exports are always every frame, full quality.'),

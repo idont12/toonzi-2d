@@ -306,16 +306,16 @@
   const engineNote = (who, w) => w.length ? `Left out (${who} can’t show them): ${w.join(', ')}.` : '';
   async function unity(job, o, prog) {
     const groups = Sc.groupsOf(job.screens, S.project.name || 'Animation'); // screen groups: one prefab each
-    const r = await SB.unity[groups ? 'buildGroups' : 'build'](groups || job.screens, { fps: o.fps, base: o.base, title: S.project.name, morphSteps: o.morphSteps, lineFrames: o.lineFrames ?? 8, bakeFx: o.bakeFx !== false, stillFx: o.stillFx !== false, pixelFrames: o.pixelFrames !== false, physics: o.flatFrames ? 'keys' : o.physics || 'keys', flat: !!o.flatFrames, folder: SB.gameLink ? SB.gameLink.folder('unity') : '', prog });
+    const r = await SB.unity[groups ? 'buildGroups' : 'build'](groups || job.screens, { fps: o.fps, base: o.base, title: S.project.name, morphSteps: o.morphSteps, lineFrames: o.lineFrames ?? 8, bakeFx: o.bakeFx !== false, stillFx: o.stillFx !== false, pixelFrames: o.pixelFrames !== false, warpLive: o.warpMode !== 'frames', physics: o.flatFrames ? 'keys' : o.physics || 'keys', flat: !!o.flatFrames, folder: SB.gameLink ? SB.gameLink.folder('unity') : '', prog });
     return { files: r.files, project: r.project, baked: r.baked, still: r.still, note: [engineNote('Unity', r.warnings), ...(r.tips || [])].filter(Boolean).join(' ') };
   }
   async function godot(job, o, prog) {
     const groups = Sc.groupsOf(job.screens, S.project.name || 'Animation'); // screen groups: one scene (and AnimationPlayer) each
-    const r = await SB.godot[groups ? 'buildGroups' : 'build'](groups || job.screens, { fps: o.fps, base: o.base, morphSteps: o.morphSteps, lineFrames: o.lineFrames ?? 8, bakeFx: o.bakeFx !== false, stillFx: o.stillFx !== false, pixelFrames: o.pixelFrames !== false, physics: o.flatFrames ? 'keys' : o.physics || 'keys', flat: !!o.flatFrames, folder: SB.gameLink ? SB.gameLink.folder('godot') : '', prog });
+    const r = await SB.godot[groups ? 'buildGroups' : 'build'](groups || job.screens, { fps: o.fps, base: o.base, morphSteps: o.morphSteps, lineFrames: o.lineFrames ?? 8, bakeFx: o.bakeFx !== false, stillFx: o.stillFx !== false, pixelFrames: o.pixelFrames !== false, warpLive: o.warpMode !== 'frames', physics: o.flatFrames ? 'keys' : o.physics || 'keys', flat: !!o.flatFrames, folder: SB.gameLink ? SB.gameLink.folder('godot') : '', prog });
     return { files: r.files.map(f => ({ name: f.name, blob: new Blob([f.data]) })), project: r.project, baked: r.baked, still: r.still, zip: true, note: [engineNote('Godot', r.warnings), ...(r.tips || [])].filter(Boolean).join(' ') };
   }
   async function rive(job, o, prog) {
-    const cfg = SB.interact ? SB.interact.config() : null, r = await SB.rive.build(job.screens, { fps: o.fps, base: o.base, title: job.name, interact: cfg, morphSteps: o.morphSteps, prog }); if (cfg && cfg.skipped && cfg.skipped.length) r.warnings.push(`Interactions Rive can’t do (${cfg.skipped.join(', ')}): use the web page export for those`);
+    const cfg = SB.interact ? SB.interact.config() : null, r = await SB.rive.build(job.screens, { fps: o.fps, base: o.base, title: job.name, interact: cfg, morphSteps: o.morphSteps, warpLive: o.warpMode !== 'frames', prog }); if (cfg && cfg.skipped && cfg.skipped.length) r.warnings.push(`Interactions Rive can’t do (${cfg.skipped.join(', ')}): use the web page export for those`);
     const files = r.files.slice(); if (o.riveHtml !== false) files.push({ name: `${U.slug(o.base)}.html`, blob: new Blob([SB.rive.html(job.name, r.bytes, { size: r.size, bg: S.project.bg })], { type: 'text/html' }) });
     return { files, zip: files.length > 1, note: [engineNote('Rive', r.warnings), r.inputs.length ? `Triggers: ${r.inputs.join(', ')}.` : ''].filter(Boolean).join(' ') };
   }
@@ -347,6 +347,7 @@
       const o = Object.assign({ kind: 'video', morphSteps: 3, lineFrames: 8, vfmt: 'mp4', ifmt: 'png', scale: p.w * p.h > 2.5e6 ? 0.5 : 1, fps: p.fps >= 1 && p.fps <= 240 ? p.fps : 24, quality: 0.14, iq: 0.85, trV: false, trI: true, cols: 0, json: true, combine: false, svgLoop: true, svgStart: 'click' }, U.deep(last));
       const had = (last.screens || []).filter(id => S.screens.some(s => s.id === id));
       o.screens = had.length ? had : [act.id]; // the screens you exported last time (still there), else the one you worked on last
+      o.warpMode = S.doc.warpExport === 'frames' ? 'frames' : 'live'; // Settings › Project › Warps
       if (p.expMorph != null) o.morphSteps = p.expMorph; // the project's default morph frames (set in this dialog, kept with the project)
       if (o.kind === 'fbx') o.kind = 'blender';
       const tgt = SB.targets ? SB.targets.get() : 'video'; if (tgt !== 'video' && (!last.kind || last.target !== tgt)) o.kind = KIND_OF_TARGET[tgt] || o.kind; o.target = tgt; if (o.html == null) o.html = true;
@@ -369,18 +370,23 @@
         const flatOk = o.kind === 'unity' || o.kind === 'godot', flatRow = flatOk ? W.row('Frame by frame', W.check(!!o.flatFrames, 'Frame by frame (no rig, no colliders)', v => { o.flatFrames = v; form(true); }),
           W.info(`Each screen goes as one picture a frame (a flipbook), exactly as it looks here, effects and all. No bones, controllers, colliders or separate layers in ${who}: simplest to use, heavier, and only changeable by exporting again.`)) : null;
         if (flatOk && o.flatFrames) return [flatRow];
-        const pix = PIXEL_KINDS[o.kind] && scr.some(sc => sc.proj && sc.proj.pixel && sc.proj.pixel.on), fx = scr.some(sc => SB.tree.all(sc.objects || []).some(x => SB.engines.fxBad(x, t).length));
-        const opt = { bakeFx: o.bakeFx !== false, stillFx: stillOk && o.stillFx !== false, pixelFrames: !!pix && o.pixelFrames !== false, shaderFx: flatOk };
+        const pix = PIXEL_KINDS[o.kind] && scr.some(sc => sc.proj && sc.proj.pixel && sc.proj.pixel.on), fx = scr.some(sc => SB.tree.all(sc.objects || []).some(x => SB.engines.fxBad(x, t, flatOk && o.warpMode !== 'frames').length)); // a live warp is no effect to bake
+        const opt = { bakeFx: o.bakeFx !== false, stillFx: stillOk && o.stillFx !== false, pixelFrames: !!pix && o.pixelFrames !== false, shaderFx: flatOk, warpLive: flatOk && o.warpMode !== 'frames' };
         const restore = offApply(scr); let list, places; try { list = SB.engines.bakeList(scr, opt, t); places = SB.engines.fxPlaces(scr, opt, t); } finally { restore(); }
         const pre = sc => scr.length > 1 ? sc + ' › ' : '', items = [];
         for (const x of places) for (const f of x.fxs) items.push({ label: `${pre(x.screen)}${x.name}: ${f.label}`, how: x.how, oid: x.id, act: fxAct(scr, x.id + ':' + f.id) });
         for (const k of o.fxOff || []) { const f = fxIn(scr, k); if (f) items.push({ label: `${pre(f.sc.name)}${f.o.name}: ${(SB.effects.get(f.e.type) || { label: f.e.type }).label}`, how: 'hidden', oid: f.o.id, act: fxAct(scr, k) }); }
-        // layers bending with a moving warp grid or sphere: frame by frame in the engine
-        for (const sc of scr) for (const x of SB.tree.all(sc.objects || [])) if (x.warp && SB.warp && moveWarp(sc, x)) items.push({ label: `${pre(sc.name)}${x.name}: bends with ${(SB.tree.all(sc.objects || []).find(g => g.id === x.warp) || { name: 'a warp grid' }).name}`, how: 'frames', oid: x.id, warped: true,
+        // layers bending with a moving warp: live (a mesh that bends in Unity or Godot) or frame by frame in the engine
+        const warpedL = []; for (const sc of scr) for (const x of SB.tree.all(sc.objects || [])) if (x.type !== 'warp' && x.warp && SB.warp && SB.warp.moves(x)) warpedL.push(pre(sc.name) + x.name);
+        const warpRow = flatOk && warpedL.length ? W.row('Warps', W.select(opt.warpLive ? 'live' : 'frames', [['live', 'Live: a mesh that bends'], ['frames', 'Frame by frame: a picture a frame']], v => { o.warpMode = v; S.doc.warpExport = v; SB.dirty(); form(true); }, 'Warps'), // also Settings › Project › Warps
+          W.info([`Live: each layer that bends with a warp (${warpedL.slice(0, 4).join(', ')}${warpedL.length > 4 ? '…' : ''}) goes to ${who} as one picture on a mesh. Every point of the mesh is a bone, keyed where the warp puts it each frame, so it bends smoothly in ${who} like it does here (grids, spheres, lines and warps riding on warps alike), stays light, and keeps its keyframes, bones of its own and controllers moving it. The mesh gets finer only where the bend needs it (a sphere’s edge, a tight curve of a line), so it follows the bend within about a pixel. ${o.kind === 'unity' ? 'Unity: the mesh points are bones of a Sprite Skin (the 2D Animation package).' : 'Godot: a Polygon2D whose points are keyed.'}`,
+            'On a sphere, what turns behind the ball is squeezed into its edge: an outline there looks thinner than here, where it is redrawn at the edge.',
+            `Frame by frame: each of those layers is drawn as one picture a frame, exactly as it looks here. Heavier, and it can’t be changed in ${who}. Choose it when the layer also switches drawings while it bends (a live warp keeps its first drawing).`], 'Warps')) : null;
+        if (!opt.warpLive) for (const sc of scr) for (const x of SB.tree.all(sc.objects || [])) if (x.warp && SB.warp && moveWarp(sc, x)) items.push({ label: `${pre(sc.name)}${x.name}: bends with ${(SB.tree.all(sc.objects || []).find(g => g.id === x.warp) || { name: 'a warp grid' }).name}`, how: 'frames', oid: x.id, warped: true,
           act: { del: () => { delete x.warp; SB.commit(); SB.toast(`${x.name} no longer bends with its grid. Undo brings it back.`); whereOpen = true; form(true); }, delTitle: 'Stop bending this layer with its grid (it keeps its rig and keyframes in the engine)' } });
         const physOn = (o.kind === 'unity' || o.kind === 'godot') && scr.some(sc => SB.tree.all(sc.objects || []).some(x => x.phys && x.type !== 'rig')), eng = o.kind === 'unity' ? 'Unity' : 'Godot';
         return [
-          flatRow,
+          flatRow, warpRow,
           physOn ? W.row('Physics', W.select(o.physics || 'keys', [['keys', 'Keyframes (plays as it does here)'], ['engine', `${eng} physics (bodies, colliders)`]], v => { o.physics = v; form(true); }, 'Physics'),
             W.info([`Keyframes: the motion simulated here becomes keyframes, so it plays exactly the same every time.`, `${eng} physics: each body gets ${o.kind === 'unity' ? 'a Rigidbody2D and a collider' : 'a RigidBody2D and a collision shape'} with the same weight, bounce, friction, drag and start speed, surfaces become colliders, and the screen’s floor (or walls) too, so ${eng} simulates them live and they react to your game. A layer hanging on a rope, attached to a rig, or with keyframed physics still goes as keyframes.`])) : null,
           pix ? W.row('Pixel art', W.check(o.pixelFrames !== false, 'Pixel art screens frame by frame', v => { o.pixelFrames = v; form(true); }), W.info(`A pixel art screen goes as one sharp picture a frame (no smoothing), so it keeps its pixel look in ${who}. Off: its layers go one by one, smooth, like any screen.`)) : null,

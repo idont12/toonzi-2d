@@ -738,5 +738,32 @@
   }
   /** Clear the painted weights of one bone (or every bone when boneId is null) on the layers bending with the rig. */
   function clearW(rig, boneId) { wChanged(); tree.all().forEach(o => { if (!bendsWith(o, rig) || !o.bind.paint) return; if (boneId) delete o.bind.paint[boneId]; else delete o.bind.paint; }); SB.bump(); }
-  SB.rig = { BEND, bonesNear, twoBone, boneChain, joinBones, splitBone, addToBinds, plantTargets, replant, humanBones, family, jointW, jointSpot, syncMirror, mirrorName, mirrorOf, mirrorBones, unmirror, withMirror, mirrorIds, smoothBend, dqPoint, nextAt, goalCurve, blurW, clearGoals, hasGoals, wChanged, setParent, deleteBoneOnly, editSnap, keepAttached, smoothW, normalizeW, clearW, weightSamples, gradient, lasso, AF, BONE_P, nSegs, chainOf, boneProps, boneVals, placeBone, bbFrames, boneById, rigs, cached, ancSig, poseRaw, pose, poseAt, boneFrameAt, sim, hasDyn, dynOn, segsWorld, distSeg2, nearestBone, hit, toRig, make, addBone, deleteBone, ikChain, solveIK, bindTo, rebind, unbendFrom, bindRigs, boneOwner, bindBoneIds, bendsWith, weights, paint, matArr, arrMat };
+  /** Copy a bone's painted weights onto its mirror bone, flipped across the symmetry line — so you weight-paint one arm (or leg)
+      and the other side matches. The flip is worked out per layer from where each bone's line sits (B.seg), so it is right whatever
+      the layer's angle. Replaces what the mirror bone had painted. Returns null, or a message. */
+  function mirrorWeights(rig, boneId) {
+    const b = boneById(rig, boneId), mb = mirrorOf(rig, b); if (!mb) return `${(b || {}).name || 'This bone'} has no mirror. Mirror it first (an arm, a leg), then copy the weights.`;
+    const mapFam = arr => Array.isArray(arr) ? arr.map(id => (mirrorOf(rig, boneById(rig, id)) || {}).id || id) : arr;
+    let n = 0; wChanged();
+    tree.all().forEach(o => {
+      if (!bendsWith(o, rig) || !o.bind.paint || !(o.bind.paint[boneId] || []).length) return;
+      const B = o.bind, sa = B.seg[boneId], sb = B.seg[mb.id]; if (!sa || !sb) return;
+      // the reflection axis passes through the midpoints of the two bones' endpoints
+      const m0x = (sa[0] + sb[0]) / 2, m0y = (sa[1] + sb[1]) / 2, m1x = (sa[2] + sb[2]) / 2, m1y = (sa[3] + sb[3]) / 2;
+      let ux = m1x - m0x, uy = m1y - m0y, ul = Math.hypot(ux, uy);
+      if (ul < 1e-3) { ux = -(sb[1] - sa[1]); uy = sb[0] - sa[0]; ul = Math.hypot(ux, uy) || 1; } // bone and mirror share an endpoint: use the perpendicular of the gap
+      ux /= ul; uy /= ul;
+      const refl = (x, y) => { const dx = x - m0x, dy = y - m0y, pr = dx * ux + dy * uy, px = pr * ux, py = pr * uy; return [U.r1(m0x + 2 * px - dx), U.r1(m0y + 2 * py - dy)]; };
+      const out = (B.paint[boneId] || []).map(d => { d = d.slice();
+        if (d[0] === 'j') return null; // joints join two named bones: skip
+        if (d[0] === 's') { const [, x, y] = d, [rx, ry] = refl(x, y); d[1] = rx; d[2] = ry; d[5] = nextAt(); }
+        else if (d[0] === 'g') { const [a, b1] = refl(d[1], d[2]), [c, e] = refl(d[3], d[4]); d[1] = a; d[2] = b1; d[3] = c; d[4] = e; d[6] = nextAt(); if (d[7] != null) d[7] = mapFam(d[7]); }
+        else if (d[0] === 'l') { const poly = d[3].slice(); for (let i = 0; i < poly.length; i += 2) { const [rx, ry] = refl(poly[i], poly[i + 1]); poly[i] = rx; poly[i + 1] = ry; } d[3] = poly; d[5] = nextAt(); if (d[6] != null) d[6] = mapFam(d[6]); }
+        else { const [rx, ry] = refl(d[0], d[1]); d[0] = rx; d[1] = ry; d[4] = nextAt(); if (d[5] != null) d[5] = mapFam(d[5]); }
+        return d; }).filter(Boolean);
+      B.paint[mb.id] = out; n++;
+    });
+    SB.bump(); return n ? null : `Nothing painted on ${b.name} yet.`;
+  }
+  SB.rig = { BEND, bonesNear, twoBone, boneChain, joinBones, splitBone, addToBinds, plantTargets, replant, humanBones, family, jointW, jointSpot, syncMirror, mirrorName, mirrorOf, mirrorBones, unmirror, withMirror, mirrorIds, smoothBend, dqPoint, nextAt, goalCurve, blurW, clearGoals, hasGoals, wChanged, setParent, deleteBoneOnly, editSnap, keepAttached, smoothW, normalizeW, clearW, mirrorWeights, weightSamples, gradient, lasso, AF, BONE_P, nSegs, chainOf, boneProps, boneVals, placeBone, bbFrames, boneById, rigs, cached, ancSig, poseRaw, pose, poseAt, boneFrameAt, sim, hasDyn, dynOn, segsWorld, distSeg2, nearestBone, hit, toRig, make, addBone, deleteBone, ikChain, solveIK, bindTo, rebind, unbendFrom, bindRigs, boneOwner, bindBoneIds, bendsWith, weights, paint, matArr, arrMat };
 })(window.SB);

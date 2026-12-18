@@ -4,7 +4,8 @@
    and tints it; clicking it (on the stage or its row in the timeline) calls done({ o, bone }).
    Esc, right-click or Cancel stops.
      test(o, cand)  true when o can be picked (cand.bone is set when a bone was hit)
-     bones          true: bones of rigs can be picked (rigs show their bones meanwhile) */
+     bones          true: bones of rigs can be picked (rigs show their bones meanwhile)
+     keep           true: stays on after each pick (done is called for each one) until Done, Esc or cancel() */
 'use strict';
 (function (SB) {
   const U = SB.util, S = SB.state, tree = SB.tree, X = SB.xf, h = U.h;
@@ -38,7 +39,7 @@
     },
     cancel() { const pk = S.picking; if (!pk) return; S.picking = null; end(); if (pk.cancelled) pk.cancelled(); },
     /** Finish with a candidate { o, bone }. */
-    choose(c) { const pk = S.picking; if (!pk || !ok(c)) return false; S.picking = null; end(); pk.done(c); return true; },
+    choose(c) { const pk = S.picking; if (!pk || !ok(c)) return false; if (pk.keep) { pk.hover = null; pk.done(c); SB.dirty(); return true; } /* keep: pick on until Done, Esc or the button again */ S.picking = null; end(); pk.done(c); return true; },
     active: () => !!S.picking,
     down(Pt) { const c = pickAt(Pt); if (!c) return SB.toast('That can’t be picked here. Click one of the outlined things, or press Esc.'); P.choose(c); },
     hover(Pt) { const c = pickAt(Pt), pk = S.picking; if ((pk.hover && pk.hover.o) !== (c && c.o) || (pk.hover && pk.hover.bone) !== (c && c.bone)) { pk.hover = c; SB.dirty(); } },

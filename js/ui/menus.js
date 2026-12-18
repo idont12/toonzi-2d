@@ -41,6 +41,36 @@
       can.lines && W.row('Animated lines', W.num(lines, { min: 0, max: 48, label: 'Poses in each line loop', input: v => lines = v }), h('span.hint', null, 'poses per loop, 12 a second (0 keeps them moving)')),
       h('div.sheet-actions', null, W.btn('Cancel', () => dlg.close(), { cls: 'ghost' }), W.btn('Bake', go, { cls: 'primary' }))]);
   }
+  /** A vector layer (drawing, shape, text) becomes a bitmap (picture) layer in the same place: each frame is drawn into a
+      picture at about twice the size it shows (sharp when it grows a little), and it keeps its id, keyframes, effects,
+      frames and how they play, so bones, controllers and constraints that point at it still do. */
+  const BITMAP_DROP = ['shape', 'radius', 'sides', 'fill', 'fillOn', 'stroke', 'strokeW', 'text', 'font', 'fontSize', 'color', 'bold', 'italic', 'talign', 'lh', 'ls', 'outline', 'outlineColor', 'bgOn', 'bg', 'boxW', 'boxH', 'count', 'num', 'dec', 'sep', 'pxArt', 'lnSp', 'lnAmt', 'combined', 'mouth'];
+  async function toBitmap(o) {
+    const def = SB.types.get(o.type), lt = tree.localTime(o), v = SB.scene.viewOf(o, lt), n = Math.max(1, (o.frames || []).length);
+    if (tree.locked(o)) return SB.toast(`${o.name} is locked.`);
+    const box = U.emptyBox(); let wide = (o.strokeW || 0) + (o.outline ? 12 : 0);
+    for (let i = 0; i < n; i++) { const b = SB.scene.bounds(o, lt, i); if (b) { U.growBox(box, b.x0, b.y0); U.growBox(box, b.x1, b.y1); } ((o.frames[i] || {}).strokes || []).forEach(st => { wide = Math.max(wide, st.s || 0); }); }
+    if (!U.boxOk(box)) return SB.toast('Nothing drawn here to turn into a picture.');
+    const pad = Math.ceil(wide / 2 + 6), x0 = Math.floor(box.x0 - pad), y0 = Math.floor(box.y0 - pad), w = Math.ceil(box.x1 + pad) - x0, hh = Math.ceil(box.y1 + pad) - y0;
+    const k = U.clamp(2 * U.matScale(SB.xf.world(o)), 0.25, 4096 / Math.max(w, hh)), st = SB.fx.state(v, lt, TR.transform(o, lt), { noFx: true, sc: k });
+    SB.toast(`Turning ${o.name} into a picture…`); const ids = [];
+    try {
+      for (let i = 0; i < n; i++) {
+        const cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w * k)); cv.height = Math.max(1, Math.round(hh * k));
+        const c = cv.getContext('2d'); c.setTransform(k, 0, 0, k, -x0 * k, -y0 * k); const fr = o.frames[i] || { strokes: [] }, vi = o.type === 'shape' && o.frames.length > 1 && SB.frames.shapeAt ? SB.frames.shapeAt(o, i, v) : v;
+        if (def.draw) def.draw.call(def, c, vi, fr, st, {}, lt); SB.strokes.draw(c, fr.strokes || [], {});
+        const blob = await new Promise(r => cv.toBlob(r, 'image/png')), m = await SB.media.add(blob, `${o.name}${n > 1 ? ' ' + (i + 1) : ''}.png`, 'image'); ids.push(m.id);
+      }
+    } catch (e) { console.error(e); return SB.toast('Could not turn that into a picture.'); }
+    // the picture's middle is at (cx, cy) of the old layer's own space: the pivot moves by that much, so it sits exactly where it was
+    const cx = x0 + w / 2, cy = y0 + hh / 2, img = U.deep(o);
+    BITMAP_DROP.forEach(key => delete img[key]); for (const id in img.tracks) if (!TR.TRANSFORM_SET.has(id) && id !== 'vis' && id !== 'frame' && !id.startsWith('fx:')) delete img.tracks[id];
+    (img.tracks.ax || []).forEach(q => q.v = U.r1(q.v - cx)); (img.tracks.ay || []).forEach(q => q.v = U.r1(q.v - cy));
+    Object.assign(img, { type: 'image', mediaId: ids[0], w, h: hh, keepAspect: true, ax: U.r1((o.ax || 0) - cx), ay: U.r1((o.ay || 0) - cy), frames: ids.map(id => ({ strokes: [], mediaId: id })) });
+    if (img.name && !/bitmap/i.test(img.name)) img.name += ' (bitmap)';
+    const L = tree.listOf(o); L[L.indexOf(o)] = img; tree.reindex(); tree.select([img.id]); SB.commit(); SB.invalidate();
+    SB.toast(`${o.name} is a bitmap layer now${n > 1 ? ` (${n} frames, one picture each)` : ''}: same place, keyframes and effects. Undo brings the vector back.`);
+  }
   function layerItemsAll(o) {
     const items = tree.selected(), many = items.length > 1, def = SB.types.get(o.type), p = tree.parentOf(o), sibs = tree.listOf(o).length > 1;
     const fxList = SB.fx.available(o);
@@ -67,6 +97,8 @@
       o.type === 'shape' && { label: 'Convert to editable path', run: () => ops.shapeToPath(o) },
       o.type === 'text' && SB.vectorize && { label: 'Convert to drawing (vector)', run: () => SB.vectorize.text(o) },
       o.type === 'pixels' && SB.pixel && SB.pixel.toVector && { label: 'Convert to vector drawing', run: () => SB.pixel.toVector(o) },
+      ['draw', 'shape', 'text'].includes(o.type) && !many && { label: 'Convert to bitmap (picture)', title: 'A picture layer in the same place, with the same keyframes and effects; each frame becomes one picture', run: () => toBitmap(o) },
+      o.type === 'draw' && !many && SB.warp && SB.warp.fromDrawing && { label: 'Use as a custom warp', title: 'Like Moho’s Smart Warp: the points of these lines become a warp; layers you attach bend when you drag the points', run: () => SB.warp.fromDrawing(o) },
       o.type === 'video' && !many && !(o.soundSplit && tree.find(o.soundSplit)) && { label: 'Split sound into its own layer', icon: 'audio', run: () => ops.splitSound(o) },
       (o.type === 'video' || o.type === 'audio') && !many && tree.inRange(o) && { label: SB.mediaOps.heldAt(o) ? 'Play on from here' : o.type === 'video' ? 'Hold this frame' : 'Pause here', icon: SB.mediaOps.heldAt(o) ? 'play' : 'pause', run: () => SB.mediaOps.holdHere(o, !SB.mediaOps.heldAt(o)) },
       o.type === 'group' && { label: 'Ungroup', kbd: K('ungroup'), run: () => ops.ungroup(o) },
@@ -90,7 +122,7 @@
       TR.anyKeys(o) && { label: (o.kloop ? '✓ ' : '') + 'Loop keyframes', run: () => { const on = !o.kloop, all = (S.multi.has(o.id) ? tree.selected() : [o]).filter(x => TR.anyKeys(x)); all.forEach(x => { if (on) x.kloop = true; else delete x.kloop; }); SB.commit(); SB.toast(on ? 'Its keyframes play, then start again from the first one for as long as the timeline runs. For a smooth loop, make the last keyframe the same as the first.' : 'The keyframes play once again.'); } },
       def.visual && { label: 'Animate', sub: [
         { label: 'Add keyframe', kbd: K('key'), run: () => ops.addKey() }, { label: 'Record motion', kbd: K('record'), run: () => SB.record.start() },
-        { label: o.showProps ? 'Hide animation rows' : 'Show animation rows', run: () => { o.showProps = !o.showProps; SB.commit(); } },
+        { label: o.showProps ? 'Close animation properties' : 'Open animation properties', run: () => { o.showProps = !o.showProps; SB.commit(); } },
         TR.anyKeys(o) && { label: 'Clean up keyframes', run: () => { const n = TR.clean(o); SB.commit(); SB.toast(n ? `Removed ${n} keyframes.` : 'Nothing to clean up.'); } },
         TR.anyKeys(o) && { label: 'Remove all keyframes', run: () => { TR.clear(o); SB.commit(); } }] },
       def.fx && { label: 'Effects', sub: [
@@ -160,7 +192,7 @@
   SB.menus = {
     extra: [], // stage 2 adds rig, physics and controller items: (o, items) => menu item
     stagePre: [], // (e, P) => menu items for something under the pointer that isn't a layer (a bone), or null
-    layerItems, bakeFrames,
+    layerItems, bakeFrames, toBitmap,
     layer(o, anchor) { const r = anchor.getBoundingClientRect(); SB.menu.open(r.left, r.bottom + 4, layerItems(o)); },
     stage(e) {
       const P = SB.view.toProj(e);
@@ -172,6 +204,7 @@
       const sel = tree.sel(), hit = sel && tree.inRange(sel) && SB.scene.inside(sel, P) ? sel : SB.select.pick(P, false);
       if (hit) { if (!S.multi.has(hit.id)) tree.select([hit.id]); return SB.menu.open(e.clientX, e.clientY, layerItems(hit)); }
       SB.menu.open(e.clientX, e.clientY, [{ head: 'Stage' }, { label: 'New drawing layer', run: () => SB.add.drawing() }, { label: 'Add text', run: () => SB.add.text() }, { label: 'Add a shape', sub: Object.entries(SB.SHAPES).map(([k, v]) => ({ label: v, run: () => SB.add.shape(k) })) }, SB.particles ? { label: 'Add particles', icon: 'particles', sub: Object.entries(SB.particles.PRESETS).map(([k, p]) => ({ label: p.label, run: () => SB.add.particles(k) })) } : null, SB.add.persp ? { label: 'Add a perspective grid', icon: 'persp', sub: [1, 2, 3].map(n => ({ label: `${n}-point`, run: () => SB.add.persp(n) })) } : null,
+        SB.rigLib && SB.rigLib.addItems ? { label: 'Add from the Library', icon: 'library', sub: SB.rigLib.addItems() } : null,
         S.clip && { label: 'Paste', kbd: K('paste'), run: ops.paste }, { label: 'Select all', kbd: K('all'), run: () => tree.select(tree.rootList().map(o => o.id)) }, '-',
         { label: 'Draw bones for a rig', kbd: K('tBone'), run: () => SB.tool.set('bone') }, { label: 'Human skeleton (rig)', icon: 'rig', title: 'A ready, mirrored skeleton: drag the hips and the legs bend with the feet planted', run: () => SB.rigUI.addHuman(null) }, { label: 'Add a controller', run: () => { const c = SB.controls.make(null); tree.select([c.id]); SB.commit(); } }, { label: 'New timeline controller', icon: 'ctrltl', title: 'A controller with a timeline of its own: animate anything there, then dragging its knob from one end to the other plays it', run: () => SB.controls.makeTl() }, SB.add.warp ? { label: 'Add a warp grid', icon: 'warp', title: 'A grid you bend point by point; layers attached to it bend with it', run: () => SB.add.warp(null) } : null,
         { label: 'New empty shot', run: () => ops.newShot() }, S.ctx && { label: 'Back to the main timeline', run: () => { S.ctx = null; tree.select([]); } },
@@ -202,11 +235,13 @@
     },
     file(anchor) { refreshRecent();
       const r = anchor.getBoundingClientRect();
-      SB.menu.open(r.left, r.bottom + 4, [SB.tours ? { label: 'Tutorials…', icon: 'tour', run: () => SB.tours.open() } : null, SB.docs ? { label: 'Documentation', icon: 'book', run: () => SB.docs.open() } : null, SB.tours ? '-' : null, { label: 'New project', run: () => SB.project.newProject() }, { label: 'Open project…', kbd: K('open'), run: () => SB.project.openPicker() }, { label: 'Recent projects', sub: recentItems() }, SB.examples ? { label: 'Examples', sub: SB.examples.projects().map(e => ({ label: e.name, run: () => SB.examples.openProject(e) })) } : null,
+      SB.menu.open(r.left, r.bottom + 4, [
+        { label: 'Help', icon: 'help', sub: [SB.tours ? { label: 'Tutorials…', icon: 'tour', run: () => SB.tours.open() } : null, SB.docs ? { label: 'Documentation', icon: 'book', run: () => SB.docs.open() } : null, SB.examples ? { label: 'Examples', icon: 'sparkle', sub: SB.examples.projects().map(e => ({ label: e.name, run: () => SB.examples.openProject(e) })) } : null] },
+        '-', { label: 'New project', run: () => SB.project.newProject() }, { label: 'Open project…', kbd: K('open'), run: () => SB.project.openPicker() }, { label: 'Recent projects', sub: recentItems() },
         { label: 'Save project', kbd: K('save'), run: () => SB.project.save() },
         { label: 'Copy a link to this animation', run: async () => { try { const l = await SB.project.link(); await navigator.clipboard.writeText(l); SB.toast(l.length > 60000 ? `Link copied (${Math.round(l.length / 1000)} kB: long, so some chat apps may cut it; Save project makes a file instead).` : 'Link copied: it opens the editor with this animation (give it to an AI to change it, see AGENTS.md).'); } catch (e) { SB.toast('Couldn’t copy the link: ' + (e.message || e)); } } }, '-',
-        { label: 'Import files…', run: () => SB.io.pick('image/*,.svg,video/*,audio/*,.psd,.ai,.pdf', true, f => SB.io.importFiles(f)) }, { label: 'Library (masters)…', icon: 'library', run: () => SB.rigLib.open() }, '-',
-        { label: 'Export…', run: () => SB.exporter.open() }, { label: 'Settings…', run: () => SB.settings.open() }, SB.tui ? { label: (SB.tui.on() ? '✓ ' : '') + 'Touch studio', icon: 'phone', title: 'The layout for phones and drawing tablets: tools on the stage, frames below, gestures', run: () => SB.tui.toggle() } : null,
+        { label: 'Import', icon: 'import', sub: [{ label: 'From a file…', icon: 'file', title: 'Pictures, SVG, video, sound, PSD, AI or PDF', run: () => SB.io.pick('image/*,.svg,video/*,audio/*,.psd,.ai,.pdf', true, f => SB.io.importFiles(f)) }, { label: 'From the Library…', icon: 'library', title: 'Your saved objects (masters): add one, or open and change them', run: () => SB.rigLib.open() }] }, '-',
+        { label: 'Export…', run: () => SB.exporter.open() }, { label: 'Settings…', run: () => SB.settings.open() }, /* the view (Normal, Minimal, Big canvas): the View button on the top bar */
         ...(SB.desktop && SB.desktop.show() ? ['-', SB.desktop.phone() ? { label: 'Add to home screen', icon: 'phone', title: 'An app icon on your phone that opens Toonzi 2D full screen, also without the internet', run: () => SB.desktop.install() }
           : { label: 'Desktop app', icon: 'install', title: 'Install Toonzi 2D on this computer: its own window and icon, works without the internet', run: () => SB.desktop.install() }] : [])], 0, null, { cls: 'small' }); // the logo menu: a bit smaller (record voice: the tool bar; screen settings: the panel, or right-click the stage)
     },

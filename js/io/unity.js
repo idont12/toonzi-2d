@@ -863,7 +863,7 @@ public class ToonziSpriteFX : MonoBehaviour
 
   // ================= build
   async function build(screens, opt) {
-    const G = await E.collect(screens, Object.assign({}, opt, { shaderFx: opt.shaderFx !== false })), fps = G.fps, base = opt.base || 'animation', title = fileName(opt.title || base), warnings = new Set(G.warnings);
+    const G = await E.collect(screens, Object.assign({}, opt, { shaderFx: opt.shaderFx !== false, warpBones: true })), fps = G.fps, base = opt.base || 'animation', title = fileName(opt.title || base), warnings = new Set(G.warnings);
     if (opt.prog) opt.prog(0.75, 'Building the Unity package…');
     const W0 = G.w, H0 = G.h, UNIT = 100; // 100 px = 1 unit
     const sub = String(opt.folder || '').split('/').filter(Boolean).map(fileName).join('/'); // opt.folder: a sub folder of Assets (Art/Characters); Unity makes missing parents itself

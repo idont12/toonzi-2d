@@ -50,14 +50,15 @@
   // ---------- frame by frame: a layer with effects, or a whole pixel art screen, as one picture per frame
   const BAKE_BASE = 2e9, PIXEL_KEY = 'toonzi-pixel-art', FLAT_KEY = 'toonzi-frames';
   /** Effects on o that the game engines can't do (they are drawn into the pictures when baked). */
-  const fxBad = (o, t = 'game') => (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); }).map(e => SB.effects.get(e.type).label).concat(o.warp && SB.warp && SB.warp.moves(o) ? ['Warp grid'] : []); // bending with a warp grid: frame by frame
+  const warpMoves = o => !!(o.type !== 'warp' && o.warp && SB.warp && SB.warp.moves(o));
+  const fxBad = (o, t = 'game', live = false) => (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); }).map(e => SB.effects.get(e.type).label).concat(!live && warpMoves(o) ? ['Warp grid'] : []); // bending with a warp: frame by frame (live: a mesh that bends, see warpMesh)
   /** Still looks: effects that never change (Looks, not keyed), drawn into the layer's own picture (opt.stillFx). */
   const STILL_NO = ['duplicate']; // a grid of copies sits in the parent's space: not one sprite
   const varies = (o, e) => Object.keys(o.tracks || {}).some(k => k.startsWith('fx:' + e.id + ':') && k !== 'fx:' + e.id + ':on' && new Set(o.tracks[k].map(q => JSON.stringify(q.v))).size > 1)
     || ((o.tracks || {})['fx:' + e.id + ':on'] || []).some(q => q.v === false);
   /** Can o's effects the engine can't do all go onto its sprite? (a layer, not a group or mask; every one a still look) */
-  const fxStill = (o, t = 'game') => {
-    if (o.type === 'group' || o.type === 'particles' || o.isMask || o.type === 'video' || o.type === 'audio' || (o.warp && SB.warp && SB.warp.moves(o))) return false;
+  const fxStill = (o, t = 'game', live = false) => {
+    if (o.type === 'group' || o.type === 'particles' || o.isMask || o.type === 'video' || o.type === 'audio' || (!live && warpMoves(o))) return false;
     const bad = (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); });
     return bad.length > 0 && bad.every(e => { const d = SB.effects.get(e.type); return d.cat === 'static' && !STILL_NO.includes(d.id) && !varies(o, e); });
   };
@@ -67,10 +68,10 @@
   const badFx = (o, t) => (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); });
   /** o's effects as a shader (opt.shaderFx): when every effect the engine can't do is one of SHADER_FX (once each) and one of
       them changes over time (still ones go onto the sprite once instead). Returns their labels, or null. */
-  const fxShader = (o, t = 'game') => {
-    if (o.type === 'group' || o.type === 'particles' || o.isMask || o.type === 'video' || o.type === 'audio' || (o.warp && SB.warp && SB.warp.moves(o)) || (SB.text && SB.text.keyed(o))) return null;
+  const fxShader = (o, t = 'game', live = false) => {
+    if (o.type === 'group' || o.type === 'particles' || o.isMask || o.type === 'video' || o.type === 'audio' || (!live && warpMoves(o)) || (SB.text && SB.text.keyed(o))) return null;
     const bad = badFx(o, t); if (!bad.length || !bad.every(e => SHADER_FX.includes(e.type)) || SHADER_FX.some(k => bad.filter(e => e.type === k).length > 1)) return null;
-    if (fxStill(o, t)) return null; return bad.map(e => SB.effects.get(e.type).label);
+    if (fxStill(o, t, live)) return null; return bad.map(e => SB.effects.get(e.type).label);
   };
   /** What the shader needs at one frame, from the layer's render state: Change color (color, amount, mode 0 fill / 1 tint / 2 multiply), gray, hue (degrees). */
   const fxVals = st => { const t = (st.tints || [])[0], hm = (st.filters || []).map(x => /^hue-rotate\((-?[\d.]+)deg\)/.exec(x)).find(Boolean);
@@ -136,7 +137,7 @@
   }
 
   async function collect(screens, opt) {
-    const fps = opt.fps, nodes = [], byKey = new Map(), clips = [], warnings = new Set(), names = new Map(), baked = new Set(), stilled = new Set(), shaded = new Set();
+    const fps = opt.fps, nodes = [], byKey = new Map(), clips = [], warnings = new Set(), names = new Map(), baked = new Set(), stilled = new Set(), shaded = new Set(), warped = new Set();
     const PH = SB.physics, physics = opt.physics === 'engine' && PH && !opt.flat ? { gravity: 1800, edges: 'none', w: screens[0].proj.w, h: screens[0].proj.h, keys: new Set(), notes: new Set() } : null; // the engine's own physics (opt.physics 'engine')
     /** A drawing with animated lines (opt.lineFrames): its frame fi at lt is one of a loop of pictures. */
     const lineFi = (o, fi, lt) => (o.expLine ?? opt.lineFrames) > 0 && o.type === 'draw' && fi < B.MORPH_BASE && SB.lineMotion && SB.lineMotion(o) ? LINE_BASE + fi * 100 + Math.floor(lt * LRATE + 1e-4) % (o.expLine ?? opt.lineFrames) : fi;
@@ -206,22 +207,23 @@
             const o = info.o, key = K(o), def = SB.types.get(o.type);
             if (info.parent && under.has(info.parent.id)) { under.add(o.id); return; }
             if (o.type === 'video' || o.type === 'audio') { warnings.add('Video and sound'); return; }
-            const tk = SB.text.keyed(o), shade = !tk && opt.shaderFx && fxShader(o), still = !tk && !shade && opt.stillFx && fxStill(o), bake = !still && !shade && !o.isMask && o.type !== 'particles' && ((opt.bakeFx && fxBad(o).length > 0) || tk); // text whose words or number change: frame by frame
+            const live = !!opt.warpLive, tk = SB.text.keyed(o), shade = !tk && opt.shaderFx && fxShader(o, 'game', live), still = !tk && !shade && opt.stillFx && fxStill(o, 'game', live), bake = !still && !shade && !o.isMask && o.type !== 'particles' && ((opt.bakeFx && fxBad(o, 'game', live).length > 0) || (opt.bakeWarps && !live && warpMoves(o)) || tk); // text whose words or number change: frame by frame
             if (o.type === 'group') { gm.set(o.id, { M: info.M, t: o.seq ? info.lt + (o.inPoint || 0) : o.start + info.lt }); if (bake) under.add(o.id); }
             let nd = byKey.get(key);
             if (!nd) {
               const parent = info.parent ? K(info.parent) : null;
               nd = add(key, { kind: bake ? 'layer' : o.type === 'group' ? 'group' : o.type === 'particles' ? 'particles' : 'layer', name: o.name, parent, o, pics: [], first: null, baked: bake || undefined });
               if (nd.kind === 'particles') { nd.ps = SB.particles.settings(o, info.lt); nd.prevLeaf = prev; if (SB.particles.keyed(o)) warnings.add('Keyframed particle settings (they export with their value at the start)'); }
-              if (still && !nd.baked) { nd.still = fxBad(o); stilled.add(`${o.name} (${nd.still.join(', ')})`); }
+              if (still && !nd.baked) { nd.still = fxBad(o, 'game', live); stilled.add(`${o.name} (${nd.still.join(', ')})`); }
               if (shade && !nd.baked && nd.kind === 'layer') { nd.fx = shade; shaded.add(`${o.name} (${shade.join(', ')})`); } // a shader on its sprite: per frame values in track.fx
               const bk = bodies.get(o.id); if (bk && !nd.baked && (nd.kind === 'layer' || nd.kind === 'group') && !nd.mask) { // a body or surface the engine simulates: its collision shape and settings
                 const p = Object.assign(PH.DEFAULT(), o.phys); nd.body = { mode: bk.mode, moving: !!bk.moving, poly: (PH.hull(o, info.lt) || []).slice(), weight: p.weight, mass: PH.massOf(p), sleep: !!bk.sleep, falls: !(bk.sleep && p.fall === false), bounce: p.bounce, friction: p.friction, drag: p.drag, vx: bk.sleep ? 0 : p.vx || 0, vy: bk.sleep ? 0 : p.vy || 0, spin: bk.sleep ? 0 : p.spin || 0 }; physics.keys.add(key); }
-              if (nd.baked) { nd.prevLeaf = prev; baked.add(`${o.name} (${fxBad(o).concat(tk ? ['text that changes'] : []).join(', ')})`); }
+              if (nd.baked) { nd.prevLeaf = prev; baked.add(`${o.name} (${fxBad(o, 'game', live).concat(tk ? ['text that changes'] : []).join(', ')})`); }
               else if (nd.kind === 'layer') {
                 if (o.isMask) nd.mask = { mode: o.isMask, visible: !!o.maskVisible };
                 if (o.bind && o.bind.mode === 'follow' && o.bind.rig) { const r = tree.find(o.bind.rig); if (r) nd.follow = `${K(r)}/${o.bind.bone}/0`; }
                 if (o.bind && o.bind.mode === 'deform') nd.bend = true;
+                else if (live && !o.isMask && warpMoves(o)) { nd.warpLive = true; warped.add(o.name); } // a live warp: a mesh whose points are keyed (warpMesh)
                 nd.prevLeaf = prev;
               }
             }
@@ -237,6 +239,7 @@
             if (nd.kind === 'layer') {
               prev = key;
               if (info.visible) { if (!nd.first) nd.first = info; if (!nd.pics.some(p => p.f === info.fi)) { const pic = (nd.still ? rasterStill : raster)(info, info.fi); if (pic) nd.pics.push(pic); } }
+              if (nd.warpLive) (t.wf || (t.wf = []))[i] = SB.warp.mapFor(o, T, info.M, new DOMMatrix()) || 0; // this frame's bend in its own space (0: none); the mesh is fitted to them after
               rope(o, info, key, T, nd, i);
               if (!nd.still && !nd.fx) (o.effects || []).forEach(e => { const d = SB.effects.get(e.type); if (e.on !== false && d && SB.targets && !SB.targets.fxOk('game', d)) warnings.add(`The ${d.label} effect`); });
               if (o.blend && o.blend !== 'normal') warnings.add('Blend modes');
@@ -291,6 +294,7 @@
         if (pc) [...clip.tracks.keys()].forEach(k => { const nd = byKey.get(k); if (nd && nd.kind === 'ctrl') clip.tracks.delete(k); }); // the poses never move the controllers themselves
         // bending layers: their mesh and weights, bound where the layer sits at the start
         for (const nd of nodes) if (nd.bend && !nd.baked && !nd.skin && clip.tracks.has(nd.key) && tree.find(nd.o.id) === nd.o) nd.skin = skinOf(nd, clip.tracks.get(nd.key), K, warnings);
+        for (const nd of nodes.slice()) if (nd.warpLive && nd.pics[0] && clip.tracks.has(nd.key)) warpMesh(nd, clip.tracks.get(nd.key), n, add, track, warnings, opt);
       }
       done += n;
     }
@@ -299,9 +303,102 @@
     for (const nd of nodes) if (nd.kind === 'layer' || nd.kind === 'particles') { const at = nd.prevLeaf ? order.indexOf(nd.prevLeaf) : -1; order.splice(at + 1, 0, nd.key); }
     // a layer that rides on a bone, or bends: only once it has a picture
     if (physics) physics.notes = [...physics.notes];
-    return { fps, nodes, byKey, clips, order, warnings, baked: [...baked], still: [...stilled], shaded: [...shaded], w: screens[0].proj.w, h: screens[0].proj.h, png, physics, flat: !!opt.flat };
+    return { fps, nodes, byKey, clips, order, warnings, baked: [...baked], still: [...stilled], shaded: [...shaded], warped: [...warped], w: screens[0].proj.w, h: screens[0].proj.h, png, physics, flat: !!opt.flat };
   }
 
+  // ---------- live warps (opt.warpLive): the layer is one picture on a mesh that bends. The mesh is fitted to the bend: as
+  // many cells as it takes for its flat triangles to stay within about a pixel of the real bend on every frame (finer for a
+  // sphere's rim or a tight line bend), up to opt.warpCells along the long side. Each frame the mesh points go where the warp
+  // puts them (track.wv, in the layer's own space), so any warp (grid, sphere, line, warps riding on warps) bends it in the
+  // engine the way it bends here. opt.warpBones (Unity): every point is a bone of its own (weight 1) under a rig that follows
+  // the layer, for Sprite Skin; else (Godot) nd.wpoly: the engine keys the polygon's points itself.
+  /** A grid mesh over a picture (in the layer's own space) with its columns at xs and rows at ys (sorted, ends included). */
+  function gridXY(pic, xs, ys) {
+    const nx = xs.length - 1, ny = ys.length - 1, verts = [], uvs = [], tris = [], edges = [], at = (i, j) => j * (nx + 1) + i;
+    for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { verts.push([xs[i], ys[j]]); uvs.push([(xs[i] - pic.x0) / pic.w, (ys[j] - pic.y0) / pic.h]); }
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = at(i, j), b = a + 1, c = a + nx + 2, d = a + nx + 1; tris.push(a, b, c, a, c, d); }
+    for (let i = 0; i < nx; i++) edges.push([at(i, 0), at(i + 1, 0)], [at(i, ny), at(i + 1, ny)]); for (let j = 0; j < ny; j++) edges.push([at(0, j), at(0, j + 1)], [at(nx, j), at(nx, j + 1)]);
+    let step = Infinity; for (let i = 0; i < nx; i++) step = Math.min(step, xs[i + 1] - xs[i]); for (let j = 0; j < ny; j++) step = Math.min(step, ys[j + 1] - ys[j]);
+    return { verts, uvs, tris, edges, nx, ny, xs, ys, cells: Math.max(nx, ny), step };
+  }
+  /** A grid mesh with even cells, cells along the long side. */
+  function gridMesh(pic, cells) {
+    const nx = pic.w >= pic.h ? cells : Math.max(2, Math.round(cells * pic.w / Math.max(1, pic.h))), ny = pic.h > pic.w ? cells : Math.max(2, Math.round(cells * pic.h / Math.max(1, pic.w)));
+    return gridXY(pic, Array.from({ length: nx + 1 }, (_, i) => pic.x0 + pic.w * i / nx), Array.from({ length: ny + 1 }, (_, j) => pic.y0 + pic.h * j / ny));
+  }
+  /** How far (in the layer's units) each cell's flat triangles miss the real bend fb (at their middles and edge middles):
+      the worst into errs[cell] (and the worst of all returned). */
+  function meshErr(m, fb, errs, terrs) {
+    const V = m.verts.map(([x, y]) => fb(x, y)); let worst = 0;
+    for (let t = 0; t < m.tris.length; t += 3) {
+      const ia = m.tris[t], ib = m.tris[t + 1], ic = m.tris[t + 2], A = m.verts[ia], Bv = m.verts[ib], C = m.verts[ic]; let e0 = 0;
+      for (const [wa, wb, wc] of [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]]) {
+        const q = fb(A[0] * wa + Bv[0] * wb + C[0] * wc, A[1] * wa + Bv[1] * wb + C[1] * wc), lx = V[ia][0] * wa + V[ib][0] * wb + V[ic][0] * wc, ly = V[ia][1] * wa + V[ib][1] * wb + V[ic][1] * wc;
+        e0 = Math.max(e0, Math.hypot(q[0] - lx, q[1] - ly));
+      }
+      if (errs) { const cell = Math.floor(t / 6); if (e0 > errs[cell]) errs[cell] = e0; } if (terrs && e0 > terrs[t / 3]) terrs[t / 3] = e0; if (e0 > worst) worst = e0;
+    }
+    return worst;
+  }
+  /** The mesh for a live-warped layer, fitted to its bends (up to 24 of its frames): a quadtree of squares over the picture
+      that splits where its flat triangles still miss the bend by more than tol (along a sphere's rim, a tight curve of a
+      line), as long as the mesh keeps within maxVerts points. A square with finer neighbours is fanned from its middle, so the
+      mesh has no cracks. Judged by the 98th percentile of its triangles: right at a fold (where the picture turns behind a
+      sphere) no flat triangle follows, so that alone doesn't make the rest finer. */
+  function fitMesh(pic, fns, maxVerts, tol = 0.75) {
+    const bends = fns.filter(Boolean), pick = bends.length > 24 ? Array.from({ length: 24 }, (_, k) => bends[Math.round(k * (bends.length - 1) / 23)]) : bends;
+    const D = 6, S = 1 << D, base = Math.max(pic.w, pic.h) / 8, nx = Math.max(1, Math.round(pic.w / base)), ny = Math.max(1, Math.round(pic.h / base)); // base squares, each up to D splits
+    const X0 = pic.x0, Y0 = pic.y0, ux = pic.w / (nx * S), uy = pic.h / (ny * S), GX = nx * S, GY = ny * S; // integer units → picture space
+    let leaves = []; for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) leaves.push({ x: i * S, y: j * S, s: S });
+    const build = () => { // vertices: every leaf's corners; then each leaf's triangles
+      const vid = new Map(), verts = [], key = (x, y) => y * (GX + 1) + x, V = (x, y) => { const k = key(x, y); let id = vid.get(k); if (id === undefined) { id = verts.length; vid.set(k, id); verts.push([X0 + x * ux, Y0 + y * uy]); } return id; };
+      for (const L of leaves) { V(L.x, L.y); V(L.x + L.s, L.y); V(L.x + L.s, L.y + L.s); V(L.x, L.y + L.s); }
+      const tris = [], owner = [];
+      leaves.forEach((L, li) => {
+        const ring = [], side = (x0, y0, dx, dy) => { for (let t = 0; t < L.s; t++) { const id = vid.get(key(x0 + dx * t, y0 + dy * t)); if (id !== undefined) ring.push(id); } };
+        side(L.x, L.y, 1, 0); side(L.x + L.s, L.y, 0, 1); side(L.x + L.s, L.y + L.s, -1, 0); side(L.x, L.y + L.s, 0, -1); // around it: corners and any finer neighbours' points
+        if (ring.length === 4) { tris.push(ring[0], ring[1], ring[2], ring[0], ring[2], ring[3]); owner.push(li, li); return; }
+        const c = V(L.x + L.s / 2, L.y + L.s / 2); for (let k = 0; k < ring.length; k++) { tris.push(c, ring[k], ring[(k + 1) % ring.length]); owner.push(li); } // fanned from its middle
+      });
+      return { verts, tris, owner };
+    };
+    let M = build(), stat = { p98: 0, max: 0 };
+    for (let round = 0; round < 10; round++) {
+      const m = { verts: M.verts, tris: M.tris }, errs = new Float64Array(M.tris.length / 3); for (const fb of pick) meshErr(m, fb, null, errs);
+      const sorted = Array.from(errs).sort((a, b) => a - b); stat = { p98: sorted[Math.floor(0.98 * (sorted.length - 1))] || 0, max: sorted[sorted.length - 1] || 0 };
+      const le = new Float64Array(leaves.length); errs.forEach((e, t) => { const li = M.owner[t]; if (e > le[li]) le[li] = e; });
+      const want = leaves.map((L, li) => [le[li], li]).filter(([e, li]) => e > tol && leaves[li].s > 1).sort((a, b) => b[0] - a[0]); if (!want.length) break;
+      const split = new Set(); let room = maxVerts - M.verts.length; for (const [, li] of want) { if (room < 5) break; split.add(li); room -= 5; } // a split adds up to 5 points
+      if (!split.size) break;
+      leaves = leaves.flatMap((L, li) => { if (!split.has(li)) return [L]; const h = L.s / 2; return [{ x: L.x, y: L.y, s: h }, { x: L.x + h, y: L.y, s: h }, { x: L.x, y: L.y + h, s: h }, { x: L.x + h, y: L.y + h, s: h }]; });
+      const next = build(); if (next.verts.length > maxVerts) { leaves = null; break; } M = next;
+    }
+    if (!leaves) { /* went over: M is the last mesh that fit */ }
+    const verts = M.verts, uvs = verts.map(([x, y]) => [(x - X0) / pic.w, (y - Y0) / pic.h]), count = new Map(), ek = (a, b) => a < b ? a + ',' + b : b + ',' + a;
+    for (let t = 0; t < M.tris.length; t += 3) for (const [a, b] of [[M.tris[t], M.tris[t + 1]], [M.tris[t + 1], M.tris[t + 2]], [M.tris[t + 2], M.tris[t]]]) count.set(ek(a, b), (count.get(ek(a, b)) || 0) + 1);
+    const edges = [...count].filter(([, n]) => n === 1).map(([k]) => k.split(',').map(Number)); // its outline, for the engines' mesh editors
+    let step = Infinity; for (const L of (leaves || [])) step = Math.min(step, L.s * Math.min(ux, uy)); if (!isFinite(step)) step = base / S;
+    return { verts, uvs, tris: M.tris, edges, cells: Math.round(Math.max(pic.w, pic.h) / step), step, err: stat.p98, maxErr: stat.max };
+  }
+  /** One clip of a live warp: where the mesh points go each frame (track.wv); with opt.warpBones its rig and a bone per point. */
+  function warpMesh(nd, tr, n, add, track, warnings, opt) {
+    const W = filled(tr.W); if (!W[0]) return;
+    if (!nd.wmesh) { const k = Math.hypot(W[0].a, W[0].b) || 1; nd.wmesh = fitMesh(nd.pics[0], tr.wf || [], opt.warpBones ? 600 : 2000, 0.75 / k); // tolerance in stage pixels
+      const gid = SB.warp.linkOf(nd.o), g0 = gid && tree.find(gid), sphere = g0 && [g0, ...SB.warp.chainOf(g0)].some(x => x.mode === 'sphere'); // a sphere's fold: expected, see the export's Warps info
+      if (nd.wmesh.err * k > 3 && !sphere) warnings.add(`${nd.o.name}: its warp bends more sharply than the engine’s mesh can follow exactly (look at it in the engine, or choose frame by frame for warps)`);
+      if (nd.pics.length > 1) warnings.add(`${nd.o.name}: a layer with a live warp keeps its first drawing frame (choose frame by frame for warps to keep its drawings changing)`); }
+    const m = nd.wmesh, wf = tr.wf || []; let last = null;
+    tr.wv = []; for (let i = 0; i < n; i++) { const fb = wf[i] === undefined ? last : wf[i]; if (wf[i] !== undefined) last = wf[i]; tr.wv[i] = m.verts.map(([x, y]) => fb ? fb(x, y) : [x, y]); }
+    delete tr.wf; // the bends belong to this screen: done with them
+    if (!opt.warpBones) { if (!nd.wpoly) nd.wpoly = { verts: m.verts, uvs: m.uvs, tris: m.tris, pic: nd.pics[0], cells: m.cells }; return; }
+    const rk = nd.key + '#warp';
+    add(rk, { kind: 'rig', name: `${nd.name} warp`, parent: nd.parent, o: nd.o, warpOf: nd.key });
+    const jk = m.verts.map((_, v) => { const k = `${rk}/${v}`; add(k, { kind: 'joint', name: `${nd.name} warp ${v + 1}`, parent: rk, rig: rk, bone: 'w' + v, joint: 0, joints: 1, len: Math.max(2, m.step * 0.4), o: nd.o }); return k; });
+    const rt = track(rk); for (let i = 0; i < n; i++) { rt.W[i] = W[i]; rt.a[i] = 1; rt.on[i] = true; }
+    jk.forEach((k, v) => { const jt = track(k); for (let i = 0; i < n; i++) { const q = tr.wv[i][v]; jt.W[i] = W[i].multiply(new DOMMatrix().translateSelf(q[0], q[1])); jt.a[i] = 1; jt.on[i] = true; } });
+    if (!nd.skin) { const M0 = W[tr.on.findIndex(Boolean)] || W[0];
+      nd.skin = { M0, verts: m.verts, uvs: m.uvs, tris: m.tris, edges: m.edges, joints: jk, binds: m.verts.map(([x, y]) => M0.multiply(new DOMMatrix().translateSelf(x, y))), weights: m.verts.map((_, v) => [[v, 1]]), pic: nd.pics[0], warp: true }; }
+  }
   /** A grid over the picture, weighted like the stage weights it, for one bending layer. */
   function skinOf(nd, tr, K, warnings) {
     const o = nd.o, B0 = o.bind, pic = nd.pics[0]; if (!pic || !SB.rig) return null;
@@ -362,7 +459,7 @@
     for (const s of screens) {
       if (opt.flat) continue; // a flipbook: chosen, nothing to warn about
       if (opt.pixelFrames && s.proj && s.proj.pixel && s.proj.pixel.on) { out.push(`${s.name} (pixel art screen)`); continue; }
-      if (!opt.bakeFx) continue; (function w(list, inBaked) { for (const o of list || []) { const bad = !inBaked && !o.isMask && o.type !== 'particles' && !(opt.stillFx && fxStill(o, t)) && !(opt.shaderFx && t === 'game' && fxShader(o, t)) ? fxBad(o, t) : []; if (bad.length) out.push(`${o.name} (${bad.join(', ')})`); if (o.children) w(o.children, inBaked || bad.length > 0); } })(s.objects, false);
+      if (!opt.bakeFx) continue; (function w(list, inBaked) { for (const o of list || []) { const lv = !!opt.warpLive, bad = !inBaked && !o.isMask && o.type !== 'particles' && !(opt.stillFx && fxStill(o, t, lv)) && !(opt.shaderFx && t === 'game' && fxShader(o, t, lv)) ? fxBad(o, t, lv) : []; if (bad.length) out.push(`${o.name} (${bad.join(', ')})`); if (o.children) w(o.children, inBaked || bad.length > 0); } })(s.objects, false);
     }
     return [...new Set(out)];
   }
@@ -373,11 +470,11 @@
     for (const s of screens) {
       if (opt.flat || (opt.pixelFrames && s.proj && s.proj.pixel && s.proj.pixel.on)) continue; // the whole screen goes as pictures
       (function w(list, inBaked) { for (const o of list || []) {
-        const bad = !o.isMask && o.type !== 'particles' ? fxBad(o, t) : [], shade = bad.length && opt.shaderFx && t === 'game' && fxShader(o, t), still = bad.length && !shade && opt.stillFx && fxStill(o, t), frames = !still && !shade && bad.length && opt.bakeFx;
+        const lv = !!opt.warpLive, bad = !o.isMask && o.type !== 'particles' ? fxBad(o, t, lv) : [], shade = bad.length && opt.shaderFx && t === 'game' && fxShader(o, t, lv), still = bad.length && !shade && opt.stillFx && fxStill(o, t, lv), frames = !still && !shade && bad.length && opt.bakeFx;
         if (bad.length && !inBaked) out.push({ screen: s.name, name: o.name, id: o.id, fx: bad, fxs: (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); }).map(e => ({ id: e.id, label: SB.effects.get(e.type).label })), how: shade ? 'shader' : still ? 'sprite' : frames ? 'frames' : 'out' });
         if (o.children) w(o.children, inBaked || !!frames); } })(s.objects, false);
     }
     return out;
   }
-  SB.engines = { collect, raster, rasterStill, local, filled, fxShader, SHADER_FX, steady, jumps, keepJumps, keyOf, picName, picKeys, fxBad, fxStill, fxPlaces, bakeList, bakeLayer, keep, LINE_BASE, BAKE_BASE, PIXEL_KEY, FLAT_KEY };
+  SB.engines = { gridMesh, gridXY, fitMesh, meshErr, collect, raster, rasterStill, local, filled, fxShader, SHADER_FX, steady, jumps, keepJumps, keyOf, picName, picKeys, fxBad, fxStill, fxPlaces, bakeList, bakeLayer, keep, LINE_BASE, BAKE_BASE, PIXEL_KEY, FLAT_KEY };
 })(window.SB);

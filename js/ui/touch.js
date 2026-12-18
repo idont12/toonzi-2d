@@ -5,13 +5,13 @@
    - a side panel that shows one category at a time (Layers, or one part of the layer's settings), picked from a drop-down
    - ⋯ in the tool bar: every tool and action by category; pin any of them to the tool bar
    It turns on by itself on touch screens (S.touch.mode 'auto'), or always ('on') or never ('off'): Settings › Appearance or the logo menu.
-   Gestures (js/ui/stage.js): two-finger tap undo (hold: keeps undoing), three-finger tap redo, three-finger swipe down copy and paste,
+   Gestures (js/ui/stage.js): two-finger tap undo (hold: keeps undoing), three-finger tap redo, three-finger swipe down cut, copy and paste,
    four-finger tap hides everything but the drawing, a quick pinch in fits the drawing to the screen, and with a pen fingers move the stage. */
 'use strict';
 (function (SB) {
-  const U = SB.util, S = SB.state, h = U.h, W = SB.w, tree = SB.tree;
+  const U = SB.util, S = SB.state, h = U.h, W = SB.w, tree = SB.tree, TR = SB.tracks;
   const app = () => U.$('#app');
-  const T = () => (S.touch = Object.assign({ mode: 'auto', view: 'simple', tl: 'frames', pins: [], hide: [], pick: {}, pen: 'auto', side: 'layers', bar: {} }, S.touch || {}));
+  const T = () => (S.touch = Object.assign({ mode: 'auto', view: 'simple', tl: 'tl', pins: [], hide: [], pick: {}, pen: 'auto', side: 'layers', bar: {} }, S.touch || {}));
   const url = new URLSearchParams(location.search).get('touch');
   const coarse = () => matchMedia('(pointer: coarse)').matches;
   /** The five buttons of the floating tool bar: each one holds a group of tools (tap: use it; tap again or hold: pick the tool inside). */
@@ -23,7 +23,7 @@
     { id: 'shape', label: 'Smooth, width and pull', tools: ['smooth', 'width', 'pull'] },
   ];
   const DRAW = new Set(['brush', 'fillbrush', 'pixel', 'pen', 'eraser', 'fill', 'gradient', 'smooth', 'width', 'pull']);
-  let penSeen = false, sideOpen = false, clean = false;
+  let penSeen = false, sideOpen = false, clean = false, vpPinned = false, vpDrag = null;
 
   const X = SB.tui = {
     GROUPS,
@@ -34,8 +34,8 @@
       const m = T().mode; return m === 'on' || (m === 'auto' && coarse());
     },
     on: () => !!(SB.layout && SB.layout.tui),
-    set(mode) { T().mode = mode; SB.prefs.save(); SB.layout.apply(); SB.invalidate(); },
-    toggle() { const v = !X.on(); X.set(v ? 'on' : (coarse() ? 'off' : 'auto')); SB.toast(v ? 'Touch studio: tools on the stage, frames below. Two-finger tap undoes.' : 'The full studio is back.'); },
+    set(mode) { T().mode = mode; SB.prefs.save(); SB.layout.apply(); SB.invalidate(); if (!X.on()) U.$$('.tui-coach').forEach(x => x.remove()); },
+    toggle() { const v = !X.on(); X.set(v ? 'on' : (coarse() ? 'off' : 'auto')); SB.toast(v ? 'Minimal view: tools on the stage, frames below. Two-finger tap undoes.' : 'The normal view is back.'); },
     view: () => 'complex', // one view with everything (the Simple / Complex switch is gone: they differed little)
     setView(v) { T().view = v; SB.prefs.save(); SB.invalidate('transport', 'tui', 'inspector', 'top'); SB.toast(v === 'complex' ? 'Complex view: keyframes, every setting and the animation tools.' : 'Simple view: drawing, frames and layers.'); },
     landscape: () => innerWidth > innerHeight,
@@ -46,8 +46,23 @@
     sawPen() { if (!penSeen) { penSeen = true; if (X.on() && T().pen === 'auto') SB.toast('Pen found: the pen draws, fingers move and zoom the stage.'); } },
     fingerPans: () => X.on() && X.penOnly() && DRAW.has(S.tool),
     isClean: () => clean,
-    /** Everything but the drawing hides (four-finger tap, or F). */
-    toggleClean(v = !clean) { clean = v; app().classList.toggle('tui-clean', v); requestAnimationFrame(() => SB.view.fit()); if (v) SB.toast('Tap with four fingers (or the eye) to bring the tools back.'); },
+    /** The view: 'normal' (the full studio), 'minimal' (tools on the stage, frames below) or 'big' (Big canvas). */
+    viewMode: () => clean ? 'big' : X.on() ? 'minimal' : 'normal',
+    setViewMode(v) {
+      if (v === 'normal') { if (clean) X.toggleClean(false); X.set('off'); U.$$('.tui-coach').forEach(x => x.remove()); return; } // its help card belongs to the minimal view
+      if (!X.on()) { const v2 = T(); v2.tl = 'tl'; app().dataset.tuitl = 'tl'; X.set('on'); } // switching in: the timeline first
+      if ((v === 'big') !== clean) requestAnimationFrame(() => X.toggleClean(v === 'big'));
+    },
+    /** The view chip in the top bar, beside the Made for chip: Normal, Minimal, Big canvas. */
+    viewChip(short) {
+      const V = [['normal', 'viewNormal', 'Normal', 'Every panel: tools, timeline, layers and settings'], ['minimal', 'viewMin', 'Minimal', 'Tools on the stage, frames below: for phones, tablets or a calm screen'], ['big', 'viewBig', 'Big canvas', 'The drawing fills the screen; the timeline is a small player at the bottom (F)']];
+      const cur = V.find(x => x[0] === X.viewMode()) || V[0];
+      return h('button.tgt-chip.view-chip', { type: 'button', title: `View: ${cur[2]}. Click to change.`, 'aria-label': `View: ${cur[2]}`, html: SB.icon(cur[1]) + (short ? '' : `<span>${cur[2]}</span>`) + SB.icon('down', 'dd'),
+        onclick: e => { const r = e.currentTarget.getBoundingClientRect(); SB.menu.open(r.left, r.bottom + 4, [{ head: 'View' }, ...V.map(([k, ic, label, tip]) => ({ label: (k === cur[0] ? '✓ ' : '') + label, icon: ic, title: tip, run: () => X.setViewMode(k) }))]); } });
+    },
+    /** Big canvas (four-finger tap, or F): the drawing fills the screen; the tools still float on it (as in the touch studio),
+        and the timeline is a small video player at the bottom that shows while you hover its arrow (click the arrow to keep it). */
+    toggleClean(v = !clean) { clean = v; app().classList.toggle('tui-clean', v); vpPinned = false; openClean(false); SB.invalidate('tui'); requestAnimationFrame(() => SB.view.fit()); if (v) SB.toast('Big canvas: hover the arrow at the bottom for the timeline (click the arrow to keep it open). The eye, top right, brings the panels back.'); },
   };
 
   // ---------- elements of their own: the bottom bar, the side panel and the floating tool bar
@@ -60,8 +75,20 @@
       h('div.tui-side-body', { id: 'tuiSideBody' }, h('div.tui-layers', { id: 'tuiLayers' }))));
     U.$('#stageWrap').appendChild(h('div.tui-tools', { id: 'tuiTools', role: 'toolbar', 'aria-label': 'Tools', oncontextmenu: e => { e.preventDefault(); e.stopPropagation(); } }));
     U.$('#stageWrap').appendChild(h('button.tui-keychip', { type: 'button', id: 'tuiKeysChip', hidden: true, title: 'Keys on: tap to let go', onclick: () => { ['shift', 'alt', 'ctrl'].forEach(k => { VK[k] = 0; }); VK.held = false; vkSync(); } }));
-    U.$('#stageWrap').appendChild(h('button.tui-unhide', { type: 'button', id: 'tuiUnhide', title: 'Show the tools', 'aria-label': 'Show the tools', html: SB.icon('eye'), onclick: () => X.toggleClean(false) }));
+    U.$('#stageWrap').appendChild(h('button.tui-unhide', { type: 'button', id: 'tuiUnhide', title: 'Leave Big canvas: the panels come back', 'aria-label': 'Leave Big canvas', html: SB.icon('eye'), onclick: () => X.toggleClean(false) }));
+    // Big canvas: the timeline as a small video player at the bottom. Hovering its arrow shows it and it goes when the pointer
+    // leaves; a click on the arrow keeps it on screen, another click hides it again.
+    const cbar = h('div.tui-cleanbar', { id: 'tuiCleanBar' },
+      h('button.tui-cleantab', { type: 'button', id: 'tuiCleanTab', title: 'Timeline: hover to show it, click to keep it open (click again to hide it)', 'aria-label': 'Show or hide the timeline', html: SB.icon('up') }),
+      h('div.tui-cleanbody', { id: 'tuiCleanBody' }));
+    U.$('#stageWrap').appendChild(cbar);
+    const tab = cbar.querySelector('#tuiCleanTab'), body = cbar.querySelector('#tuiCleanBody');
+    tab.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !vpPinned) openClean(true); });
+    tab.addEventListener('click', () => { vpPinned = !vpPinned; openClean(vpPinned); cbar.classList.toggle('pinned', vpPinned); });
+    const leave = e => { if (e.pointerType !== 'mouse') return; setTimeout(() => { if (vpPinned || vpDrag || SB.popover.isOpen() || tab.matches(':hover') || body.matches(':hover')) return; openClean(false); }, 120); };
+    tab.addEventListener('pointerleave', leave); body.addEventListener('pointerleave', leave);
     new ResizeObserver(() => placeBar()).observe(U.$('#stageWrap'));
+    let lastTlW = 0; new ResizeObserver(es => { const w = es[0].contentRect.width; if (X.on() && T().tl === 'tl' && Math.abs(w - lastTlW) > 8) { lastTlW = w; SB.timeline.autoZoom(true); } }).observe(U.$('#tl')); // the timeline fits the width on a small screen (and when it changes)
     // tapping the frame shown again opens its menu (copy, paste, duplicate…), like FlipaClip
     const fb = U.$('#framesBar'); let wasOn = null;
     fb.addEventListener('pointerdown', e => { const b = X.on() && e.target.closest('.th[data-fi]'); wasOn = b && b.classList.contains('on') ? b : null; }, true);
@@ -69,7 +96,8 @@
     // tap a layer's name in the timeline rows to pick the layer you work on (and add layers) — the dropdown moved here from the bar.
     // Handled on pointerdown (capture) so the timeline doesn't grab the tap to select or drag the row.
     const tl = U.$('#tl'); if (tl) tl.addEventListener('pointerdown', e => {
-      if (!X.on()) return; const nm = e.target.closest('.tl-head .nm'), row = nm && nm.closest('.tl-row[data-id]:not(.sub):not(.subh)');
+      if (!X.on() || !X.oneTl()) return; // only in "one timeline at a time": otherwise the rows are all there, tap one to select it as usual
+      const nm = e.target.closest('.tl-head .nm'), row = nm && nm.closest('.tl-row[data-id]:not(.sub):not(.subh)');
       if (!row || e.target.closest('.ib,input')) return; e.stopImmediatePropagation(); e.preventDefault();
       const x0 = e.clientX, y0 = e.clientY, id = e.pointerId; let moved = false;
       const mv = ev => { if (ev.pointerId === id && Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8) moved = true; };
@@ -159,8 +187,10 @@
   // ---------- top bar
   X.top = (left, right) => {
     const land = X.landscape();
-    left.replaceChildren(...(land ? actions(false) : []));
-    right.replaceChildren(...[SB.targets ? SB.targets.chip(true) : null].filter(Boolean), W.iconBtn('layers', 'Layers and settings', () => X.side(), sideOpen ? 'on' : ''), W.iconBtn('gear', 'Settings', () => SB.settings.open()));
+    // snap and guides: a switch on the top bar, lit when on (like the normal view's)
+    const snap = h('button.ib.snapbtn' + (S.snap ? '.on' : ''), { type: 'button', title: `Snap and guides: ${S.snap ? 'on' : 'off'}`, 'aria-label': 'Snap and guides', 'aria-pressed': String(!!S.snap), html: SB.icon('magnet'), onclick: () => { SB.snapToggle(); SB.invalidate('top'); } });
+    left.replaceChildren(...(land ? actions(false) : []), snap);
+    right.replaceChildren(...[SB.targets ? SB.targets.chip(true) : null, X.viewChip(true)].filter(Boolean), W.iconBtn('layers', 'Layers and settings', () => X.side(), sideOpen ? 'on' : ''), W.iconBtn('gear', 'Settings', () => SB.settings.open()));
   };
 
   // ---------- timeline bar: play, frames, onion skin, + frame, and the switch between the frame strip and the timeline
@@ -171,15 +201,27 @@
     const play = h('button.play', { type: 'button', id: 'btnPlay', title: 'Play / pause (Space)', 'aria-label': S.playing ? 'Pause' : 'Play', html: SB.icon(S.playing ? 'pause' : 'play'), onclick: SB.time.toggle });
     const tc = h('span.tc', { id: 'tc', title: 'Length and frame rate: tap to change', onclick: () => SB.settings.open('project') });
     const narrow = t.clientWidth < 560 || innerWidth < 560;
-    const mode = W.seg(T().tl, [['frames', narrow ? 'frames' : 'Frames', 'Frames: the drawings of the selected layer'], ['tl', narrow ? 'rows' : 'Timeline', 'Timeline: every layer, keyframes and clips']], v => { T().tl = v; SB.prefs.save(); app().dataset.tuitl = v; SB.invalidate('transport', 'frames', 'timeline'); requestAnimationFrame(() => SB.view.fit()); }); mode.classList.add('ftl');
+    // zoom out and in, at the right: the timeline in the timeline view, the frame pictures in the frames view
+    const zoom = h('span.tui-zoom', null, W.iconBtn('zoomOut', tlv ? 'Zoom the timeline out' : 'Smaller frame pictures', () => zoomBy(0.8)), W.iconBtn('zoom', tlv ? 'Zoom the timeline in' : 'Bigger frame pictures', () => zoomBy(1.25)));
     const back = W.iconBtn('left', tlv || !fr ? 'Back one frame' : 'Previous drawing', step(-1)), fwd = W.iconBtn('right', tlv || !fr ? 'Forward one frame' : 'Next drawing', step(1));
     const items = tlItems(o, fr, tlv), pins = tlPins(), inBar = items.filter(it => pins.includes(it.id)).map(it => it.make()).filter(Boolean);
     const tm = W.iconBtn('more', 'More timeline tools: seconds or frames, how frames play, cut, loop, record, keyframe tools… ✓ puts one in the bar', e => tlMore(e.currentTarget, o, fr, tlv), ''); tm.classList.add('tui-tlmore');
     const start = inBar.find(el => el.dataset.tlid === 'start'), rest = inBar.filter(el => el !== start);
-    t.replaceChildren(...[h('span.tui-tp', null, start || null, play, back, fwd, tc), h('span.vsep'), tlv ? null : layerChip(o), h('span.tui-anim', null, ...rest), h('span.spacer'), mode, tm].filter(Boolean));
+    t.replaceChildren(...[h('span.tui-tp', null, start || null, play, back, fwd, tc), h('span.vsep'), tlv ? null : layerChip(o), h('span.tui-anim', null, ...rest), h('span.spacer'), zoom, tm].filter(Boolean)); fz();
   };
+  /** The switch between the frames of the selected layer and the timeline of every layer (in the timeline bar's ⋯; ✓ puts it in the bar). */
+  function viewSeg() {
+    const narrow = innerWidth < 560, mode = W.seg(T().tl, [['frames', narrow ? 'frames' : 'Frames', 'Frames: the drawings of the selected layer'], ['tl', narrow ? 'rows' : 'Timeline', 'Timeline: every layer, keyframes and clips']], v => { T().tl = v; SB.prefs.save(); app().dataset.tuitl = v; SB.invalidate('transport', 'frames', 'timeline'); requestAnimationFrame(() => { SB.view.fit(); if (v === 'tl') SB.timeline.autoZoom(); }); });
+    mode.classList.add('ftl'); return mode;
+  }
+  /** How big the frame pictures are in the frames view (T().fz, 0.6 to 2). */
+  const fz = () => { const a = app(); if (a) a.style.setProperty('--tui-fz', String(T().fz || 1)); };
+  function zoomBy(k) {
+    if (T().tl === 'tl') { SB.timeline.zoom(S.zoom * k, true); return; }
+    const v = U.clamp(Math.round((T().fz || 1) * k * 100) / 100, 0.6, 2); T().fz = v; SB.prefs.save(); fz(); // (T() makes a new object: read first, then set)
+  }
   // ---------- the layer picker (like FlipaClip's): the active layer above the frames; tap for every layer, + for a new one
-  const typeIcon = o => (SB.types.get(o.type) || {}).icon || 'layers';
+  const typeIcon = o => SB.layerIcon(o);
   function layerChip(o) {
     const chip = h('button.tui-layer', { type: 'button', title: 'The layer you work on: tap to pick another', 'aria-label': `Layer: ${o ? o.name : 'none'}. Tap to pick another`, onclick: e => layerList(e.currentTarget) },
       h('span.tl-ic', { html: SB.icon(o ? typeIcon(o) : 'layers'), style: o && o.tlColor ? { color: o.tlColor } : null }), h('span.tl-nm', null, o ? o.name : 'No layer'), h('span.tl-dd', { html: SB.icon('down') }));
@@ -205,8 +247,91 @@
       h('div.row.btns', null, W.btn('New layer', () => newLayer(btn), { cls: 'sm', icon: 'plus' }))), { side: 'top' });
     const on = body.querySelector('.tui-lrow.on'); if (on) on.scrollIntoView({ block: 'nearest' });
   }
+  // ---------- Big canvas: the timeline as a small video player (layer, play controls, and a line to scrub with its keys on it)
+  function openClean(v) { const cb = U.$('#tuiCleanBar'); if (!cb) return; cb.classList.toggle('open', !!v); cb.classList.toggle('pinned', vpPinned); if (v) renderCleanBar(); }
+  function cleanIsOpen() { const cb = U.$('#tuiCleanBar'); return !!(cb && cb.classList.contains('open')); }
+  function cleanMore(btn) {
+    const it = (icon, label, run, on) => h('button.vl-item' + (on ? '.on' : ''), { type: 'button', html: SB.icon(icon) + `<span>${U.esc(label)}</span>`, onclick: () => { SB.popover.close(); run(); renderCleanBar(); } });
+    const p = S.project, rates = [...new Set([8, 12, 15, 24, 25, 30, 60, p.fps])].sort((a, b) => a - b);
+    const fps = W.select(String(p.fps), rates.map(f => [String(f), `${f} fps`]), v => { const f = U.clamp(Math.round(+v || p.fps), 1, 240); if (f === p.fps) return; p.fps = f; SB.commit(); SB.time.set(S.time); SB.invalidate('timeline', 'transport', 'frames'); renderCleanBar(); SB.toast(`Frame rate: ${f} fps.`); }, 'Frame rate');
+    SB.popover(btn, h('div.tui-vlist', null, h('div.pop-head', null, 'Timeline'),
+      h('label.vl-row', { title: 'Frames a second of this screen (Screen settings has the same)' }, h('span', { html: SB.icon('clock') }), h('span.vl-lbl', null, 'Frame rate'), fps),
+      it('loop', 'Loop playback', () => { S.loop = !S.loop; SB.invalidate('transport'); }, S.loop),
+      it('onion', 'Onion skin', () => { S.onion = !S.onion; SB.invalidate('transport', 'frames'); SB.dirty(); }, S.onion),
+      it('frames', S.tlFrames ? 'Count in seconds' : 'Count in frames', () => { S.tlFrames = !S.tlFrames; if (S.tlFrames) SB.time.set(S.time); SB.prefs.save(); SB.invalidate('transport', 'timeline'); SB.emit('time'); }),
+      it('keyPrev', 'Previous keyframe', () => SB.ops.goKey(-1)),
+      it('keyNext', 'Next keyframe', () => SB.ops.goKey(1)),
+      it('eye', 'Leave Big canvas', () => X.toggleClean(false))), { side: 'top', cls: 'tui-vpop' });
+  }
+  /** Main time ↔ a spot on the line (0…1). */
+  const vpRange = () => { const [a, b] = SB.time.range(); return [a, Math.max(a + 1e-3, b)]; };
+  const vpAt = (line, x) => { const r = line.getBoundingClientRect(), [a, b] = vpRange(); return a + U.clamp((x - r.left) / Math.max(1, r.width), 0, 1) * (b - a); };
+  const vpPct = t => { const [a, b] = vpRange(); return U.clamp((t - a) / (b - a), 0, 1) * 100 + '%'; };
+  const vpLabel = t => S.tlFrames ? `${SB.time.frameNo(t)}<small> / ${Math.max(1, Math.round(vpRange()[1] * S.project.fps))}</small>` : `${U.fmtTime(t)}<small> / ${U.fmtTime(vpRange()[1])}</small>`;
+  /** The selected layer's keyframe times on the line: [{ lt, t, frame }] (frame: only a drawing-frame key there). */
+  function vpKeys(o) {
+    if (!o || !o.tracks) return []; const out = [], [a, b] = vpRange();
+    for (const lt of TR.times(o)) { const t = tree.mainAt(o, lt); if (t < a - 1e-4 || t > b + 1e-4) continue; const ids = TR.keysAt(o, lt).map(([, id]) => id); out.push({ lt, t, frame: ids.length > 0 && ids.every(id => id === 'frame') }); }
+    return out;
+  }
+  /** Scrub: press anywhere on the line and drag the playhead. */
+  function vpScrub(line, e) {
+    if (e.button > 0) return; e.preventDefault(); SB.time.pause(); line.setPointerCapture(e.pointerId); vpDrag = { kind: 'scrub' };
+    const go = ev => { SB.time.set(SB.time.q(vpAt(line, ev.clientX))); updateVp(); };
+    const up = () => { line.removeEventListener('pointermove', go); line.removeEventListener('pointerup', up); line.removeEventListener('pointercancel', up); vpDrag = null; renderCleanBar(); };
+    go(e); line.addEventListener('pointermove', go); line.addEventListener('pointerup', up); line.addEventListener('pointercancel', up);
+  }
+  /** Drag a key (or a drawing frame's key) along the line to move it in time, like on the timeline; a click goes to it. */
+  function vpMoveKey(line, mk, o, k, e) {
+    if (e.button > 0) return; e.preventDefault(); e.stopPropagation(); if (tree.locked(o)) return SB.toast(`${o.name} is locked.`);
+    line.setPointerCapture(e.pointerId); const keys = TR.keysAt(o, k.lt).map(([key]) => key), fps = S.project.fps, x0 = e.clientX, t0 = vpAt(line, x0), max = Math.max(0, (o.dur || S.project.duration) - 1e-3);
+    let moved = false, lt = k.lt; vpDrag = { kind: 'key' }; mk.classList.add('drag');
+    const mv = ev => { if (!moved && Math.abs(ev.clientX - x0) < 3) return; moved = true; lt = U.clamp(Math.round((k.lt + vpAt(line, ev.clientX) - t0) * fps) / fps, 0, max);
+      keys.forEach(key => key.t = U.r3(lt)); mk.style.left = vpPct(tree.mainAt(o, lt)); mk.title = `Keyframe at ${S.tlFrames ? 'frame ' + SB.time.frameNo(tree.mainAt(o, lt)) : U.r2(tree.mainAt(o, lt)) + 's'}`; SB.bump(); };
+    const up = () => { line.removeEventListener('pointermove', mv); line.removeEventListener('pointerup', up); line.removeEventListener('pointercancel', up); vpDrag = null; mk.classList.remove('drag');
+      if (moved) { TR.tidy(o); SB.commit(); SB.invalidate('timeline', 'frames'); } else tree.goLocal(o, k.lt + 0.0001); renderCleanBar(); };
+    line.addEventListener('pointermove', mv); line.addEventListener('pointerup', up); line.addEventListener('pointercancel', up);
+  }
+  /** Is there a drawing-frame keyframe at the playhead on o? (Then + can't add a new frame there.) */
+  const frameKeyHere = o => !!(o && o.tracks && TR.keyAt(o.tracks.frame, tree.localTime(o)));
+  /** Just the playhead and the time (while it plays or scrubs), without rebuilding the bar. */
+  function updateVp() {
+    const body = U.$('#tuiCleanBody'); if (!body) return; const head = body.querySelector('.tui-vp-head'), fill = body.querySelector('.tui-vp-fill'), tc = body.querySelector('.tui-vp-time'), pl = body.querySelector('.tui-vp-play');
+    if (head) head.style.left = vpPct(S.time); if (fill) fill.style.width = vpPct(S.time); if (tc) tc.innerHTML = vpLabel(S.time);
+    if (pl && pl._playing !== S.playing) { pl._playing = S.playing; pl.innerHTML = SB.icon(S.playing ? 'pause' : 'play'); pl.title = S.playing ? 'Pause' : 'Play'; }
+    const add = body.querySelector('.tui-vp-add'), o = tree.sel(); if (add && add._fr) { const busy = frameKeyHere(o); add.classList.toggle('off', busy); add.setAttribute('aria-disabled', String(busy)); add.dataset.tip = busy ? 'A frame keyframe is already here: move the playhead to add a new frame' : 'Add a new drawing frame here: a new frame in its frame library, keyed at the playhead'; add.removeAttribute('title'); }
+  }
+  function renderCleanBar() {
+    const body = U.$('#tuiCleanBody'); if (!body || !clean || vpDrag) return;
+    const o = tree.sel(), fr = hasFrames(o) && o.type !== 'shape';
+    const cib = (icon, label, run, on) => W.iconBtn(icon, label, run, 'tui-cib' + (on ? ' on' : ''));
+    const play = cib(S.playing ? 'pause' : 'play', S.playing ? 'Pause' : 'Play', () => SB.time.toggle()); play.classList.add('tui-vp-play'); play._playing = S.playing;
+    // the line: the playhead you drag, and the selected layer's keys (drag one to move it in time)
+    const line = h('div.tui-vp-line', { title: 'Drag to move through the animation' }, h('div.tui-vp-fill'));
+    for (const k of vpKeys(o)) { const mk = h('span.tui-vp-key', { title: `${k.frame ? 'Drawing frame' : 'Keyframe'} at ${S.tlFrames ? 'frame ' + SB.time.frameNo(k.t) : U.r2(k.t) + 's'}: drag to move it, click to go there`, style: { left: vpPct(k.t) } }); mk.addEventListener('pointerdown', e => vpMoveKey(line, mk, o, k, e)); line.appendChild(mk); }
+    line.appendChild(h('span.tui-vp-head')); line.addEventListener('pointerdown', e => { if (!e.target.closest('.tui-vp-key')) vpScrub(line, e); });
+    const add = cib('plus', fr ? 'Add a new drawing frame here: a new frame in its frame library, keyed at the playhead' : o ? 'Add a keyframe here (at the playhead)' : 'Select a layer first', () => {
+      if (!o) return SB.toast('Select a layer first: tap the layer name.');
+      if (fr) { if (frameKeyHere(o)) return SB.toast('There is already a frame keyframe here: draw on it, or move the playhead to add a new frame.'); SB.frames.blankKey(o); }
+      else SB.ops.addKey();
+      renderCleanBar(); });
+    add.classList.add('tui-vp-add'); add._fr = fr;
+    body.replaceChildren(
+      h('div.tui-vp-row', null,
+        layerChip(o),
+        h('div.tui-ctl', null,
+          cib('left', 'Back one frame', () => SB.time.step(-1)), play, cib('right', 'Forward one frame', () => SB.time.step(1)),
+          h('span.vsep'),
+          cib('key', 'Add a keyframe at the playhead', () => { SB.ops.addKey(); renderCleanBar(); }),
+          cib('autokey', S.autoKey ? 'Auto key is on: every change adds a keyframe' : 'Auto key is off', () => { S.autoKey = !S.autoKey; SB.invalidate('transport', 'frames'); renderCleanBar(); }, S.autoKey),
+          cib('more', 'More', e => cleanMore(e.currentTarget)))),
+      h('div.tui-vp-track', null, h('span.tui-vp-time'), line, add));
+    updateVp();
+  }
+  ['commit', 'restore', 'select', 'frames'].forEach(ev => SB.on(ev, () => { if (cleanIsOpen()) renderCleanBar(); }));
+  ['time', 'play'].forEach(ev => SB.on(ev, () => { if (cleanIsOpen()) updateVp(); }));
   /** What the timeline bar can show besides play, the arrows, the time and the view switch: [{ id, label, make }] (make() → a new control, or null when it does not apply now). */
-  const TL_PINS = ['start', 'onion', 'pm', 'key', 'auto', 'action']; // pm: how the selected drawing's frames play (Frame library, Loop…), in both views
+  const TL_PINS = ['start', 'onion', 'pm', 'key', 'auto', 'onetl', 'action']; /* 'tlview' (Frames or timeline) stays in ⋯ until ✓ puts it here */ // pm: how the selected drawing's frames play (Frame library, Loop…), in both views
   const tlPins = () => Array.isArray(T().tlbar) ? T().tlbar.filter(id => id !== 'add') : TL_PINS; // the old + Frame button is gone (the + after the frames adds one)
   function tlItems(o, fr, tlv) {
     const B = id => SB.shell && SB.shell.barButton ? SB.shell.barButton(id) : null, tag = (id, el) => { if (el) el.dataset.tlid = id; return el; };
@@ -217,11 +342,14 @@
       it('key', 'Add a keyframe', () => W.btn('Key', () => SB.ops.addKey(), { cls: 'sm', icon: 'key', title: `Add a keyframe at the playhead for the selected layer (${SB.keys.label('key')})` })),
       it('auto', 'Auto key', () => W.btn('Auto key', () => { S.autoKey = !S.autoKey; SB.invalidate('transport', 'frames'); SB.toast(S.autoKey ? 'Auto key on: moving, turning or sizing a layer adds a keyframe at the playhead.' : 'Auto key off.'); }, { cls: 'sm' + (S.autoKey ? ' on' : ''), icon: 'autokey', title: S.autoKey ? 'Auto key is on: every change adds a keyframe' : 'Auto key is off: tap so every change adds a keyframe' })),
       it('action', 'Actions', () => B('action')),
+      // one layer at a time in the timeline (on), or every layer like the normal view (off)
+      it('onetl', 'One layer at a time', () => { if (!tlv) return null; const on = X.oneTl(); return W.btn('One layer', () => { T().oneTl = on ? 'off' : 'on'; SB.prefs.save(); SB.invalidate('timeline', 'transport'); SB.toast(on ? 'The timeline shows every layer.' : 'The timeline shows one layer at a time: tap its name to pick another.'); }, { cls: 'sm' + (on ? ' on' : ''), icon: 'layers', title: on ? 'One layer at a time is on: tap to see every layer' : 'Every layer shows: tap to see one layer at a time' }); }),
       // the timeline counts seconds or frames (the playhead and keys then stop on whole frames)
       it('unit', 'Count in', () => { if (!tlv) return null; const u = W.seg(S.tlFrames ? 'f' : 's', [['s', 'Seconds', 'The timeline counts seconds'], ['f', 'Frames', 'The timeline counts frames: the playhead, keyframes and clips stop on whole frames']], v => { S.tlFrames = v === 'f'; if (S.tlFrames) SB.time.set(S.time); SB.prefs.save(); SB.invalidate('transport', 'timeline'); SB.emit('time'); }); u.classList.add('tui-unit'); return u; }),
       it('pm', 'Frames play', () => { if (!fr || (o.type === 'shape' && o.frames.length < 2)) return null; /* a plain shape has nothing to play */ const pm = W.select(o.play || 'loop', SB.PLAY_MODES, v => { o.play = v; if (v === 'library') o.frame = SB.frames.currentIndex(o); SB.commit(); }, 'How the drawing’s frames play: Hold (a Frame key picks each one), Loop, Play once or Ping-pong'); pm.classList.add('tui-pm'); return pm; }),
+      it('tlview', 'Frames or timeline', () => viewSeg()), // off the bar at first: in ⋯ (✓ puts it in the bar)
       it('ftools', 'Frame tools', () => fr && !tlv ? W.iconBtn('more', 'Frame tools: how the frames play, duplicate, delete, next drawing', () => { app().classList.toggle('tui-fbtools'); SB.invalidate('transport'); requestAnimationFrame(() => SB.view.fit()); }, app().classList.contains('tui-fbtools') ? 'on' : '') : null),
-      ...[['split', 'Cut tool'], ['interactive', 'Interactions'], ['prevkey', 'Previous keyframe'], ['nextkey', 'Next keyframe'], ['blankkey', 'Blank keyframe'], ['loop', 'Loop playback'], ['rec', 'Record motion'], ['shot', 'Make a shot'], ['rows', 'Animation rows of every layer'], ['filter', 'Only animated properties'], ['keysnap', 'Snap keyframes'], ['zoom', 'Zoom the timeline']]
+      ...[['split', 'Cut tool'], ['interactive', 'Interactions'], ['prevkey', 'Previous keyframe'], ['nextkey', 'Next keyframe'], ['loop', 'Loop playback'], ['rec', 'Record motion'], ['shot', 'Make a shot'], ['rows', 'Open animation properties'], ['filter', 'Only animated properties'], ['keysnap', 'Snap keyframes'], ['zoom', 'Zoom the timeline']]
         .map(([id, label]) => it(id, label, () => id === 'zoom' && !tlv ? null : B(id))),
     ];
   }
@@ -230,10 +358,13 @@
   /** ⋯ in the timeline bar: every tool it can show, each with its name. ✓ = it is in the bar (tap to take it out), + puts it there. */
   function tlMore(btn, o, fr, tlv) {
     const body = h('div.tlm-body');
+    let rt = 0; const refill = () => { clearTimeout(rt); rt = setTimeout(() => { if (body.isConnected) fill(); }, 40); };
     const fill = () => {
       const pins = tlPins();
       body.replaceChildren(...tlItems(o, fr, tlv).map(it => {
         const el = it.make(); if (!el) return null; const on = pins.includes(it.id);
+        // after a tap or a change, draw the menu again so its switches show what they are now (on or off)
+        if (!el.matches('select')) el.addEventListener('click', refill); el.addEventListener('change', refill);
         const pin = h('button.tlm-pin' + (on ? '.on' : ''), { type: 'button', title: on ? 'In the bar: tap to take it out' : 'Put it in the bar', 'aria-label': on ? `Take ${it.label} out of the bar` : `Put ${it.label} in the bar`, 'aria-pressed': String(on), html: SB.icon(on ? 'check' : 'plus'),
           onclick: e => { e.stopPropagation(); const p = tlPins(); T().tlbar = on ? p.filter(x => x !== it.id) : [...p, it.id]; SB.prefs.save(); SB.invalidate('transport'); fill(); } });
         if (el.matches('.seg, select, .tui-pm, .sel')) return h('div.tlm-row.tlm-wide', null, h('span.tlm-lbl', null, it.label), el, pin);
@@ -258,7 +389,7 @@
   }
   const allowed = t => !(t.feature && SB.targets && !SB.targets.allows(t.feature));
   function groupPop(btn, g) {
-    const list = h('div.pop-list.toolgrp.tui-grp', null, h('div.pop-head', null, g.label), shown(g).map(tool).filter(Boolean).map(t => h('button' + (S.tool === t.id ? '.on' : ''), { type: 'button', disabled: !allowed(t), html: SB.icon(t.icon) + `<span>${U.esc(t.label)}</span>`,
+    const list = h('div.pop-list.toolgrp.tui-grp', null, h('div.pop-head', null, g.label), shown(g).map(tool).filter(Boolean).sort(byName).map(t => h('button' + (S.tool === t.id ? '.on' : ''), { type: 'button', disabled: !allowed(t), html: SB.icon(t.icon) + `<span>${U.esc(t.label)}</span>`,
       onclick: () => { SB.popover.close(); T().pick[g.id] = t.id; SB.prefs.save(); SB.tool.set(t.id); SB.invalidate('tui'); } })));
     SB.popover(btn, list, { side: barDir() === 'v' ? 'right' : 'top' });
   }
@@ -273,13 +404,14 @@
       a('shape', 'add', 'shape', 'Shape', b => SB.add.shapeMenu(b)), a('particles', 'add', 'particles', 'Particles', b => SB.add.particlesMenu(b)), a('import', 'add', 'import', 'Import', b => SB.add.importMenu(b)), a('voice', 'add', 'mic', 'Record voice', () => SB.voice.start()),
       t('bone', 'anim'), a('human', 'anim', 'rig', 'Human skeleton', () => SB.rigUI && SB.rigUI.addHuman(null)), a('ctrl', 'anim', 'ctrl', 'Controller', () => { const c = SB.controls.make(null); tree.select([c.id]); SB.commit(); }), a('tlctrl', 'anim', 'ctrltl', 'Timeline controller', () => SB.controls.makeTl()),
       SB.add.warp ? a('warp', 'anim', 'warp', 'Warp grid', () => SB.add.warp(sel())) : null, a('key', 'anim', 'key', 'Add keyframe', () => SB.ops.addKey()), a('autokey', 'anim', 'autokey', 'Auto key', () => { S.autoKey = !S.autoKey; SB.invalidate('transport', 'tui'); }, () => S.autoKey),
-      a('record', 'anim', 'rec', 'Record motion', () => SB.record.start()), t('screen', 'anim'),
+      a('record', 'anim', 'rec', 'Record motion', () => SB.record.start()), t('screen', 'edit'), // screens: with select and edit
       a('onion', 'view', 'onion', 'Onion skin', () => { S.onion = !S.onion; SB.prefs.save(); SB.invalidate('frames', 'timeline', 'transport', 'tui'); SB.dirty(); }, () => !!S.onion),
-      a('fit', 'view', 'fit', 'Fit to screen', () => SB.view.reset()), a('hide', 'view', 'eyeOff', 'Hide the tools', () => X.toggleClean(true)), a('snap', 'view', 'magnet', 'Snap and guides', () => SB.snapToggle(), () => !!S.snap),
+      a('fit', 'view', 'fit', 'Fit to screen', () => SB.view.reset()), /* Big canvas is a view: the View button */ a('snap', 'view', 'magnet', 'Snap and guides', () => SB.snapToggle(), () => !!S.snap),
       a('tlframes', 'view', 'frames', 'Timeline in frames', () => { S.tlFrames = !S.tlFrames; if (S.tlFrames) SB.time.set(S.time); SB.prefs.save(); SB.invalidate('transport', 'timeline', 'tui'); SB.emit('time'); SB.toast(S.tlFrames ? 'The timeline counts frames.' : 'The timeline counts seconds.'); }, () => !!S.tlFrames),
       a('export', 'view', 'export', 'Export', () => SB.exporter.open()),
-    ].filter(Boolean);
+    ].filter(Boolean).sort(byName); // A to Z
   }
+  const byName = (a, b) => a.label.localeCompare(b.label);
   const CATS = [['all', 'All'], ['draw', 'Draw'], ['edit', 'Select and edit'], ['add', 'Add'], ['anim', 'Animate'], ['view', 'View']];
   /** ⋯: every tool and action, by category. Tap one to use it; the pin adds it to the tool bar (and takes it off). */
   X.allTools = () => {
@@ -383,7 +515,7 @@
       const more = W.iconBtn('more', 'More: order, rename, group…', e => { e.stopPropagation(); SB.menus.layer(o, e.currentTarget); }, 'sm');
       const r = h('div.tui-layer' + (on ? '.on' : '') + (visible(o) ? '' : '.off'), { role: 'button', tabindex: 0, style: { paddingLeft: 8 + depth * 16 + 'px' }, onclick: () => tree.select([o.id]) },
         k ? h('button.ib.sm.tui-twist', { type: 'button', 'aria-label': o._tuiOpen ? 'Close the group' : 'Open the group', html: SB.icon(o._tuiOpen ? 'down' : 'right'), onclick: e => { e.stopPropagation(); o._tuiOpen = !o._tuiOpen; renderLayers(); } }) : null,
-        h('span.tui-lic', { style: { '--c': `var(${def.color})` }, html: SB.icon(def.iconOf ? def.iconOf(o) : def.icon) }), h('span.tui-lname', null, o.name), eye, more);
+        h('span.tui-lic', { style: { '--c': `var(${def.color})` }, html: SB.icon(SB.layerIcon(o)) }), h('span.tui-lname', null, o.name), eye, more);
       rows.push(r); if (k && o._tuiOpen) k.forEach(c => row(c, depth + 1));
     };
     tree.rootList().forEach(o => row(o, 0));
@@ -395,9 +527,9 @@
   X.coach = (force) => {
     if (!X.on() || (T().coach && !force)) return; U.$$('.tui-coach').forEach(x => x.remove());
     const li = (icon, b, t) => h('li', null, h('span.tui-cic', { html: SB.icon(icon) }), h('span', null, h('b', null, b), ' ', t));
-    const card = h('div.tui-coach', { role: 'dialog', 'aria-label': 'How the touch studio works' }, h('b.tui-ctitle', null, 'Draw with your fingers or a pen'),
-      h('ul', null, li('brush', 'Tools:', 'tap one to use it, tap it again for the others. Drag the grip to move the bar.'), li('undo', 'Two fingers tap:', 'undo (hold to keep undoing). Three fingers: redo.'), li('zoom', 'Pinch:', 'zoom and move. Pinch in quickly: fit to the screen.'),
-        li('copy', 'Three fingers down:', 'cut, copy and paste.'), li('eyeOff', 'Four fingers tap:', 'hide everything but the drawing.'), li('more', '⋯ in the tool bar:', 'every tool; pin your favorites.')),
+    const card = h('div.tui-coach', { role: 'dialog', 'aria-label': 'How the minimal view works' }, h('b.tui-ctitle', null, 'Draw with your fingers or a pen'),
+      h('ul', null, li('undo', 'Two fingers tap:', 'undo (hold to keep undoing).'), li('redo', 'Three fingers tap:', 'redo.'), li('zoom', 'Pinch:', 'zoom and move. Pinch in quickly: fit to the screen.'),
+        li('copy', 'Three fingers swipe down:', 'cut, copy and paste.'), li('eyeOff', 'Four fingers tap:', 'Big canvas: the drawing fills the screen.')),
       W.btn('Got it', () => { T().coach = true; SB.prefs.save(); card.remove(); }, { cls: 'sm primary' }));
     U.$('#stageWrap').appendChild(card);
   };

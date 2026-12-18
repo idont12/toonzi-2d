@@ -197,6 +197,7 @@
     cancel() { const d = SB.tool.drag; if (d && d.cancel) d.cancel(); else if (d && d.moved) SB.revert(); S.guides = null; },
     hover(P, e) { const o = tree.sel(); const w = U.$('#stage'); if (SB.framebox.target()) { w.style.cursor = SB.framebox.cursor(P, e) || 'default'; return; } if (SB.groupBox.items()) { w.style.cursor = SB.groupBox.cursorOf(SB.groupBox.hit(e)) || 'default'; return; } if (editable(o)) { const hnd = handleAt(o, e); w.style.cursor = hnd === 'rotate' ? 'grab' : hnd === 'origin' ? 'move' : hnd ? 'nwse-resize' : 'default'; } },
     dbl(P, e) {
+      if (SB.warp && SB.warp.resting && SB.warp.resting(tree.sel())) return; // editing a line warp at rest: a double-click added a point
       if (SB.select.ctrlDbl && SB.select.ctrlDbl(P)) return; // a timeline controller: open its timeline
       const ph = SB.motionPath.hit(P), on = tree.sel() && scene.inside(tree.sel(), P); if (ph && (ph.kind !== 'line' || !on)) return SB.motionPath.dbl(ph, e);
       const sel = tree.sel(), hit = pick(P, false, true), top = scene.hit(P);
