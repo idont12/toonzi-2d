@@ -23,6 +23,7 @@
   if (SB.player) { // the exported web page: only the stage, playing the interactions
     const app = document.getElementById('app'); app.classList.add('player'); SB.view.reset();
     if (S.project.bg) app.style.setProperty('--player-bg', '#111');
+    if (window.SB_PLAYER && window.SB_PLAYER.clear) SB.playerClear = true; /* for OBS: only the animation, no background (js/ui/stage.js) */
     requestAnimationFrame(() => { SB.view.fit(); if (SB.ix) SB.ix.play(); else { S.loop = true; SB.time.play(); } });
     addEventListener('resize', () => SB.view.fit());
   }

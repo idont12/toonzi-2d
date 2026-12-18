@@ -320,7 +320,7 @@
     return { files, zip: files.length > 1, note: [engineNote('Rive', r.warnings), r.inputs.length ? `Triggers: ${r.inputs.join(', ')}.` : ''].filter(Boolean).join(' ') };
   }
   async function web(job, o, prog) {
-    const r = await SB.webpage.build({ title: S.project.name, prog });
+    const r = await SB.webpage.build({ title: S.project.name, prog, clear: !!o.webClear });
     return { files: [{ name: `${U.slug(o.base)}.html`, blob: new Blob([r.html], { type: 'text/html' }) }], note: `${Math.round(r.size / 1024)} KB: the player and the project in one page.` };
   }
   // engines that show drawings as pictures: a morph becomes in-between pictures (js/io/bake.js morphShown)
@@ -508,6 +508,8 @@
           vec ? W.row('', W.check(o.svgLoop !== false, 'Loop (play again and again)', v => { o.svgLoop = v; })) : null,
           o.kind === 'svgix' ? W.row('Starts', W.select(o.svgStart || 'click', [['click', 'When you click it'], ['hover', 'When you point at it']], v => { o.svgStart = v; }, 'When it starts')) : null,
           alphaOk && (o.kind === 'video' || isGif || o.kind === 'sheet' || o.kind === 'images' || o.kind === 'lottie' || vec) ? W.row('', W.check(video ? o.trV : o.trI, 'Transparent background', v => { if (video) o.trV = v; else o.trI = v; })) : null,
+          o.kind === 'web' ? W.row('', W.check(!!o.webClear, 'Transparent background (for OBS and streaming)', v => { o.webClear = v; })) : null,
+          o.kind === 'web' && o.webClear ? h('p.hint', null, 'Add the page to OBS as a Browser source (Local file), set the size to the project’s. Only your animation shows: no background, no page around it. Microphone actions need OBS started with --enable-media-stream; to press keys in OBS, right-click the source › Interact (gamepads work without it).') : null,
           o.kind === 'blender' ? W.row('', W.check(o.textures, 'Also save the pictures as PNG files', v => { o.textures = v; })) : null,
           o.kind === 'rive' ? W.row('', W.check(o.riveHtml !== false, 'Also save a web page that plays it (clicks, hovers and keys work)', v => { o.riveHtml = v; })) : null,
           o.kind === 'rive' && SB.interact ? h('div.row', null, W.btn('Edit interactions', () => { const m = U.$('#modal'); if (m._close) m._close(); SB.interact.open(); }, { cls: 'sm', icon: 'target', title: 'Opens Interactive mode: cards, arrows, clicks and hovers' }), h('span.hint', null, SB.interact.summary())) : null,

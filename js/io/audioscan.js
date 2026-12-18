@@ -210,5 +210,5 @@
     } else { t.play = 'library'; putKeys(t, 'frame', lt0, lt1, keys.map(k => ({ t: k.t, v: k.idx, e: 'hold' }))); }
     SB.commit(); return keys.length;
   }
-  SB.audioScan = { analyse, envelope, curve, BOTH, bake, lipSync, shapesOf, sources, srcName, span, BANDS, SHAPES, guessMouth, slotsOf, defaults, RATE };
+  SB.audioScan = { analyse, envelope, curve, BOTH, bake, lipSync, shapesOf, sources, srcName, span, BANDS, SHAPES, guessMouth, slotsOf, defaults, RATE, pick };
 })(window.SB);

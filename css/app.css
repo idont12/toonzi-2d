@@ -868,6 +868,19 @@ label.chk.off { opacity: .5; cursor: not-allowed; }
 .ix-rule.off { opacity: .55; } .ix-rule.bad { border-color: #E5484D; } .ix-rule.ran { box-shadow: inset 4px 0 0 #1FB57A; } .ix-rule.blocked { box-shadow: inset 4px 0 0 #F4A000; }
 .ix-rhead { display: flex; align-items: center; gap: 6px; } .ix-rhead b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .ix-rhead .chk { margin: 0; }
 .ix-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
+/* order and groups: drag a rule or a group by its handle */
+.ix-grip { flex: none; display: inline-grid; place-items: center; width: 18px; height: 24px; margin-left: -4px; color: var(--ink-2); cursor: grab; touch-action: none; border-radius: 5px; opacity: .7; } .ix-grip:hover { opacity: 1; background: var(--panel-2); } .ix-grip svg { width: 14px; height: 14px; }
+.ix-rule.dragging, .ix-group.dragging { opacity: .35; } .ix-rules.ordering, .ix-rules.ordering * { cursor: grabbing !important; user-select: none; }
+.ix-ph { min-height: 70px; border-radius: 12px; border: 2px dashed var(--brand); background: color-mix(in srgb, var(--brand) 8%, transparent); } .ix-ph.wide { grid-column: 1 / -1; min-height: 40px; }
+.ix-group { grid-column: 1 / -1; border-radius: 14px; border: 1.5px solid var(--line); background: color-mix(in srgb, var(--brand) 4%, var(--panel-2)); min-width: 0; }
+.ix-ghead { display: flex; align-items: center; gap: 6px; padding: 6px 8px; cursor: pointer; } .ix-ghead .chk { margin: 0; }
+.ix-caret { display: inline-grid; place-items: center; width: 16px; color: var(--ink-2); } .ix-caret svg { width: 14px; height: 14px; }
+.ix-gname { font: inherit; font-weight: 700; font-size: 13px; border: 1px solid transparent; background: transparent; color: var(--ink); border-radius: 6px; padding: 2px 6px; min-width: 60px; width: 14ch; } .ix-gname:hover, .ix-gname:focus { border-color: var(--line); background: var(--panel); }
+.ix-gcount { color: var(--ink-2); font-size: 11.5px; white-space: nowrap; }
+.ix-gbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; padding: 2px 10px 10px; min-height: 44px; align-content: start; }
+.ix-gempty { margin: 0; padding: 10px; font-size: 12px; color: var(--ink-2); font-style: italic; border: 1.5px dashed var(--line); border-radius: 10px; grid-column: 1 / -1; }
+.ix-keyf { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.ix-mouths .row > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ix-k { width: 36px; flex: none; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); }
 .ix-rules .ix-chip { position: static; transform: none; max-width: 100%; height: auto; min-height: 26px; white-space: normal; text-align: left; line-height: 1.25; padding: 3px 9px; }
 .ix-chip.when { background: color-mix(in srgb, var(--brand) 10%, var(--panel)); border-color: color-mix(in srgb, var(--brand) 35%, var(--line)); }

@@ -856,20 +856,20 @@
   }
   function layerMenus(o, items) {
     if (o.type === 'rig') return [{ label: 'Reset rig', icon: 'rig', run: () => resetRig(o) }];
-    if (o.type === 'warp') return null;
     if (o.type === 'null' || !SB.types.get(o.type).visual) return null;
     items = items.filter(x => x.type !== 'null' && x.type !== 'rig' && SB.types.get(x.type).visual); const many = items.length > 1;
+    const wonly = items.every(x => x.type === 'warp'); /* warps: controllers, follow and bones (no toggles, frames or physics: they draw nothing) */
     const toggles = tree.all().filter(c => c.type === 'null' && c.toggle);
     const ctrl = { label: 'Controller', sub: [
-      many ? { label: `Make a toggle controller (${items.length} layers, one point each)`, run: () => makeToggle(items) } : null,
+      many && !wonly ? { label: `Make a toggle controller (${items.length} layers, one point each)`, run: () => makeToggle(items) } : null,
       !many && hasFrames(o) ? { label: `Make a frame switch controller (${o.frames.length} frames, one point each)`, run: () => makeFrameSwitch(o) } : null,
-      ...toggles.map(c => ({ label: `Add to the toggle “${c.name}”`, run: () => { items.forEach(x => { if (!c.toggle.includes(x.id)) c.toggle.push(x.id); }); rebuildToggle(c); SB.commit(); SB.toast(`${c.name} has ${c.toggle.length} points.`); } })),
-      SB.targets && SB.targets.get() === 'web' ? { label: many ? 'Make them controllers' : 'Make it a controller', run: () => ctrlFromLayer(items) } : null, // only on Interactive screens: a layer the viewer drags
+      ...(wonly ? [] : toggles).map(c => ({ label: `Add to the toggle “${c.name}”`, run: () => { items.forEach(x => { if (!c.toggle.includes(x.id)) c.toggle.push(x.id); }); rebuildToggle(c); SB.commit(); SB.toast(`${c.name} has ${c.toggle.length} points.`); } })),
+      SB.targets && SB.targets.get() === 'web' && !wonly ? { label: many ? 'Make them controllers' : 'Make it a controller', run: () => ctrlFromLayer(items) } : null, // only on Interactive screens: a layer the viewer drags
       { label: 'Drive with a controller', sub: driveItems(items).filter(Boolean) },
       { label: 'Follow', sub: consItems(items) }].filter(Boolean) };
     const bound = items.some(x => x.bind);
     const rig = { label: 'Rig', sub: R.rigs().length ? [{ label: 'Attach to a bone…', run: () => pickBone(items) }, { label: 'Bend with a rig…', run: () => pickBend(items) }, bound ? { label: 'Detach from the rig', run: () => { items.forEach(x => delete x.bind); SB.commit(); } } : null].filter(Boolean) : [{ label: 'Draw bones first', run: () => SB.tool.set('bone') }] };
-    const ph = items.filter(fxable), on = ph.some(x => x.phys);
+    const ph = wonly ? [] : items.filter(fxable), on = ph.some(x => x.phys);
     const phys = ph.length ? { label: 'Physics', sub: [
       { label: 'Body (falls and bounces)', run: () => { ph.forEach(x => PH.add(x, Object.assign({}, x.phys || {}, { mode: 'dynamic', on: true }))); if (!tree.inRange(o)) tree.goLocal(o, 0.0001); SB.commit(); SB.toast('Physics on. Press play.'); } },
       { label: 'Pushable (still until a body hits it)', run: () => { ph.forEach(x => PH.add(x, Object.assign({}, x.phys || {}, { mode: 'push', on: true }))); if (!tree.inRange(o)) tree.goLocal(o, 0.0001); SB.commit(); SB.toast('Pushable: it stays put until a body hits it.'); } },
@@ -1184,7 +1184,7 @@
     const others = tree.all().some(x => x.type === 'null' && !items.includes(x));
     return [{ label: 'New timeline controller', icon: 'ctrltl', title: 'Animate these layers on the controller’s own timeline; its knob plays it', run: () => { C.makeTl(items[0]); tree.select(items.map(x => x.id)); } }, '-',
       ...Object.entries(C.CTYPES).filter(([k]) => k !== 'free' && k !== 'custom').map(([k, v]) => ({ label: 'New controller: ' + v.toLowerCase(), run: () => C.driveWithNew(items, k) })), { label: 'Design a controller…', run: () => SB.ctrlDesigner.open(null, items) },
-      items[0].type !== 'rig' ? { label: 'Eyes follow a controller…', run: () => pickEyeRadius(items) } : null,
+      items[0].type !== 'rig' && items[0].type !== 'warp' ? { label: 'Eyes follow a controller…', run: () => pickEyeRadius(items) } : null,
       others ? '-' : null, others ? { label: 'Pick a controller on the stage…', run: () => pickController(items, c => driveBy(items, c)) } : null];
   }
   function consItems(items) { return Object.entries(C.CONS).map(([k, v]) => ({ label: v, sub: [{ label: 'A new controller', run: () => C.constrainAll(items, k, null) }, { label: 'Pick a target on the stage…', run: () => pickTarget(items, k) }, R.rigs().length ? { label: 'Pick a bone of a rig…', icon: 'bone', run: () => pickTarget(items, k, true) } : null] })); }

@@ -12,7 +12,7 @@
     const prog = opt.prog || (() => {}); prog(0.1, 'Packing the project…');
     const used = SB.media.used(), media = [];
     for (const id of used) { const m = SB.media.get(id); if (m) media.push({ id, kind: m.kind, name: m.name, data: await U.blobToDataURL(m.blob) }); }
-    const d = JSON.parse(SB.snapshot()), data = { project: d.p, objects: d.o, screens: d.s, doc: d.d, media, bg: opt.bg };
+    const d = JSON.parse(SB.snapshot()), data = { project: d.p, objects: d.o, screens: d.s, doc: d.d, media, bg: opt.bg, clear: !!opt.clear };
     prog(0.4, 'Copying the player…');
     const srcs = [...document.querySelectorAll('script[src]')].map(x => x.getAttribute('src')).filter(x => !/vendor\/|^examples\/|^tutorials\/(lessons|my-tutorials)\//.test(x)); /* the app only: not loaded examples or tutorial lessons */
     const css = await Promise.all([...document.querySelectorAll('link[rel=stylesheet][href]')].map(l => l.getAttribute('href')).filter(h => !/^https?:/.test(h)).map(read));
@@ -22,7 +22,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>${title}</title>
 <style>${esc(css.join('\n'))}
 ${PLAYER_CSS}</style></head>
-<body class="sb-player">${SKELETON}<div class="modal" id="modal" hidden></div><div id="avpool" aria-hidden="true"></div>
+<body class="sb-player${opt.clear ? ' sb-clear' : ''}">${SKELETON}<div class="modal" id="modal" hidden></div><div id="avpool" aria-hidden="true"></div>
 <script>window.SB_PLAYER = ${esc(JSON.stringify(data))};</script>
 <script>${esc(code.join('\n;\n'))}</script>
 </body></html>`;
@@ -31,6 +31,8 @@ ${PLAYER_CSS}</style></head>
   // the player: only the stage, filling the window
   const PLAYER_CSS = `.app.player { --top: 0px; --rail: 0px; --insp: 0px; --dock-h: 0px; --mini-h: 0px; grid-template-columns: minmax(0,1fr) !important; grid-template-rows: minmax(0,1fr) !important; grid-template-areas: "stage" !important; }
 .app.player .top, .app.player .rail, .app.player .inspector, .app.player .dock, .app.player .ctxbar, .app.player .zoombadge, .app.player .focusmenu, .app.player .empty, .app.player .stage-modes, .app.player .toast, .app.player #ovl { display: none !important; }
-.app.player .stage-area { grid-area: stage; background: var(--player-bg, #111); } body.sb-player { margin: 0; overflow: hidden; }`;
+.app.player .stage-area { grid-area: stage; background: var(--player-bg, #111); } body.sb-player { margin: 0; overflow: hidden; }
+html:has(body.sb-clear), body.sb-clear, body.sb-clear .app.player, body.sb-clear .app.player .stage-area { background: transparent !important; }
+body.sb-clear .app.player .stage-doc { box-shadow: none !important; background: transparent !important; }`;
   SB.webpage = { build };
 })(window.SB);

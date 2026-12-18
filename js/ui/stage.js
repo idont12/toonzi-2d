@@ -51,7 +51,7 @@
       // while it plays or something is dragged, a slow frame lowers the stage's resolution (down to 35%) so the motion stays smooth;
       // once it stops, the next frame is sharp again. Exports always render at full size.
       const now = performance.now(), motion = S.playing || S.ixPlay || pointers.size > 0, gap = V._last ? now - V._last : 0; V._last = now;
-      const q = motion ? V.q : 1, ropt = { preview: true, noFx: SB.tool.noFxSet(), showSel: SB.tool.showSelSet() };
+      const q = motion ? V.q : 1, ropt = { preview: true, noFx: SB.tool.noFxSet(), showSel: SB.tool.showSelSet(), noBg: !!SB.playerClear };
       if (q < 0.99) {
         const lw = Math.max(1, Math.round(stage.width * q)), lh = Math.max(1, Math.round(stage.height * q)), lo = V._lo || (V._lo = document.createElement('canvas'));
         if (lo.width !== lw || lo.height !== lh) { lo.width = lw; lo.height = lh; } const lc = lo.getContext('2d');

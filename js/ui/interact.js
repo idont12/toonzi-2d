@@ -4,7 +4,11 @@
    rule = { id, name, off?, when: { type, layer?, key?, screen?, anim?, after? }, join: 'and' | 'or', conds: [cond],
             acts: [act], repeat? (a frame/move rule runs its one-shot actions every time, not only when it starts to hold) }
    An animation's key is its screen id, or "screenId:actionId" for an action of a rig (js/rig/actions.js).
-   Layers are named by key (o.link || o.id). Older projects' cards and arrows (v1) become rules. */
+   Layers are named by key (o.link || o.id). Older projects' cards and arrows (v1) become rules.
+   Groups: S.doc.ix.groups = [{ id, name, shut? }] and rule.group = a group's id; a group's rules stay together in
+   m.rules (where its first rule is), so the order they run in is the order you see.
+   Keys: keyboard keys, gamepad buttons and sticks ("Pad A", "Pad L ←") and MIDI notes ("MIDI C4") all count as keys.
+   Live sound: the actions Lip sync (live) and Move with sound (live) listen to the microphone while their rule holds. */
 'use strict';
 (function (SB) {
   const U = SB.util, S = SB.state, h = U.h, W = SB.w, Sc = SB.screens, tree = SB.tree, TR = SB.tracks;
@@ -14,21 +18,23 @@
   const WHEN = {
     click: ['Click / tap', 'target', 'A click or a tap (on a layer, or anywhere)'], down: ['Press', 'down', 'The pointer or a finger goes down'], up: ['Release', 'up', 'The pointer or a finger comes up'],
     hover: ['Hover', 'eye', 'The pointer comes over it'], leave: ['Leave', 'eyeOff', 'The pointer leaves it'], move: ['Pointer moves', 'move', 'Every time the pointer moves (over it, or anywhere)'],
-    drag: ['Drag', 'hand', 'Press on it and move: the rule runs while dragging'], key: ['Key', 'keyboard', 'A key is pressed'], load: ['Screen opens', 'screen', 'A screen starts (also the first one)'],
+    drag: ['Drag', 'hand', 'Press on it and move: the rule runs while dragging'], key: ['Key or button', 'keyboard', 'A key, a gamepad button or stick, or a MIDI key is pressed'], load: ['Screen opens', 'screen', 'A screen starts (also the first one)'],
     end: ['Animation ends', 'flag', 'The animation reaches its end'], after: ['After time', 'clock', 'Some time after the animation started'], tick: ['Every frame', 'loop', 'Checks the conditions all the time: runs when they start to hold (or every frame with “Every time”)'],
   };
   const LAYERED = new Set(['click', 'down', 'up', 'hover', 'leave', 'move', 'drag']);
   const COND = {
     anim: ['Animation is', 'play'], time: ['Animation time', 'clock'], pressed: ['Pointer is pressed', 'down'], over: ['Pointer is over', 'eye'], pointer: ['Pointer position', 'move'],
-    prop: ['Layer value', 'edit'], ctrl: ['Controller', 'ctrl'], key: ['Key is held', 'keyboard'], screen: ['Screen is', 'screen'],
+    prop: ['Layer value', 'edit'], ctrl: ['Controller', 'ctrl'], key: ['Key or button is held', 'keyboard'], screen: ['Screen is', 'screen'],
     vr: ['Variable', 'label'], shown: ['Layer is shown', 'eye'], frame: ['Drawing frame is', 'frames'], chance: ['Chance', 'swap'], count: ['Rule ran', 'loop'],
   };
   const ACT = {
     play: ['Play animation', 'play'], pause: ['Pause', 'pause'], resume: ['Resume', 'play'], toggle: ['Play / pause', 'loop'], seek: ['Go to a time', 'keyNext'],
     ctrl: ['Move a controller', 'ctrl'], follow: ['Follow the pointer', 'move'], drag: ['Drag the layer', 'hand'], screen: ['Go to screen', 'screen'], effect: ['Play an effect', 'fx'], set: ['Set a layer', 'edit'],
     vr: ['Change a variable', 'label'], vis: ['Show / hide a layer', 'eye'], frame: ['Show a drawing frame', 'frames'], wait: ['Wait', 'clock'], url: ['Open a link', 'web'],
+    lip: ['Lip sync (live mic)', 'mic'], sound: ['Move with sound (live mic)', 'audio'],
   };
-  const CONTINUOUS = new Set(['follow', 'drag']);
+  const CONTINUOUS = new Set(['follow', 'drag', 'lip', 'sound']);
+  const LIVE_BANDS = [['vol', 'Volume (everything)'], ['bass', 'Bass (low sounds)'], ['mid', 'Voice (middle sounds)'], ['high', 'Highs (s, sh, hiss)']];
   const OPS = [['<', 'less than'], ['>', 'more than'], ['=', 'about'], ['!=', 'not about']];
   const EASES = [['smooth', 'Smooth'], ['linear', 'Linear'], ['easeIn', 'Speed up'], ['easeOut', 'Slow down'], ['back', 'Overshoot']];
   const TRANS = [['cut', 'Cut'], ['fade', 'Fade'], ['slide', 'Slide'], ['wipe', 'Wipe'], ['zoom', 'Zoom'], ['break', 'Break apart']];
@@ -73,7 +79,7 @@
   // ---------- the rule as words
   function whenText(w) {
     const t = w.type, L = w.layer ? ` on ${layerName(w.layer)}` : '';
-    if (t === 'key') return `Key ${w.key || 'Space'}`; if (t === 'load') return w.screen ? `${screenName(w.screen)} opens` : 'A screen opens';
+    if (t === 'key') return `${/^(Pad|MIDI) /.test(w.key || '') ? '' : 'Key '}${w.key || 'Space'}`; if (t === 'load') return w.screen ? `${screenName(w.screen)} opens` : 'A screen opens';
     if (t === 'end') return w.anim ? `${animName(w.anim)} ends` : 'An animation ends'; if (t === 'after') return `${U.r2(w.after ?? 1)}s into ${w.anim ? animName(w.anim) : 'an animation'}`;
     if (t === 'tick') return 'Every frame'; return (WHEN[t] ? WHEN[t][0] : t) + (LAYERED.has(t) ? (w.layer ? L : ' anywhere') : '');
   }
@@ -93,7 +99,8 @@
     switch (a.type) {
       case 'play': return `Play ${animName(a.anim)}${a.mix ? ` · ${a.mix} ms` : ''}`; case 'pause': return 'Pause'; case 'resume': return 'Resume'; case 'toggle': return 'Play / pause';
       case 'seek': return a.to === 'next' ? 'Next keyframe' : a.to === 'prev' ? 'Previous keyframe' : `Go to ${U.r2(a.time ?? 0)}s`;
-      case 'ctrl': return `${layerName(a.ctrl)} → ${a.slot ? a.slot : `${U.r2(a.u ?? 0)}, ${U.r2(a.v ?? 0)}`}`; case 'follow': return `${layerName(a.ctrl || a.layer)} follows the pointer`;
+      case 'ctrl': return `${layerName(a.ctrl)} → ${a.slot ? a.slot : `${U.r2(a.u ?? 0)}, ${U.r2(a.v ?? 0)}`}`; case 'follow': return `${layerName(a.ctrl || a.layer)} follows ${a.src === 'L' ? 'the left stick' : a.src === 'R' ? 'the right stick' : 'the pointer'}`;
+      case 'lip': return `${layerName(a.layer)} lip syncs to the microphone`; case 'sound': return `${layerName(a.ctrl != null ? a.ctrl : a.layer)} moves with the microphone (${(LIVE_BANDS.find(b => b[0] === (a.band || 'vol')) || ['', ''])[1].replace(/ \(.*/, '').toLowerCase()})`;
       case 'drag': return a.layer ? `Drag ${layerName(a.layer)}` : 'Drag it'; case 'screen': return `Go to ${screenName(a.screen)}${a.trans && a.trans !== 'cut' ? ' · ' + (TRANS.find(t => t[0] === a.trans) || ['', a.trans])[1].toLowerCase() : ''}`;
       case 'effect': return `${(SB.effects.get(a.fx) || { label: 'Effect' }).label} on ${layerName(a.layer)}`; case 'set': return `${layerName(a.layer)} ${(PROPS.find(p => p[0] === a.prop) || ['', '?'])[1].toLowerCase()} = ${a.value}`;
       case 'vr': return `${a.name || 'score'} ${a.op === 'add' ? (a.value < 0 ? '− ' + -a.value : '+ ' + (a.value ?? 1)) : a.op === 'flip' ? 'flips (0 ↔ 1)' : '= ' + (a.value ?? 0)}`;
@@ -129,7 +136,8 @@
     const box = U.$('#ixPanel'); if (!box) return; box.hidden = !S.ixMode; if (!S.ixMode) return;
     const m = model(), lib = library(), playing = !!S.ixPlay, view = m.view || 'rules';
     const bar = h('div.ix-bar', null, h('b.ix-title', null, h('span', { html: SB.icon('target') }), h('i', null, 'Interactions')),
-      W.btn('Rule', () => { const r = newRule(lib); m.rules.push(r); sel = r.id; save(); phoneSheet(); }, { cls: 'sm', icon: 'plus', title: 'Add a rule: when… if… do…' }),
+      W.btn('Rule', () => { const r = newRule(lib), cur = sel && ruleById(sel); if (cur && cur.group) { r.group = cur.group; m.rules.splice(m.rules.indexOf(cur) + 1, 0, r); } else m.rules.push(r); sel = r.id; save(); phoneSheet(); }, { cls: 'sm', icon: 'plus', title: 'Add a rule: when… if… do…' }),
+      view === 'flow' ? null : W.btn('Group', () => newGroup(m), { cls: 'sm ghost', icon: 'folder', title: 'Add a group: a box for rules that belong together (drag rules into it by their handle). With a rule selected, it goes in' }),
       W.seg(view, [['rules', 'Rules'], ['flow', 'Flow']], v => { m.view = v; SB.invalidate('ixpanel'); }),
       h('span.spacer'), previewBar(playing),
       W.iconBtn('export', 'Export: interactive web page or Rive', () => SB.exporter.open({ kind: 'web' }), 'sm'),
@@ -146,21 +154,105 @@
       playing ? W.iconBtn(RT.paused ? 'play' : 'pause', RT.paused ? 'Resume' : 'Pause the animation', () => { setPaused(!RT.paused); SB.invalidate('ixpanel'); }, 'sm') : null,
       playing && c ? h('span.ix-now', null, h('b', null, c.a.short || c.a.name), h('i.ix-track', null, h('i.ix-fill', { style: { width: pct + '%' } })), h('small.ix-t', null, `${U.r2(c.t)}s`)) : null);
   }
+  // ---------- the order of the rules, and groups
+  /** The rules as you see them: ungrouped rules, and groups (with their rules) where their first rule is; empty groups last. */
+  function blocks(m) {
+    const gs = m.groups || [], seen = new Set(), out = [];
+    for (const r of m.rules) {
+      const g = r.group && gs.find(x => x.id === r.group);
+      if (!g) { out.push({ r }); continue; } if (seen.has(g.id)) continue;
+      seen.add(g.id); out.push({ g, rules: m.rules.filter(x => x.group === g.id) });
+    }
+    gs.forEach(g => { if (!seen.has(g.id)) out.push({ g, rules: [] }); });
+    return out;
+  }
+  /** Keep each group's rules together, so they run in the order they show; forget groups that are gone. */
+  function tidy(m) {
+    if (!m.groups) return; const ids = new Set(m.groups.map(g => g.id));
+    m.rules.forEach(r => { if (r.group && !ids.has(r.group)) delete r.group; });
+    const order = blocks(m).flatMap(b => b.r ? [b.r] : b.rules); m.rules.splice(0, m.rules.length, ...order);
+    if (!m.groups.length) delete m.groups;
+  }
+  function newGroup(m) {
+    const gs = m.groups || (m.groups = []); let n = gs.length + 1; while (gs.some(g => g.name === `Group ${n}`)) n++;
+    const g = { id: 'rg' + U.uid(), name: `Group ${n}` }; gs.push(g); const cur = sel && ruleById(sel); if (cur && !cur.group) cur.group = g.id;
+    tidy(m); save(); SB.toast(cur && cur.group === g.id ? `${cur.name} is in ${g.name}. Drag more rules in by their handle.` : `${g.name} added at the end: drag rules into it by their handle.`);
+    requestAnimationFrame(() => { const i = U.$(`.ix-group[data-group="${g.id}"] .ix-gname`); if (i) { i.focus(); i.select(); } });
+  }
+  function groupMenu(m, g, at) {
+    const rs = m.rules.filter(r => r.group === g.id);
+    SB.menu.open(at.left, at.bottom + 4, [{ head: g.name },
+      { label: 'Add a rule to this group', icon: 'plus', run: () => { const r = newRule(library(), { group: g.id }), last = rs[rs.length - 1]; if (last) m.rules.splice(m.rules.indexOf(last) + 1, 0, r); else m.rules.push(r); g.shut = false; sel = r.id; tidy(m); save(); } },
+      { label: 'Duplicate the group', icon: 'copy', run: () => { const g2 = { id: 'rg' + U.uid(), name: g.name + ' copy' }; m.groups.push(g2); rs.forEach(r => { const c = U.deep(r); c.id = 'ru' + U.uid(); c.group = g2.id; m.rules.push(c); }); tidy(m); save(); } },
+      { label: 'Ungroup (keep the rules)', run: () => { rs.forEach(r => delete r.group); m.groups = m.groups.filter(x => x !== g); tidy(m); save(); } },
+      { label: rs.length ? `Delete the group and its ${rs.length} rule${rs.length > 1 ? 's' : ''}` : 'Delete the group', icon: 'trash', run: () => { m.rules = m.rules.filter(r => r.group !== g.id); S.doc.ix.rules = m.rules; m.groups = m.groups.filter(x => x !== g); if (sel && !ruleById(sel)) sel = null; tidy(m); save(); } }]);
+  }
+  /** Drag a rule or a group by its handle to change the order; a rule dropped inside a group joins it, outside it leaves it. */
+  function dragOrder(e, what) {
+    e.preventDefault(); e.stopPropagation();
+    const m = model(), list = e.currentTarget.closest('.ix-rules'), src = e.currentTarget.closest(what.r ? '.ix-rule' : '.ix-group'); if (!list || !src) return;
+    const ph = h('div.ix-ph' + (what.g ? '.wide' : '')), box = list.getBoundingClientRect(); let moved = false, spot = null, raf = 0, lastY = e.clientY;
+    // before the first card that comes after the pointer in reading order (cards sit in a grid: rows, then left to right)
+    const after = (els, x, y) => els.find(el => { const q = el.getBoundingClientRect(); if (el.classList.contains('ix-group')) return y < q.top + 18; return y < q.top || (y <= q.bottom && x < q.left + q.width / 2); }) || null;
+    const where = (x, y) => {
+      if (what.r) for (const gEl of list.querySelectorAll('.ix-group')) {
+        if (gEl.classList.contains('shut')) continue; const R = gEl.getBoundingClientRect(), hd = gEl.querySelector('.ix-ghead').getBoundingClientRect();
+        if (y > hd.top + hd.height / 2 && y < R.bottom) { const body = gEl.querySelector('.ix-gbody'); return { parent: body, before: after([...body.children].filter(c => c !== src && c !== ph && c.classList.contains('ix-rule')), x, y), group: gEl.dataset.group }; }
+      }
+      return { parent: list, before: after([...list.children].filter(c => c !== src && c !== ph && (c.classList.contains('ix-rule') || c.classList.contains('ix-group'))), x, y), group: null };
+    };
+    const scroll = () => { const d = lastY < box.top + 30 ? -10 : lastY > box.bottom - 30 ? 10 : 0; if (d && moved) { list.scrollTop += d; raf = requestAnimationFrame(scroll); } else raf = 0; };
+    const mv = ev => {
+      lastY = ev.clientY; if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return; if (!moved) { moved = true; src.classList.add('dragging'); list.classList.add('ordering'); }
+      spot = where(ev.clientX, ev.clientY); if (ph.parentNode !== spot.parent || ph.nextSibling !== spot.before) spot.parent.insertBefore(ph, spot.before);
+      if (!raf) raf = requestAnimationFrame(scroll);
+    };
+    const up = () => {
+      removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); cancelAnimationFrame(raf);
+      src.classList.remove('dragging'); list.classList.remove('ordering'); if (!moved || !ph.parentNode) { ph.remove(); return; }
+      // read the new order off the list, with the dragged rule (or group) where the gap is
+      const byId = id => m.rules.find(x => x.id === id), order = [], dragged = what.r ? [what.r] : m.rules.filter(x => x.group === what.g.id);
+      const walk = (el, inG) => { for (const c of el.children) {
+        if (c === ph) { if (what.r) { if (inG) what.r.group = inG; else delete what.r.group; } order.push(...dragged); }
+        else if (c === src) continue;
+        else if (c.classList.contains('ix-rule')) { const r = byId(c.dataset.rule); if (r && !dragged.includes(r)) order.push(r); }
+        else if (c.classList.contains('ix-group')) { if (c.classList.contains('shut')) order.push(...m.rules.filter(x => x.group === c.dataset.group && !dragged.includes(x))); else walk(c.querySelector('.ix-gbody'), c.dataset.group); } } };
+      walk(list, null); m.rules.forEach(r => { if (!order.includes(r)) order.push(r); }); m.rules.splice(0, m.rules.length, ...order);
+      if (what.g && m.groups) { const gEls = [...list.children].filter(c => c === ph || (c.classList.contains('ix-group') && c !== src)).map(c => c === ph ? what.g.id : c.dataset.group); m.groups.sort((a, b) => (gEls.indexOf(a.id) + 1 || 1e9) - (gEls.indexOf(b.id) + 1 || 1e9)); }
+      ph.remove(); tidy(m); save();
+    };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  }
+  function ruleCard(m, r, playing) {
+    const st = RT.status[r.id], bad = broken(r), on = sel === r.id;
+    const chip = (cls, icon, text, part) => h('button.ix-chip.' + cls, { type: 'button', title: 'Edit', onclick: e => { e.stopPropagation(); sel = r.id; SB.invalidate('ixpanel', 'inspector'); focusPart(part); phoneSheet(); } }, h('span', { html: SB.icon(icon) }), text);
+    const conds = r.conds.length ? r.conds.flatMap((c, k) => [k ? h('span.ix-join', null, r.join === 'or' ? 'or' : 'and') : null, chip('if', (COND[c.type] || ['', 'filter'])[1], condText(c), 'if')]) : [h('span.ix-none', null, 'always')];
+    return h('div.ix-rule' + (on ? '.on' : '') + (r.off ? '.off' : '') + (bad.length ? '.bad' : '') + (st && playing ? '.' + st.state : ''), { dataset: { rule: r.id }, onclick: () => { sel = r.id; SB.invalidate('ixpanel', 'inspector'); phoneSheet(); } },
+      h('div.ix-rhead', null, h('span.ix-grip', { title: 'Drag to change the order (rules run from first to last), or into a group', html: SB.icon('grip'), onpointerdown: e => dragOrder(e, { r }), onclick: e => e.stopPropagation() }),
+        W.check(!r.off, '', v => { if (v) delete r.off; else r.off = true; save(); }), h('b', null, r.name), h('span.spacer'),
+        W.iconBtn('copy', 'Duplicate', e => { e.stopPropagation(); const c = U.deep(r); c.id = 'ru' + U.uid(); c.name = r.name + ' copy'; m.rules.splice(m.rules.indexOf(r) + 1, 0, c); sel = c.id; save(); }, 'sm'),
+        W.iconBtn('trash', 'Delete', e => { e.stopPropagation(); m.rules.splice(m.rules.indexOf(r), 1); if (sel === r.id) sel = null; save(); }, 'sm')),
+      h('div.ix-line', null, h('span.ix-k', null, 'When'), chip('when', (WHEN[r.when.type] || ['', 'target'])[1], whenText(r.when), 'when')),
+      h('div.ix-line', null, h('span.ix-k', null, 'If'), ...conds),
+      h('div.ix-line', null, h('span.ix-k', null, 'Do'), ...(r.acts.length ? r.acts.map(a => chip('do', (ACT[a.type] || ['', 'play'])[1], actText(a), 'do')) : [h('span.ix-none', null, 'nothing yet')])),
+      bad.length ? h('div.ix-why.warn', null, `Uses ${bad.join(' and ')}: fix it or delete it.`) : st && playing ? h('div.ix-why', null, st.text) : null);
+  }
   function rulesList(m, lib, playing) {
-    const list = h('div.ix-rules');
-    m.rules.forEach((r, i) => {
-      const st = RT.status[r.id], bad = broken(r), on = sel === r.id;
-      const chip = (cls, icon, text, part) => h('button.ix-chip.' + cls, { type: 'button', title: 'Edit', onclick: e => { e.stopPropagation(); sel = r.id; SB.invalidate('ixpanel', 'inspector'); focusPart(part); phoneSheet(); } }, h('span', { html: SB.icon(icon) }), text);
-      const conds = r.conds.length ? r.conds.flatMap((c, k) => [k ? h('span.ix-join', null, r.join === 'or' ? 'or' : 'and') : null, chip('if', (COND[c.type] || ['', 'filter'])[1], condText(c), 'if')]) : [h('span.ix-none', null, 'always')];
-      list.appendChild(h('div.ix-rule' + (on ? '.on' : '') + (r.off ? '.off' : '') + (bad.length ? '.bad' : '') + (st && playing ? '.' + st.state : ''), { dataset: { rule: r.id }, onclick: () => { sel = r.id; SB.invalidate('ixpanel', 'inspector'); phoneSheet(); } },
-        h('div.ix-rhead', null, W.check(!r.off, '', v => { if (v) delete r.off; else r.off = true; save(); }), h('b', null, r.name), h('span.spacer'),
-          W.iconBtn('copy', 'Duplicate', e => { e.stopPropagation(); const c = U.deep(r); c.id = 'ru' + U.uid(); c.name = r.name + ' copy'; m.rules.splice(i + 1, 0, c); sel = c.id; save(); }, 'sm'),
-          W.iconBtn('trash', 'Delete', e => { e.stopPropagation(); m.rules.splice(i, 1); if (sel === r.id) sel = null; save(); }, 'sm')),
-        h('div.ix-line', null, h('span.ix-k', null, 'When'), chip('when', (WHEN[r.when.type] || ['', 'target'])[1], whenText(r.when), 'when')),
-        h('div.ix-line', null, h('span.ix-k', null, 'If'), ...conds),
-        h('div.ix-line', null, h('span.ix-k', null, 'Do'), ...(r.acts.length ? r.acts.map(a => chip('do', (ACT[a.type] || ['', 'play'])[1], actText(a), 'do')) : [h('span.ix-none', null, 'nothing yet')])),
-        bad.length ? h('div.ix-why.warn', null, `Uses ${bad.join(' and ')}: fix it or delete it.`) : st && playing ? h('div.ix-why', null, st.text) : null));
-    });
+    tidy(m); const list = h('div.ix-rules');
+    for (const b of blocks(m)) {
+      if (b.r) { list.appendChild(ruleCard(m, b.r, playing)); continue; }
+      const g = b.g, rs = b.rules, allOn = rs.length && rs.every(r => !r.off), someOn = rs.some(r => !r.off);
+      const name = h('input.ix-gname', { type: 'text', value: g.name, maxlength: 40, 'aria-label': 'Group name', title: 'The group’s name: click to change it', onclick: e => e.stopPropagation() }); name.onchange = () => { g.name = name.value.trim() || g.name; save(); };
+      const chk = W.check(!!allOn, '', v => { rs.forEach(r => { if (v) delete r.off; else r.off = true; }); save(); }); if (someOn && !allOn) { const i = chk.querySelector('input'); if (i) i.indeterminate = true; } chk.title = 'Turn all its rules on or off';
+      list.appendChild(h('div.ix-group' + (g.shut ? '.shut' : ''), { dataset: { group: g.id } },
+        h('div.ix-ghead', { onclick: () => { g.shut = !g.shut; if (!g.shut) delete g.shut; save(); } },
+          h('span.ix-grip', { title: 'Drag to move the whole group', html: SB.icon('grip'), onpointerdown: e => dragOrder(e, { g }), onclick: e => e.stopPropagation() }),
+          h('span.ix-caret', { html: SB.icon(g.shut ? 'fwd' : 'down') }), h('span', { onclick: e => e.stopPropagation() }, chk), name,
+          h('small.ix-gcount', null, rs.length === 1 ? '1 rule' : `${rs.length} rules`), h('span.spacer'),
+          W.iconBtn('plus', 'Add a rule to this group', e => { e.stopPropagation(); const r = newRule(lib, { group: g.id }), last = rs[rs.length - 1]; if (last) m.rules.splice(m.rules.indexOf(last) + 1, 0, r); else m.rules.push(r); delete g.shut; sel = r.id; tidy(m); save(); phoneSheet(); }, 'sm'),
+          W.iconBtn('more', 'Group: rename, duplicate, ungroup, delete', e => { e.stopPropagation(); groupMenu(m, g, e.currentTarget.getBoundingClientRect()); }, 'sm')),
+        g.shut ? null : h('div.ix-gbody', null, rs.length ? rs.map(r => ruleCard(m, r, playing)) : h('p.ix-gempty', null, 'Empty: drag rules here by their handle.'))));
+    }
     return list;
   }
   let focusTo = null; const focusPart = p => { focusTo = p; };
@@ -219,6 +311,8 @@
   const animOpts = () => library().map(a => [a.key, a.name]);
   const screenOpts = () => (S.screens || []).map(s => [s.id, s.name]);
   const keyInput = (v, set) => Object.assign(h('input.ix-key', { type: 'text', value: v || 'Space', title: 'Click, then press the key', 'aria-label': 'Key' }), { onkeydown(e) { e.preventDefault(); e.stopPropagation(); const k = e.code === 'Space' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key; e.target.value = k; set(k); save(); } });
+  /** A key field: type a key, or press the gamepad button next to it and press a pad button, move a stick or play a MIDI key. */
+  const keyField = (v, set) => { const inp = keyInput(v, set); return h('span.ix-keyf', null, inp, W.iconBtn('gamepad', 'Use a gamepad or a MIDI keyboard: click, then press a button, move a stick or play a key', () => learn(k => { inp.value = k; set(k); save(); }), 'sm')); };
   const num = (v, o, set) => W.num(v ?? 0, Object.assign({ change: x => { set(x); save(); } }, o));
   const sel2 = (v, opts, set, label) => W.select(v ?? (opts[0] || [''])[0], opts, x => { set(x); save(); }, label);
   const tiles = (cur, defs, set, filter) => h('div.ix-tiles', null, Object.entries(defs).filter(([k]) => !filter || filter(k)).map(([k, d]) => h('button.ix-tile' + (cur === k ? '.on' : ''), { type: 'button', title: d[2] || d[0], onclick: () => { set(k); save(); } }, h('span', { html: SB.icon(d[1]) }), d[0])));
@@ -226,7 +320,7 @@
   function whenFields(w) {
     const t = w.type, f = [];
     if (LAYERED.has(t)) f.push(W.row('On', sel2(w.layer || '', layerOpts(true), v => w.layer = v, 'Layer'), pickLayerBtn(v => w.layer = v)));
-    if (t === 'key') f.push(W.row('Key', keyInput(w.key, v => w.key = v)));
+    if (t === 'key') f.push(W.row('Key', keyField(w.key, v => w.key = v)), h('p.hint', null, 'Type a key, or click the gamepad and press a button on a gamepad (or move a stick), or play a key on a MIDI keyboard.'));
     if (t === 'load') f.push(W.row('Screen', sel2(w.screen || '', [['', 'Any screen'], ...screenOpts()], v => w.screen = v, 'Screen')));
     if (t === 'end' || t === 'after') f.push(W.row('Animation', sel2(w.anim || '', [['', 'Any animation'], ...animOpts()], v => w.anim = v, 'Animation')));
     if (t === 'after') f.push(W.row('After (s)', num(w.after ?? 1, { min: 0, step: 0.1, label: 'Seconds' }, v => w.after = Math.max(0, v))));
@@ -237,7 +331,7 @@
     switch (c.type) {
       case 'anim': return [sel2(c.anim, animOpts(), v => c.anim = v, 'Animation'), notChk];
       case 'time': return [sel2(c.op || '>', OPS, v => c.op = v, 'Compare'), num(c.value, { step: 0.1, label: 'Seconds' }, v => c.value = v), h('span.hint', null, 's')];
-      case 'pressed': return [notChk]; case 'key': return [keyInput(c.key, v => c.key = v), notChk];
+      case 'pressed': return [notChk]; case 'key': return [keyField(c.key, v => c.key = v), notChk];
       case 'over': return [sel2(c.layer, layerOpts(false), v => c.layer = v, 'Layer'), pickLayerBtn(v => c.layer = v), notChk];
       case 'pointer': return [sel2(c.axis || 'x', [['x', 'x'], ['y', 'y']], v => c.axis = v, 'Axis'), sel2(c.op || '>', OPS, v => c.op = v, 'Compare'), num(c.value, { step: 1, label: 'Pixels' }, v => c.value = v)];
       case 'prop': return [sel2(c.layer, layerOpts(false), v => c.layer = v, 'Layer'), sel2(c.prop || 'x', PROPS, v => c.prop = v, 'Value'), sel2(c.op || '>', OPS, v => c.op = v, 'Compare'), num(c.value, { step: 1, label: 'Value' }, v => c.value = v)];
@@ -255,6 +349,9 @@
   const varInput = (v, set) => Object.assign(h('input.ix-var', { type: 'text', value: v || 'score', maxlength: 24, title: 'The variable: any name. Every variable starts at 0 when the preview (or the page) starts', 'aria-label': 'Variable', list: 'ixVars' }), { onchange(e) { set(e.target.value.trim() || 'score'); save(); } });
   /** Drawings with several frames (frame library or played frames). */
   const frameLayers = () => layerOpts(false).filter(([k]) => { const o = objByKey(k); return o && o.frames && o.frames.length > 1; });
+  /** Mouths for live lip sync: drawings with frames, and controllers with points (toggles, frame switches). */
+  const mouthLayers = () => frameLayers().concat(layerOpts(false, true).filter(([k]) => { const o = objByKey(k); return o && o.points && o.points.length > 1; }));
+  const defLo = p => p === 'scale' || p === 'opacity' ? 100 : 0, defHi = p => p === 'scale' ? 130 : p === 'opacity' ? 30 : p === 'rot' ? 20 : 40;
   function actFields(a, r = { when: {} }) {
     switch (a.type) {
       case 'play': return [W.row('Animation', sel2(a.anim, animOpts(), v => a.anim = v, 'Animation')), W.row('Morph ms', W.range(a.mix ?? 0, { min: 0, max: 2000, step: 10, label: 'Morph length', input: v => { a.mix = Math.round(v); }, change: () => save() })), a.mix ? W.row('Ease', sel2(a.ease || 'smooth', EASES, v => a.ease = v, 'Ease')) : null,
@@ -265,9 +362,27 @@
         W.row('Over ms', num(a.dur ?? 300, { min: 0, step: 50, label: 'Milliseconds' }, v => a.dur = Math.max(0, v))), W.row('Ease', sel2(a.ease || 'smooth', EASES, v => a.ease = v, 'Ease'))]; }
       case 'follow': return [W.row('What', W.seg(a.ctrl != null ? 'ctrl' : 'layer', [['ctrl', 'A controller'], ['layer', 'A layer']], v => { if (v === 'ctrl') { a.ctrl = a.ctrl || ''; delete a.layer; } else { a.layer = a.layer || ''; delete a.ctrl; } save(); })),
         a.ctrl != null ? W.row('Controller', sel2(a.ctrl, layerOpts(false, true), v => a.ctrl = v, 'Controller')) : W.row('Layer', sel2(a.layer, layerOpts(false), v => a.layer = v, 'Layer'), pickLayerBtn(v => a.layer = v)),
+        W.row('With', W.seg(a.src || 'pointer', [['pointer', 'Pointer'], ['L', 'Left stick'], ['R', 'Right stick']], v => { if (v === 'pointer') delete a.src; else a.src = v; save(); })),
         a.ctrl == null ? W.row('Moves', W.seg(a.axis || 'xy', [['xy', 'Both'], ['x', 'Across'], ['y', 'Up/down']], v => { a.axis = v; save(); })) : null,
+        a.ctrl == null && a.src ? W.row('Speed', num(a.speed ?? 400, { min: 10, step: 10, label: 'Pixels a second' }, v => a.speed = Math.max(10, v)), h('span.hint', null, 'px/s')) : null,
         W.row('Smooth %', W.range(Math.round((a.smooth ?? 0.25) * 100), { min: 0, max: 95, label: 'Smoothing', input: v => { a.smooth = v / 100; }, change: () => save() })),
-        h('p.hint', null, a.ctrl != null ? 'The controller follows the pointer across its box (over the stage, or the layer in WHEN), and so does what it drives.' : 'The layer goes where the pointer is, while the rule holds.')];
+        h('p.hint', null, a.src ? (a.ctrl != null ? 'The controller’s knob goes where the gamepad’s stick points, and so does what it drives. Use it with WHEN Screen opens.' : 'The stick moves the layer around, while the rule holds. Use it with WHEN Screen opens.') : a.ctrl != null ? 'The controller follows the pointer across its box (over the stage, or the layer in WHEN), and so does what it drives.' : 'The layer goes where the pointer is, while the rule holds.')];
+      case 'lip': { const t = objByKey(a.layer), A = SB.audioScan, map = t && A ? (t.mouth || A.guessMouth(t)) : {};
+        return [W.row('Mouth', sel2(a.layer, mouthLayers(), v => a.layer = v, 'Mouth')),
+          t && A ? h('div.ix-mouths', null, A.slotsOf(t).map(x => W.row(x.name, W.select(map[x.i] || '', [['', '—']].concat(A.SHAPES), v => { t.mouth = Object.assign({}, map, { [x.i]: v || null }); save(); }, `Mouth shape of ${x.name}`)))) : h('p.hint', null, 'Pick a drawing with a frame for each mouth shape, or a controller with points (a toggle or a frame switch).'),
+          W.row('Detail', W.range(Math.round((a.detail ?? 0.5) * 100), { min: 0, max: 100, label: 'Detail: fewer shapes and slower ↔ every shape', input: v => { a.detail = v / 100; }, change: () => save() })),
+          W.row('Quiet below', W.range(Math.round((a.gate ?? 0.08) * 100), { min: 0, max: 50, label: 'Sounds quieter than this keep the mouth at rest', input: v => { a.gate = v / 100; }, change: () => save() })),
+          h('p.hint', null, 'Listens to the microphone while the rule holds (use it with WHEN Screen opens) and shows the mouth shape of what you say: nothing is recorded or sent. The browser asks once to use the microphone.')]; }
+      case 'sound': { const isC = a.ctrl != null, c = isC && objByKey(a.ctrl), slots = c && SB.controls ? SB.controls.slotsFor(c) : [], sl = slots.map(s => [s.k, s.name || s.k]);
+        return [W.row('What', W.seg(isC ? 'ctrl' : 'layer', [['ctrl', 'Controller'], ['layer', 'Layer value']], v => { if (v === 'ctrl') { a.ctrl = a.ctrl || (layerOpts(false, true)[0] || [''])[0]; delete a.layer; } else { a.layer = a.layer || (layerOpts(false)[0] || [''])[0]; a.prop = a.prop || 'scale'; delete a.ctrl; } save(); })),
+          ...(isC ? [W.row('Controller', sel2(a.ctrl, layerOpts(false, true), v => a.ctrl = v, 'Controller')), sl.length ? W.row('From', sel2(a.from || 'center', sl, v => a.from = v, 'Quiet: at this point')) : null, sl.length ? W.row('To', sel2(a.to || (sl[sl.length - 1] || [''])[0], sl, v => a.to = v, 'Loud: at this point')) : null]
+            : [W.row('Layer', sel2(a.layer, layerOpts(false), v => a.layer = v, 'Layer'), pickLayerBtn(v => a.layer = v)), W.row('Value', sel2(a.prop || 'scale', PROPS.filter(p => p[0] !== 'visible'), v => a.prop = v, 'Value')),
+              W.row('Quiet', num(a.lo ?? defLo(a.prop), { step: 1, label: 'Quiet: this value' }, v => a.lo = v)), W.row('Loud', num(a.hi ?? defHi(a.prop), { step: 1, label: 'Loud: this value' }, v => a.hi = v))]),
+          W.row('Listen to', sel2(a.band || 'vol', LIVE_BANDS, v => a.band = v, 'What it listens to')),
+          W.row('Strength %', W.range(Math.round((a.amt ?? 1) * 100), { min: 10, max: 300, label: 'Strength', input: v => { a.amt = v / 100; }, change: () => save() })),
+          W.row('Smooth %', W.range(Math.round((a.smooth ?? 0.3) * 100), { min: 0, max: 100, label: 'Smoothing', input: v => { a.smooth = v / 100; }, change: () => save() })),
+          W.row('Quiet below', W.range(Math.round((a.gate ?? 0.05) * 100), { min: 0, max: 50, label: 'Sounds quieter than this count as silence', input: v => { a.gate = v / 100; }, change: () => save() })),
+          h('p.hint', null, 'Listens to the microphone while the rule holds (use it with WHEN Screen opens): the louder it is, the further it goes. Nothing is recorded or sent.')]; }
       case 'drag': { const L = objByKey(a.layer || r.when.layer), rig = L && L.type === 'rig' ? L : null;
         return [W.row('Layer', sel2(a.layer || '', [['', 'The one in WHEN'], ...layerOpts(false)], v => a.layer = v, 'Layer')),
         rig ? W.row('Part', sel2(a.bone || '*', [['*', 'The bone you press on'], ['', 'The whole rig'], ...rig.bones.map(b => [b.id, b.name || 'Bone'])], v => a.bone = v, 'Part of the rig')) : null,
@@ -302,7 +417,10 @@
       return out;
     }
     const name = h('input', { type: 'text', value: r.name, 'aria-label': 'Rule name' }); name.onchange = () => { r.name = name.value.trim() || r.name; save(); };
+    const peers = m.rules.filter(x => (x.group || '') === (r.group || '')), pi = peers.indexOf(r), swap = d => { const o = peers[pi + d]; if (!o) return; m.rules.splice(m.rules.indexOf(r), 1); m.rules.splice(m.rules.indexOf(o) + (d > 0 ? 1 : 0), 0, r); tidy(m); save(); };
     out.push(sec('Rule', [W.row('Name', name), W.row('', W.check(!r.off, 'On', v => { if (v) delete r.off; else r.off = true; save(); })),
+      W.row('Group', sel2(r.group || '', [['', 'No group'], ...(m.groups || []).map(g => [g.id, g.name]), ['+', 'New group…']], v => { if (v === '+') { delete r.group; return newGroup(m); } const was = r.group; if (v) r.group = v; else delete r.group; if (was !== r.group) { m.rules.splice(m.rules.indexOf(r), 1); const last = v ? m.rules.filter(x => x.group === v).pop() : null; if (last) m.rules.splice(m.rules.indexOf(last) + 1, 0, r); else m.rules.push(r); } tidy(m); }, 'Group')),
+      W.row('Order', Object.assign(W.btn('Earlier', () => swap(-1), { cls: 'sm ghost', icon: 'up', title: 'Run (and show) it before the rule above it' }), { disabled: pi < 1 }), Object.assign(W.btn('Later', () => swap(1), { cls: 'sm ghost', icon: 'down', title: 'Run (and show) it after the rule below it' }), { disabled: pi >= peers.length - 1 }), h('span.hint', null, `${pi + 1} of ${peers.length}`)),
       broken(r).length ? h('p.hint.warn', null, `Uses ${broken(r).join(' and ')}.`) : null,
       RT.status[r.id] ? h('p.ix-why', null, RT.status[r.id].text) : null,
       h('div.row.btns', null, W.btn('Duplicate', () => { const c = U.deep(r); c.id = 'ru' + U.uid(); c.name = r.name + ' copy'; m.rules.splice(m.rules.indexOf(r) + 1, 0, c); sel = c.id; save(); }, { cls: 'sm ghost', icon: 'copy' }),
@@ -320,7 +438,10 @@
     return out;
   }
   function defaultCond(k, lib) { const c = { type: k }; if (k === 'vr') { c.name = 'score'; c.op = '>'; c.value = 0; } if (k === 'shown') c.layer = (layerOpts(false)[0] || [''])[0]; if (k === 'frame') { c.layer = (frameLayers()[0] || [''])[0]; c.value = 1; } if (k === 'chance') c.value = 50; if (k === 'count') { c.op = '<'; c.value = 1; } if (k === 'anim') c.anim = (lib[0] || {}).key; if (k === 'time') { c.op = '>'; c.value = 1; } if (k === 'pointer') { c.axis = 'x'; c.op = '>'; c.value = Math.round(S.project.w / 2); } if (k === 'prop') { c.prop = 'x'; c.op = '>'; c.value = 0; c.layer = (layerOpts(false)[0] || [''])[0]; } if (k === 'over') c.layer = (layerOpts(false)[0] || [''])[0]; if (k === 'ctrl') { c.ctrl = (layerOpts(false, true)[0] || [''])[0]; c.axis = 'u'; c.op = '>'; c.value = 0; } if (k === 'screen') c.screen = Sc.active().id; if (k === 'key') c.key = 'Space'; return c; }
-  function defaultAct(k, lib, r) { const a = { type: k }; if (k === 'vr') { a.name = 'score'; a.op = 'add'; a.value = 1; } if (k === 'vis') { a.layer = r.when.layer || (layerOpts(false)[0] || [''])[0]; a.mode = 'toggle'; } if (k === 'frame') { a.layer = (frameLayers()[0] || [''])[0]; a.to = 'next'; } if (k === 'wait') a.ms = 500; if (k === 'url') { a.href = 'https://'; a.tab = true; } if (k === 'play') { a.anim = (lib[1] || lib[0] || {}).key; a.mix = 250; } if (k === 'screen') { const o = (S.screens || []).find(s => s !== Sc.active()); a.screen = (o || Sc.active()).id; a.trans = 'fade'; a.dur = 500; } if (k === 'ctrl' || (k === 'follow')) a.ctrl = (layerOpts(false, true)[0] || [''])[0]; if (k === 'follow') a.smooth = 0.25; if (k === 'drag') a.layer = ''; if (k === 'effect') { a.layer = r.when.layer || (layerOpts(false)[0] || [''])[0]; a.fx = 'popIn'; a.dur = 600; } if (k === 'set') { a.layer = r.when.layer || (layerOpts(false)[0] || [''])[0]; a.prop = 'opacity'; a.value = 50; } if (k === 'seek') { a.to = 'time'; a.time = 0; } return a; }
+  function defaultAct(k, lib, r) { const a = { type: k }; if (k === 'vr') { a.name = 'score'; a.op = 'add'; a.value = 1; } if (k === 'vis') { a.layer = r.when.layer || (layerOpts(false)[0] || [''])[0]; a.mode = 'toggle'; } if (k === 'frame') { a.layer = (frameLayers()[0] || [''])[0]; a.to = 'next'; } if (k === 'wait') a.ms = 500; if (k === 'url') { a.href = 'https://'; a.tab = true; } if (k === 'play') { a.anim = (lib[1] || lib[0] || {}).key; a.mix = 250; } if (k === 'screen') { const o = (S.screens || []).find(s => s !== Sc.active()); a.screen = (o || Sc.active()).id; a.trans = 'fade'; a.dur = 500; } if (k === 'ctrl' || (k === 'follow')) a.ctrl = (layerOpts(false, true)[0] || [''])[0]; if (k === 'follow') a.smooth = 0.25; if (k === 'drag') a.layer = ''; if (k === 'effect') { a.layer = r.when.layer || (layerOpts(false)[0] || [''])[0]; a.fx = 'popIn'; a.dur = 600; } if (k === 'set') { a.layer = r.when.layer || (layerOpts(false)[0] || [''])[0]; a.prop = 'opacity'; a.value = 50; } if (k === 'seek') { a.to = 'time'; a.time = 0; }
+    if (k === 'lip') { a.layer = (mouthLayers()[0] || [''])[0]; a.detail = 0.5; a.gate = 0.08; }
+    if (k === 'sound') { const c = (layerOpts(false, true)[0] || [''])[0]; if (c) { a.ctrl = c; const sl = SB.controls.slotsFor(objByKey(c)).map(x => x.k); a.from = sl.includes('center') ? 'center' : sl[0]; a.to = sl.includes('top') ? 'top' : sl[sl.length - 1]; } else { a.layer = r.when.layer || (layerOpts(false)[0] || [''])[0]; a.prop = 'scale'; a.lo = 100; a.hi = 130; } a.band = 'vol'; a.amt = 1; a.smooth = 0.3; a.gate = 0.05; }
+    return a; }
 
   // phones: the inspector is out of sight, so a rule's settings open in a sheet
   let sheet = null;
@@ -337,13 +458,14 @@
     TR.mixer = mixer; Object.assign(RT, { prev: null, mix: null, pointer: null, down: null, status: {}, log: [], paused: false, trans: null, vars: {} }); (RT.timers || []).forEach(clearTimeout); RT.timers = []; RT.hover.clear(); RT.keys.clear(); RT.active.clear(); RT.last.clear(); RT.anims = []; RT.fx = [];
     const first = libOf(lib, m.start) || firstOf(lib, Sc.active()) || lib[0];
     m.rules.forEach(r => status(r, 'wait', waitText(r)));
+    RT.pad = new Set(); RT.lastT = 0; LIVE = new WeakMap(); if (usesMidi(m)) midiInit().catch(e => log('MIDI: ' + (e && e.message || 'not allowed'))); // gamepads are read every frame; MIDI only when a rule names a MIDI key
     enter(first, now(), 0, null, true);
     const tick = t => { if (!S.ixPlay) return; frame(t); RT.raf = requestAnimationFrame(tick); }; RT.raf = requestAnimationFrame(tick);
     SB.invalidate(); if (!SB.player) SB.toast('Preview: click, hover, drag and press keys on the stage. Esc stops.');
   }
   function stop() {
     if (!S.ixPlay) return; cancelAnimationFrame(RT.raf); S.ixPlay = false; TR.mixer = null; U.$('#app').classList.remove('ix-playing'); endTransition();
-    (RT.timers || []).forEach(clearTimeout); RT.timers = [];
+    (RT.timers || []).forEach(clearTimeout); RT.timers = []; micStop(); RT.pad = new Set();
     tree.all().forEach(o => { if (o._ixLive) { delete o._live; delete o._ixLive; } delete o._ix; delete o._ixB; delete o._ixFrame; }); (S.screens || []).forEach(s => tree.all(s.objects || []).forEach(o => { delete o._ix; delete o._ixFrame; if (o._ixLive) { delete o._live; delete o._ixLive; } }));
     RT.fx.forEach(f => { f.o.effects = f.o.effects.filter(e => e !== f.e); }); RT.fx = [];
     const k = RT.keep; RT.cur = RT.prev = RT.mix = null;
@@ -396,6 +518,7 @@
       for (const r of m.rules) if (!r.off && r.when.type === 'after' && !c.after.has(r.id) && raw >= (r.when.after ?? 1) && (!r.when.anim || r.when.anim === c.a.key)) { c.after.add(r.id); run(r, { type: 'after' }); if (RT.cur !== c) return frame(t); }
       if (RT.prev) RT.prev.t = timeOf(RT.prev, t);
     }
+    padPoll(); if (!S.ixPlay || RT.cur !== c) return; // a button can stop it or change what plays
     if (RT.mix) { const u = U.clamp((t - RT.mix.t0) / RT.mix.dur, 0, 1); RT.mix.w = RT.mix.ease.fn(u); if (u >= 1) { RT.mix = null; RT.prev = null; } }
     // every-frame rules: one-shot actions when their conditions start to hold (or every frame with "Every time"), continuous ones while they hold
     for (const r of m.rules) {
@@ -518,14 +641,23 @@
     if (!b) return false; st.bone = b; st.boneRig = o; st.tgt = null; return true;
   }
   /** Continuous actions of active rules: follow the pointer, drag. */
-  function continuous() {
+  function continuous(t) {
+    const dt = RT.lastT ? U.clamp((t - RT.lastT) / 1000, 0, 0.1) : 1 / 60; RT.lastT = t;
     for (const [id, st] of RT.active) {
       const r = ruleById(id); if (!r || r.off) { RT.active.delete(id); continue; }
       for (const a of r.acts) {
-        if (!CONTINUOUS.has(a.type) || !RT.pointer) continue; const P = RT.pointer, k = 1 - U.clamp(a.smooth ?? (a.type === 'drag' ? 0 : 0.25), 0, 0.95);
+        if (a.type === 'lip' || a.type === 'sound') { liveSound(a, r, t, dt); continue; }
+        const stk = a.type === 'follow' && (a.src === 'L' || a.src === 'R') ? stick(a.src) : null;
+        if (!CONTINUOUS.has(a.type) || (!RT.pointer && !stk)) continue; const P = RT.pointer, k = 1 - U.clamp(a.smooth ?? (a.type === 'drag' ? 0 : 0.25), 0, 0.95);
+        if (stk && a.ctrl == null) { // a stick moves the layer at its speed
+          const o = objByKey(a.layer); if (!o) continue; const tr = TR.transform(o, tree.localTime(o)), cur = o._ix || {}, ax = a.axis || 'xy', sp = a.speed ?? 400, g = st.stk || (st.stk = { x: 0, y: 0 });
+          g.x += (stk.x - g.x) * k; g.y += (stk.y - g.y) * k; const x0 = cur.x ?? tr.x, y0 = cur.y ?? tr.y;
+          o._ix = Object.assign({}, o._ix, { x: ax === 'y' ? x0 : x0 + g.x * sp * dt, y: ax === 'x' ? y0 : y0 + g.y * sp * dt }); continue;
+        }
         if (a.type === 'follow' && a.ctrl != null) {
           const ctl = objByKey(a.ctrl); if (!ctl || !SB.controls) continue; const C = SB.controls; let u, v; const area = r.when.layer && objByKey(r.when.layer), b = area && SB.scene.box(area);
-          if (b) { u = (P.x - (b.aabb.x0 + b.aabb.x1) / 2) / Math.max(1, (b.aabb.x1 - b.aabb.x0) / 2); v = (P.y - (b.aabb.y0 + b.aabb.y1) / 2) / Math.max(1, (b.aabb.y1 - b.aabb.y0) / 2); } else { u = P.x / S.project.w * 2 - 1; v = P.y / S.project.h * 2 - 1; }
+          if (stk) { u = stk.x; v = stk.y; }
+          else if (b) { u = (P.x - (b.aabb.x0 + b.aabb.x1) / 2) / Math.max(1, (b.aabb.x1 - b.aabb.x0) / 2); v = (P.y - (b.aabb.y0 + b.aabb.y1) / 2) / Math.max(1, (b.aabb.y1 - b.aabb.y0) / 2); } else { u = P.x / S.project.w * 2 - 1; v = P.y / S.project.h * 2 - 1; }
           u = U.clamp(u, -1, 1); v = U.clamp(v, -1, 1); const mo = C.motion(ctl); if (mo === 'x') v = 0; if (mo === 'y') u = 0;
           const tx = (ctl.rx ?? ctl.x) + u * C.RX(ctl), ty = (ctl.ry ?? ctl.y) + v * C.RY(ctl), cur = ctl._live || { x: tx, y: ty }; ctl._live = { x: cur.x + (tx - cur.x) * k, y: cur.y + (ty - cur.y) * k }; ctl._ixLive = true;
         } else if (rigBone(a, r, st)) {
@@ -600,6 +732,131 @@
     const st = U.$('#stage'); if (st) st.style.cursor = onStage && ctlAt(P) ? 'grab' : clicky ? (model().rules.some(r => r.when.type === 'drag' && hitsKey(hit, r.when.layer)) ? 'grab' : 'pointer') : 'default';
     void e;
   }
+  // ---------- live inputs: gamepads, MIDI keys, the microphone
+  // Gamepad buttons and stick directions, and MIDI notes, are keys: WHEN Key and IF Key is held use them like keyboard keys.
+  const PADB = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right', 'Home'];
+  const pads = () => { try { return navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : []; } catch (e) { return []; } };
+  /** What is held on every gamepad now: buttons ("Pad A") and stick directions ("Pad L ←"). */
+  function padHeld() {
+    const out = new Set();
+    for (const p of pads()) {
+      p.buttons.forEach((b, i) => { if (b.pressed || b.value > 0.5) out.add('Pad ' + (p.mapping === 'standard' && PADB[i] || 'Button ' + (i + 1))); });
+      const dir = (x, y, n) => { if (x < -0.5) out.add(`Pad ${n} ←`); if (x > 0.5) out.add(`Pad ${n} →`); if (y < -0.5) out.add(`Pad ${n} ↑`); if (y > 0.5) out.add(`Pad ${n} ↓`); };
+      if (p.axes.length >= 2) dir(p.axes[0], p.axes[1], 'L'); if (p.axes.length >= 4) dir(p.axes[2], p.axes[3], 'R');
+    }
+    return out;
+  }
+  /** A stick as -1…1 across and down (a small dead zone in the middle); the first pad that has it. */
+  function stick(w) {
+    const i = w === 'R' ? 2 : 0, dz = x => Math.abs(x) < 0.12 ? 0 : (x - Math.sign(x) * 0.12) / 0.88;
+    for (const p of pads()) if (p.axes.length > i + 1) return { x: dz(p.axes[i]), y: dz(p.axes[i + 1]) };
+    return { x: 0, y: 0 };
+  }
+  function keyDown(k) { if (!S.ixPlay) return; RT.keys.add(k.toUpperCase()); fireEvent('key', { key: k }); }
+  function keyUp(k) { RT.keys.delete(k.toUpperCase()); }
+  function padPoll() {
+    if (!navigator.getGamepads) return; const now = padHeld(), was = RT.pad || new Set(); RT.pad = now;
+    for (const k of was) if (!now.has(k)) keyUp(k); for (const k of now) if (!was.has(k)) keyDown(k);
+  }
+  const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], noteName = n => `MIDI ${NOTES[n % 12]}${Math.floor(n / 12) - 1}`;
+  const MIDI = { acc: null, learn: null };
+  const usesMidi = m => m.rules.some(r => /^MIDI /.test(r.when.key || '') || r.conds.some(c => /^MIDI /.test(c.key || '')));
+  function midiInit() {
+    if (!navigator.requestMIDIAccess) return Promise.reject(new Error('This browser can’t use MIDI keyboards (Chrome and Edge can).'));
+    return (MIDI.acc ? Promise.resolve(MIDI.acc) : navigator.requestMIDIAccess().then(a => (MIDI.acc = a))).then(acc => {
+      const hook = () => acc.inputs.forEach(i => { i.onmidimessage = midiMsg; }); hook(); acc.onstatechange = hook; return acc; });
+  }
+  function midiMsg(e) {
+    const [st, n, v] = e.data, cmd = st & 0xf0; if (n == null) return;
+    if (cmd === 0x90 && v > 0) { if (MIDI.learn) MIDI.learn(noteName(n)); else keyDown(noteName(n)); }
+    else if (cmd === 0x80 || cmd === 0x90) keyUp(noteName(n));
+  }
+  /** Wait for a gamepad button, a stick or a MIDI key (up to 10 s), then give its name. */
+  let learning = null;
+  function learn(done) {
+    if (learning) learning.stop();
+    const base = padHeld(), t0 = performance.now(); let raf = 0;
+    const stop = () => { cancelAnimationFrame(raf); MIDI.learn = null; learning = null; };
+    const got = k => { stop(); done(k); SB.toast(`Got it: ${k}.`); };
+    const tick = () => { const now = padHeld(); for (const k of now) if (!base.has(k)) return got(k); for (const k of [...base]) if (!now.has(k)) base.delete(k);
+      if (performance.now() - t0 > 10000) { stop(); return SB.toast('Nothing pressed. Connect the gamepad and press a button on it first (browsers only see a gamepad after a button is pressed).'); } raf = requestAnimationFrame(tick); };
+    learning = { stop }; raf = requestAnimationFrame(tick); MIDI.learn = got;
+    midiInit().catch(() => {});
+    SB.toast('Press a button on the gamepad, move a stick, or play a key on a MIDI keyboard…');
+  }
+
+  // The microphone: read every frame while a live sound action runs. Its levels adapt to the room: a slow noise floor
+  // and a peak that fades, so quiet and loud voices both move things. Nothing is recorded.
+  const MIC = { state: 'off' }; let LIVE = new WeakMap();
+  function micStart() {
+    if (MIC.state !== 'off') return; const md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) { MIC.state = 'none'; MIC.why = 'this browser can’t use a microphone here (the page needs https)'; return; }
+    MIC.state = 'asking';
+    md.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(stream => {
+      if (!S.ixPlay) { stream.getTracks().forEach(x => x.stop()); MIC.state = 'off'; return; }
+      const ctx = new (window.AudioContext || window.webkitAudioContext)(), an = ctx.createAnalyser(); an.fftSize = 2048; an.smoothingTimeConstant = 0; ctx.createMediaStreamSource(stream).connect(an);
+      Object.assign(MIC, { state: 'on', stream, ctx, an, td: new Float32Array(an.fftSize), fd: new Float32Array(an.frequencyBinCount), floor: {}, peak: {}, at: -1, last: 0 }); if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      log('microphone on');
+    }).catch(e => { MIC.state = 'denied'; MIC.why = e && e.name === 'NotFoundError' ? 'no microphone was found' : 'the microphone is blocked: allow it for this page (a page inside another page may not be allowed: export the web page and open it)'; SB.toast('Microphone: ' + MIC.why + '.'); });
+  }
+  function micStop() { if (MIC.stream) MIC.stream.getTracks().forEach(x => x.stop()); if (MIC.ctx) MIC.ctx.close().catch(() => {}); for (const k in MIC) delete MIC[k]; MIC.state = 'off'; }
+  /** This frame's sound: levels 0…1 (vol, bass, mid, high) and the voice measures lip sync uses (as js/io/audioscan.js). */
+  function micFeat(t) {
+    if (MIC.state !== 'on') return null; if (MIC.at === t) return MIC.f; MIC.at = t;
+    const an = MIC.an, td = MIC.td, fd = MIC.fd; an.getFloatTimeDomainData(td); an.getFloatFrequencyData(fd);
+    let ms = 0; for (let i = 0; i < td.length; i++) ms += td[i] * td[i];
+    const bin = MIC.ctx.sampleRate / an.fftSize, sum = (lo, hi) => { let q = 0; for (let k = Math.max(1, Math.floor(lo / bin)); k <= Math.min(fd.length - 1, Math.ceil(hi / bin)); k++) q += Math.pow(10, fd[k] / 10); return q; };
+    const raw = { vol: Math.sqrt(ms / td.length), bass: Math.sqrt(sum(20, 250)), mid: Math.sqrt(sum(250, 4000)), high: Math.sqrt(sum(4000, 11000)) };
+    const dt = MIC.last ? U.clamp((t - MIC.last) / 1000, 0.001, 0.1) : 1 / 60; MIC.last = t; const f = { dt };
+    for (const k in raw) {
+      const x = raw[k], fl = MIC.floor[k] == null ? x : MIC.floor[k], fl2 = x < fl ? fl + (x - fl) * Math.min(1, dt * 8) : fl + (x - fl) * dt * 0.05; MIC.floor[k] = fl2; // the noise floor: falls fast, rises slowly
+      const base = fl2 * 1.3, pk = Math.max(x, base + (Math.max(MIC.peak[k] || 0, base) - base) * Math.exp(-dt / 5), base * 3 + 1e-4); MIC.peak[k] = pk; // the loudest lately, fading over seconds
+      f[k] = U.clamp((x - base) / (pk - base), 0, 1);
+    }
+    const SP = { f1: [200, 900], f2: [900, 1800], f3: [1800, 3500], fr: [3500, 8000] }; let tot = 1e-12; const sp = {}; for (const k in SP) { sp[k] = sum(SP[k][0], SP[k][1]); tot += sp[k]; }
+    f.fr = sp.fr / tot; f.br = 10 * Math.log10((sum(1000, 3000) + 1e-12) / (sum(250, 1000) + 1e-12)); f.e = f.vol;
+    return (MIC.f = f);
+  }
+  /** The mouth shape now, from a live voice: the same reading as the lip sync keyframes (js/io/audioscan.js shapesOf). */
+  function liveShape(st, f, a, t) {
+    const quiet = a.gate ?? 0.08, detail = a.detail ?? 0.5, k = 1 - Math.exp(-f.dt / 0.04);
+    st.es = (st.es || 0) + (f.e - (st.es || 0)) * k; const es = st.es;
+    (st.hist || (st.hist = [])).push([t, es]); while (st.hist.length && st.hist[0][0] < t - 250) st.hist.shift(); const pk = Math.max(...st.hist.map(x => x[1]));
+    if (es > quiet && f.fr < 0.5) { const w = 1 - Math.exp(-f.dt / 2.5); st.bm = st.bm == null ? f.br : st.bm + (f.br - st.bm) * w; st.bv = st.bv == null ? 4 : st.bv + ((f.br - st.bm) ** 2 - st.bv) * w; }
+    const bm = st.bm ?? f.br, bsd = Math.max(1, Math.sqrt(st.bv ?? 1)); let s;
+    if (es < quiet) s = 'rest';
+    else if (f.fr > 0.55 && es < 0.6) s = es < 0.2 ? 'FV' : 'etc';
+    else { const rel = es / (pk + 1e-9), o = 0.55 * rel + 0.45 * Math.min(1, es / 0.8), bz = (f.br - bm) / bsd;
+      if (rel < 0.3) s = 'MBP'; else if (o > 0.72) s = bz < -0.9 ? 'O' : 'AI'; else if (o > 0.45) s = bz > 0.3 ? 'E' : bz < -0.9 ? 'O' : o > 0.6 ? 'AI' : 'E'; else s = bz < -0.7 ? 'U' : 'etc'; }
+    const few = detail < 0.34 ? { etc: 'E', FV: 'MBP', U: 'O', L: 'E' } : detail < 0.67 ? { L: 'E' } : {}; s = few[s] || s;
+    const hold = (Math.max(1, Math.round((1 - detail) * 2) + 1) / (S.project.fps || 24)) * 1000; // on ones, twos or threes, like the keyframes
+    if (s !== st.cur && (st.since == null || t - st.since >= hold)) { st.cur = s; st.since = t; }
+    return st.cur || 'rest';
+  }
+  /** Lip sync and Move with sound, live: run every frame while their rule holds. */
+  function liveSound(a, r, t, dt) {
+    micStart(); const f = micFeat(t);
+    if (!f) { if (MIC.state === 'denied' || MIC.state === 'none') status(r, 'blocked', `No sound: ${MIC.why}.`); else status(r, 'wait', 'Waiting for the microphone (allow it when the browser asks)…'); return; }
+    const st = LIVE.get(a) || {}; LIVE.set(a, st);
+    if (a.type === 'lip') {
+      const o = objByKey(a.layer), A = SB.audioScan; if (!o || !A) return; const sh = liveShape(st, f, a, t), idx = A.pick(o.mouth || A.guessMouth(o), sh);
+      if (o.type === 'null') { const p = (o.points || [])[idx] || { u: 0, v: 0 }, C = SB.controls; o._live = { x: (o.rx ?? o.x) + (p.u || 0) * C.RX(o), y: (o.ry ?? o.y) + (p.v || 0) * C.RY(o) }; o._ixLive = true; }
+      else o._ixFrame = idx;
+      RT.status[r.id] = Object.assign(RT.status[r.id] || {}, { state: 'ran', text: `Listening · mouth: ${sh}.` }); return;
+    }
+    // move with sound: rises fast, falls slower (like the keyframed version)
+    let v = f[a.band || 'vol'] ?? f.vol; const g = a.gate ?? 0.05; v = v <= g ? 0 : (v - g) / Math.max(0.01, 1 - g); v = Math.min(1, v * (a.amt ?? 1));
+    const sm = a.smooth ?? 0.3, up = Math.exp(-dt / (0.008 + sm * 0.06)), dn = Math.exp(-dt / (0.03 + sm * 0.6)), q = v > (st.y || 0) ? up : dn; st.y = q * (st.y || 0) + (1 - q) * v; const y = st.y;
+    if (a.ctrl != null) {
+      const c = objByKey(a.ctrl), C = SB.controls; if (!c || !C) return; const A0 = C.slotOf(c, a.from || 'center') || { u: 0, v: 0 }, B = C.slotOf(c, a.to) || { u: 0, v: -1 };
+      c._live = { x: (c.rx ?? c.x) + (A0.u + (B.u - A0.u) * y) * C.RX(c), y: (c.ry ?? c.y) + (A0.v + (B.v - A0.v) * y) * C.RY(c) }; c._ixLive = true;
+    } else {
+      const o = objByKey(a.layer); if (!o) return; const p = a.prop || 'scale', lo = a.lo ?? defLo(p), hi = a.hi ?? defHi(p), val = lo + (hi - lo) * y;
+      o._ix = Object.assign({}, o._ix, { [p]: p === 'scale' || p === 'opacity' ? val / 100 : val });
+    }
+    RT.status[r.id] = Object.assign(RT.status[r.id] || {}, { state: 'ran', text: `Listening · level ${Math.round(y * 100)}%.` });
+  }
+
   addEventListener('keydown', e => {
     if (!S.ixPlay || (e.target.closest && e.target.closest('input,textarea'))) return;
     if (e.key === 'Escape' && !SB.player) { e.preventDefault(); e.stopPropagation(); return stop(); }

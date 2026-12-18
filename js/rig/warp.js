@@ -49,7 +49,7 @@
       { k: 'cols', label: 'Columns', type: 'num', min: 1, max: 12, step: 1, help: 'Cells across. Changing it straightens the grid.', set: (g, v) => resize(g, Math.round(v), g.rows || 3) },
       { k: 'rows', label: 'Rows', type: 'num', min: 1, max: 12, step: 1, set: (g, v) => resize(g, g.cols || 3, Math.round(v)) },
       { k: 'w', label: 'Width', type: 'num', min: 10, max: 8000, step: 1 }, { k: 'h', label: 'Height', type: 'num', min: 10, max: 8000, step: 1, help: 'Size it to cover what bends: parts outside it bend less the further out they are.' }, { type: 'buttons', items: areaBtns(o) }]),
-    ] }],
+    ] }, o.mode === 'sphere' ? null : softSection(o)].filter(Boolean),
   });
   /** New columns or rows: the grid starts straight again (its old shapes don't fit). */
   function resize(g, c, r) { c = U.clamp(c, 1, 12); r = U.clamp(r, 1, 12); if (c === (g.cols || 3) && r === (g.rows || 3)) return; g.cols = c; g.rows = r; delete g.rest; g.warp = new Array(N(g) * 2).fill(0); delete (g.tracks || {}).warp; (g.drv || []).forEach(L => L.states.forEach(s => delete s.p.warp)); SB.toast('The grid is straight again: its points changed.'); }
@@ -91,8 +91,81 @@
     SB.invalidate('inspector', 'ctxbar');
   }
   /** Does o bend with a grid whose shape changes (keys or a controller), itself or one of the grids it rides on? */
-  const gridMoves = g => g.mode === 'sphere' ? TR.animated(g, 'turnX') || TR.animated(g, 'turnY') || (g.drv || []).length > 0 || !!(g.turnX || g.turnY)
-    : TR.animated(g, 'warp') || (g.drv || []).length > 0 || offsets(g, 0).some(v => Math.abs(v) > 0.01) || TR.anyKeys(g);
+  // ---------- physics (soft body): when the warp moves (with a bone it follows, a group, its own keys), its points lag
+  // behind, swing past and settle, and sag with gravity, so whatever bends with it jiggles like jelly, hair or a tail.
+  // g.soft = { on, follow, hold, wobble, gravity, angle }; g.softW[i]: how free each point is (0: pinned, 1: free).
+  // Simulated once per change over the screen's time (each point a spring to where the warp puts it, springs between
+  // neighbours to keep the shape) and cached; any moment is read from it, so scrubbing and exports match playback.
+  const SOFT = () => ({ on: true, follow: 0.45, hold: 0.6, wobble: 0.55, gravity: 0.15, angle: 90 });
+  const softOn = g => !!(g && g.type === 'warp' && g.mode !== 'sphere' && g.soft && g.soft.on);
+  const softP = (g, k) => (g.soft && g.soft[k] != null ? +g.soft[k] : SOFT()[k]);
+  const softW = (g, i) => { const w = g.softW && g.softW[i]; return w == null ? 1 : U.clamp(+w, 0, 1); };
+  /** Neighbouring points (a grid: across, down and both diagonals; a line: one after another): springs that keep the shape. */
+  function softEdges(g) {
+    const n = N(g), e = []; if (g.mode === 'custom') { for (let i = 0; i + 1 < n; i++) e.push([i, i + 1]); return e; }
+    const c = g.cols || 3, r = g.rows || 3;
+    for (let j = 0; j <= r; j++) for (let i = 0; i <= c; i++) { const k = j * (c + 1) + i; if (i < c) e.push([k, k + 1]); if (j < r) e.push([k, k + c + 1]); if (i < c && j < r) e.push([k, k + c + 2], [k + 1, k + c + 1]); }
+    return e;
+  }
+  const drvSig = o => (o.drv || []).map(l => { const c = tree.find(l.ctrl); return c ? [l, c.x, c.y, c.rot, c.tracks, c._live] : 0; });
+  function softSig(g) {
+    const R = SB.rig, rg = g.bind && tree.find(g.bind.rig), pg = g.ride && tree.find(g.ride);
+    return JSON.stringify([g.soft, g.softW, g.tracks, g.warp, g.x, g.y, g.rot, g.scale, g.scx, g.scy, g.ax, g.ay, g.start, g.dur, g.inPoint, g.bind, g.cols, g.rows, g.w, g.h, g.pts, g.rest, g.mode, drvSig(g), R.ancSig(g),
+      rg ? [rg.bones, rg.tracks, rg.x, rg.y, rg.rot, rg.scale, rg.start, rg.phys, R.ancSig(rg), drvSig(rg)] : 0, pg ? [pg.tracks, pg.x, pg.y, pg.rot, pg.scale, R.ancSig(pg)] : 0, S.project.fps, S.project.duration]);
+  }
+  /** The simulation: for every frame, how far each point is from where the warp puts it (in its own space, already scaled by how free it is). */
+  function softSim(g) {
+    const fps = Math.max(1, S.project.fps || 24), n = Math.max(2, Math.ceil((S.project.duration || 1) * fps) + 1), M = N(g), out = new Float32Array(n * M * 2);
+    const om = 2 * Math.PI * (0.3 + Math.pow(softP(g, 'follow'), 1.5) * 6), hold = softP(g, 'hold') * 3, zeta = 0.04 + (1 - softP(g, 'wobble')) * 0.9;
+    const k1 = om * om, k2 = hold * k1, c1 = 2 * zeta * om, c2 = 2 * zeta * Math.sqrt(k2), E = softEdges(g), w = Array.from({ length: M }, (_, i) => softW(g, i));
+    const sub = Math.max(4, Math.ceil(om * Math.sqrt(1 + 8 * hold) * 2.5 / fps)), dt = 1 / (fps * sub), an = softP(g, 'angle') * Math.PI / 180;
+    const tgt = t => { if (!tree.inRange(g, t)) return null; const Mw = X.worldAt(g, t), d = offsets(g, tree.localTime(g, t)), a = new Float64Array(M * 2);
+      for (let i = 0; i < M; i++) { const [x, y] = restPt(g, i), q = Mw.transformPoint(U.pt(x + (+d[i * 2] || 0), y + (+d[i * 2 + 1] || 0))); a[i * 2] = q.x; a[i * 2 + 1] = q.y; }
+      return { a, Mi: Mw.inverse(), sc: Math.hypot(Mw.a, Mw.b) || 1 }; };
+    let p = null, v = null, prev = null; const T = new Float64Array(M * 2), acc = new Float64Array(M * 2);
+    for (let f = 0; f < n; f++) {
+      const cur = tgt(f / fps); if (!cur) { p = null; prev = null; continue; } // off screen: it starts again, at rest, when it comes in
+      const G = softP(g, 'gravity') * k1 * Math.max(g.w, g.h) * 0.5 * cur.sc, gx = Math.cos(an) * G, gy = Math.sin(an) * G; // 100 %: free points sag about half its size
+      if (!p) { p = Float64Array.from(cur.a); v = new Float64Array(M * 2); for (let i = 0; i < M; i++) if (w[i] > 0) { p[i * 2] += gx / k1; p[i * 2 + 1] += gy / k1; } prev = cur; } // starts settled under gravity
+      else for (let s = 1; s <= sub; s++) {
+        const u = s / sub; for (let i = 0; i < M * 2; i++) T[i] = prev.a[i] + (cur.a[i] - prev.a[i]) * u;
+        for (let i = 0; i < M * 2; i++) acc[i] = k1 * (T[i] - p[i]) - c1 * v[i] + (i % 2 ? gy : gx);
+        if (k2) for (const [a, b] of E) for (let k = 0; k < 2; k++) { const ia = a * 2 + k, ib = b * 2 + k, e = k2 * ((p[ib] - p[ia]) - (T[ib] - T[ia])) + c2 * (v[ib] - v[ia]); acc[ia] += e; acc[ib] -= e; }
+        for (let i = 0; i < M; i++) { if (w[i] <= 0) { p[i * 2] = T[i * 2]; p[i * 2 + 1] = T[i * 2 + 1]; v[i * 2] = v[i * 2 + 1] = 0; continue; }
+          for (let k = 0; k < 2; k++) { v[i * 2 + k] += acc[i * 2 + k] * dt; p[i * 2 + k] += v[i * 2 + k] * dt; } }
+      }
+      prev = cur; const Mi = cur.Mi;
+      for (let i = 0; i < M; i++) { const dx = (p[i * 2] - cur.a[i * 2]) * w[i], dy = (p[i * 2 + 1] - cur.a[i * 2 + 1]) * w[i], o = (f * M + i) * 2; out[o] = Mi.a * dx + Mi.c * dy; out[o + 1] = Mi.b * dx + Mi.d * dy; }
+    }
+    return { fps, n, M, out };
+  }
+  /** What the physics adds to each point at main time T (its own space), or null. */
+  function softAt(g, T) {
+    if (!softOn(g)) return null; const s = SB.rig.cached(g, ':soft', softSig, softSim); if (!s || s.M !== N(g)) return null;
+    const fr = U.clamp(T * s.fps, 0, s.n - 1), f0 = Math.floor(fr), f1 = Math.min(s.n - 1, f0 + 1), u = fr - f0, m = s.M * 2, out = new Array(m);
+    for (let i = 0; i < m; i++) out[i] = s.out[f0 * m + i] * (1 - u) + s.out[f1 * m + i] * u; return out;
+  }
+  /** The points' offsets as they bend: the shape (keys, controllers) plus the physics. */
+  const bendOffsets = (g, lt, T) => { const d = offsets(g, lt), s = softAt(g, T); return s && s.length === d.length ? d.map((v, i) => (+v || 0) + s[i]) : d; };
+  /** Make the picked points freer or stiffer (0: pinned). */
+  function setSoftW(g, ids, v, done) { const n = N(g), a = Array.from({ length: n }, (_, i) => softW(g, i)); for (const i of ids) if (i < n) a[i] = U.clamp(v, 0, 1); g.softW = a.every(x => x === 1) ? undefined : a.map(x => Math.round(x * 100) / 100); if (!g.softW) delete g.softW; done ? SB.commit() : SB.bump(); }
+  /** Pin the top row (a grid) or the start (a line): hair, a tail, a flag. */
+  function pinTop(g) { const n = N(g), ids = g.mode === 'custom' ? [0] : Array.from({ length: (g.cols || 3) + 1 }, (_, i) => i); g.softW = Array.from({ length: n }, (_, i) => ids.includes(i) ? 0 : 1); SB.commit(); }
+  /** Panel section: Physics. */
+  const softSection = o => ({ title: 'Physics', fields: [
+    { k: 'softOn', label: 'Soft body', type: 'check', text: 'Jiggle and swing', get: g => softOn(g), set: (g, v) => { g.soft = Object.assign(SOFT(), g.soft || {}, { on: !!v }); },
+      help: 'When the warp moves (with a bone it follows, a group, its own keys), its points lag behind, swing and settle, and sag with gravity: what bends with it moves like jelly, hair, a tail or a flag.' },
+    ...(softOn(o) ? [
+      { k: 'softFollow', label: 'Follow', type: 'range', min: 0, max: 100, step: 1, get: g => Math.round(softP(g, 'follow') * 100), set: (g, v) => { g.soft.follow = v / 100; }, help: 'How fast the points catch up: low is slow and floppy, high is quick and firm.' },
+      { k: 'softHold', label: 'Keep shape', type: 'range', min: 0, max: 100, step: 1, get: g => Math.round(softP(g, 'hold') * 100), set: (g, v) => { g.soft.hold = v / 100; }, help: 'How much the points hold together in their shape: low is loose like jelly, high moves as one piece.' },
+      { k: 'softWobble', label: 'Wobble', type: 'range', min: 0, max: 100, step: 1, get: g => Math.round(softP(g, 'wobble') * 100), set: (g, v) => { g.soft.wobble = v / 100; }, help: 'How much it swings past and bounces before it settles.' },
+      { k: 'softGravity', label: 'Gravity', type: 'range', min: 0, max: 100, step: 1, get: g => Math.round(softP(g, 'gravity') * 100), set: (g, v) => { g.soft.gravity = v / 100; }, help: 'How much the free points sag (100 %: about half its size).' },
+      { k: 'softAngle', label: 'Gravity angle', type: 'range', min: 0, max: 359, step: 1, get: g => Math.round(softP(g, 'angle')), set: (g, v) => { g.soft.angle = v; }, help: '90 pulls down, 270 up, 0 right, 180 left: wind, underwater, a fall.' },
+      { type: 'note', text: 'Pick points on the stage and set how free they are with Dynamic in the bar: 0 % pins a point. Pinned points show a dark dot.' },
+      { type: 'buttons', items: [{ label: o.mode === 'custom' ? 'Pin the start' : 'Pin the top row', title: 'For hair, a tail or a flag: pinned where it hangs from', run: g => pinTop(g) }, { label: 'Free every point', run: g => { delete g.softW; SB.commit(); } }] },
+    ] : [])] });
+  const gridMoves = g => softOn(g) || (g.mode === 'sphere' ? TR.animated(g, 'turnX') || TR.animated(g, 'turnY') || (g.drv || []).length > 0 || !!(g.turnX || g.turnY)
+    : TR.animated(g, 'warp') || (g.drv || []).length > 0 || offsets(g, 0).some(v => Math.abs(v) > 0.01) || TR.anyKeys(g)); // the physics moves it too
   const moves = o => linksOf(o).some(id => { const g = tree.find(id); return g && g.type === 'warp' && [g, ...chainOf(g)].some(gridMoves); });
 
   // ---------- the bend: Catmull-Rom across the grid's offsets (smooth, and exactly through each point), or straight
@@ -200,7 +273,7 @@
   function worldBend(g, T, k = 1, seen = new Set()) {
     if (!g || g.type !== 'warp' || seen.has(g.id) || !tree.inRange(g, T)) return null; seen.add(g.id);
     let f = null; const lt = tree.localTime(g, T);
-    if (k > 1e-3) { if (g.mode === 'sphere') f = sphereField(g, lt); else { const d = offsets(g, lt); if (d.some(v => Math.abs(v) > 1e-3)) f = field(g, d); } }
+    if (k > 1e-3) { if (g.mode === 'sphere') f = sphereField(g, lt); else { const d = bendOffsets(g, lt, T); if (d.some(v => Math.abs(v) > 1e-3)) f = field(g, d); } } // the shape plus the physics
     const pg = g.ride && tree.find(g.ride), up = pg ? worldBend(pg, T, g.warpAmt == null ? 1 : U.clamp(+g.warpAmt || 0, 0, 1), seen) : null;
     if (!f && !up) return null; if (!f) return up;
     const Gw = X.worldAt(g, T), Gi = Gw.inverse();
@@ -240,7 +313,7 @@
   // ---------- on the stage: the grid, its points (drag them), and Soft
   const sel = () => { const o = tree.sel(); return o && o.type === 'warp' && tree.inRange(o) && !tree.hidden(o) && !S.playing ? o : null; };
   const zeros = g => new Array(N(g) * 2).fill(0);
-  const ptsNow = g => { const d = resting(g) ? zeros(g) : offsets(g, tree.localTime(g)), M = X.world(g), up = upBend(g), out = []; for (let i = 0; i < N(g); i++) { const [x, y] = restPt(g, i); let p = M.transformPoint(U.pt(x + d[i * 2], y + d[i * 2 + 1])); if (up) { const q = up(p.x, p.y); p = U.pt(q[0], q[1]); } out.push(p); } return out; };
+  const ptsNow = g => { const d = resting(g) ? zeros(g) : bendOffsets(g, tree.localTime(g), S.time), M = X.world(g), up = upBend(g), out = []; for (let i = 0; i < N(g); i++) { const [x, y] = restPt(g, i); let p = M.transformPoint(U.pt(x + d[i * 2], y + d[i * 2 + 1])); if (up) { const q = up(p.x, p.y); p = U.pt(q[0], q[1]); } out.push(p); } return out; };
   SB.overlays.extra.push(O => {
     const vis = tree.all().filter(g => g.type === 'warp' && !tree.hidden(g) && tree.inRange(g) && (S.showWarp !== false || g === sel())); if (!vis.length || S.exporting) return;
     const c = O.c, dp = O.dpr; c.save();
@@ -249,14 +322,14 @@
       const on = g === sel(), PC = resting(g) ? REST : COL, P = ptsNow(g), cols = g.cols || 3, rows = g.rows || 3, at = (ix, iy) => O.P(P[iy * (cols + 1) + ix].x, P[iy * (cols + 1) + ix].y);
       c.strokeStyle = on ? PC : 'rgba(123,92,255,.35)'; c.lineWidth = (on ? 1.5 : 1) * dp; c.setLineDash(on ? [] : [4 * dp, 4 * dp]);
       // the lines follow the bend (curved when it is Smooth), so the grid looks the way the layers bend
-      const d = resting(g) ? zeros(g) : offsets(g, tree.localTime(g)), f = field(g, d), M = X.world(g), SUB = (g.bend || 'smooth') === 'smooth' ? 8 : 1;
+      const d = resting(g) ? zeros(g) : bendOffsets(g, tree.localTime(g), S.time), f = field(g, d), M = X.world(g), SUB = (g.bend || 'smooth') === 'smooth' ? 8 : 1;
       const up = upBend(g), on2 = (gx, gy) => { const v = f(gx, gy), q = M.transformPoint(U.pt(gx + v[0], gy + v[1])); if (up) { const r = up(q.x, q.y); return O.P(r[0], r[1]); } return O.P(q.x, q.y); };
       if (g.mode === 'custom') for (const ln of g.mesh || []) { c.beginPath(); for (let k = 0; k + 1 < ln.length; k += 2) { const [x, y] = on2(ln[k], ln[k + 1]); k ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); }
       else { const lat = f.lattice, on3 = (fu, fv) => { const p = lat(fu, fv), q = M.transformPoint(U.pt(p[0], p[1])); if (up) { const r2 = up(q.x, q.y); return O.P(r2[0], r2[1]); } return O.P(q.x, q.y); };
         for (let iy = 0; iy <= rows; iy++) { c.beginPath(); for (let k = 0; k <= cols * SUB; k++) { const [x, y] = on3(k / SUB, iy); k ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); }
         for (let ix = 0; ix <= cols; ix++) { c.beginPath(); for (let k = 0; k <= rows * SUB; k++) { const [x, y] = on3(ix, k / SUB); k ? c.lineTo(x, y) : c.moveTo(x, y); } c.stroke(); } }
       c.setLineDash([]);
-      if (on) { const ps = picked(g); for (let i = 0; i < P.length; i++) { const [x, y] = O.P(P[i].x, P[i].y), hot = S.warpHot === i, pk = ps.has(i); c.fillStyle = pk || hot ? PC : '#fff'; c.strokeStyle = pk ? '#fff' : PC; c.lineWidth = 2 * dp; c.beginPath(); c.arc(x, y, (pk || hot ? 6 : 5) * dp, 0, Math.PI * 2); c.fill(); c.stroke(); if (pk) { c.strokeStyle = PC; c.lineWidth = 1.5 * dp; c.beginPath(); c.arc(x, y, 8.5 * dp, 0, Math.PI * 2); c.stroke(); } } drawArea(O, g); drawBox(O, g); }
+      if (on) { const ps = picked(g); for (let i = 0; i < P.length; i++) { const [x, y] = O.P(P[i].x, P[i].y), hot = S.warpHot === i, pk = ps.has(i); c.fillStyle = pk || hot ? PC : '#fff'; c.strokeStyle = pk ? '#fff' : PC; c.lineWidth = 2 * dp; c.beginPath(); c.arc(x, y, (pk || hot ? 6 : 5) * dp, 0, Math.PI * 2); c.fill(); c.stroke(); if (softOn(g) && softW(g, i) < 0.999) { c.fillStyle = '#24213F'; c.beginPath(); c.arc(x, y, (1.5 + 2.5 * (1 - softW(g, i))) * dp, 0, Math.PI * 2); c.fill(); } if (pk) { c.strokeStyle = PC; c.lineWidth = 1.5 * dp; c.beginPath(); c.arc(x, y, 8.5 * dp, 0, Math.PI * 2); c.stroke(); } } drawArea(O, g); drawBox(O, g); }
     }
     c.restore();
   });
@@ -750,7 +823,9 @@
     const d = offsets(g, tree.localTime(g)), one = n === 1 ? [...ps][0] : -1;
     const fx = (k, lbl) => one >= 0 ? h('label.lbl', null, lbl + ' ', W.num(U.r1(d[one * 2 + k]), { step: 1, label: lbl, change: v => { const e = d.slice(); e[one * 2 + k] = U.r1(v); TR.set(g, 'warp', e); SB.commit(); } }))
       : h('label.lbl', { title: `Move the ${n} points by this much` }, `Move ${lbl} by `, W.num(0, { step: 1, label: lbl, change: v => { if (v) nudge(g, k ? 0 : v, k ? v : 0); } }));
-    return [h('span.lbl', { title: one >= 0 ? `${ptName(g, one)}: how far it is from the straight grid` : '' }, h('b', null, one >= 0 ? ptName(g, one) : `${n} points`)), fx(0, 'x'), fx(1, 'y'), all, W.btn('None', () => setPicked(g, new Set()), { cls: 'sm ghost', title: 'Let the picked points go' })];
+    const avgW = [...ps].reduce((q, i) => q + softW(g, i), 0) / n;
+    const dyn = softOn(g) ? W.popSlider('Dynamic', Math.round(avgW * 100), { min: 0, max: 100, unit: '%', title: 'How free the picked points are in the physics: 100 % swing freely, 0 % pinned', input: v => setSoftW(g, ps, v / 100, false), change: v => setSoftW(g, ps, v / 100, true) }) : null;
+    return [h('span.lbl', { title: one >= 0 ? `${ptName(g, one)}: how far it is from the straight grid` : '' }, h('b', null, one >= 0 ? ptName(g, one) : `${n} points`)), fx(0, 'x'), fx(1, 'y'), dyn, all, W.btn('None', () => setPicked(g, new Set()), { cls: 'sm ghost', title: 'Let the picked points go' })].filter(Boolean);
   }
   // panel: a layer that bends with a grid says so, and how much it follows (100 % = all of the bend, 0 % = none)
   SB.inspector.top.push(o => {
@@ -766,5 +841,5 @@
       W.row('Follows', rng, W.info(['How much of the warps’ bend this layer follows: 100 % all of it, 50 % half, 0 % none.', 'For depth: give layers further back less (a far mountain 30 %, a near tree 100 %) and one warp moves them like layers at different distances.'], 'Follows'))].filter(Boolean),
       { key: 'warpl', badge: gs.length > 1 ? h('span.badge', null, String(gs.length)) : o.warpAmt != null && o.warpAmt < 1 ? h('span.badge', null, `${Math.round(o.warpAmt * 100)} %`) : null });
   });
-  SB.warp = { setPainting, paintingArea, painted, weightAt, wmapArr, field, linksOf, hasRest, reachOf, setResting, resting, boxOf, addPoint, removePts, attach, detach, grids, attached, moves, mapFor, toolMap, offsets, pickLayers, canBend, pointList, withPt, ptName, N, fromDrawing, drawLine, chainOf, attaching, linkOf };
+  SB.warp = { softAt, softOn, bendOffsets, setSoftW, pinTop, setPainting, paintingArea, painted, weightAt, wmapArr, field, linksOf, hasRest, reachOf, setResting, resting, boxOf, addPoint, removePts, attach, detach, grids, attached, moves, mapFor, toolMap, offsets, pickLayers, canBend, pointList, withPt, ptName, N, fromDrawing, drawLine, chainOf, attaching, linkOf };
 })(window.SB);

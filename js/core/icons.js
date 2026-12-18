@@ -147,6 +147,7 @@
     bone: '<path transform="rotate(-45 12 12)" d="M7.4 10.5H16.6A2.3 2.3 0 1 1 20.6 12A2.3 2.3 0 1 1 16.6 13.5H7.4A2.3 2.3 0 1 1 3.4 12A2.3 2.3 0 1 1 7.4 10.5Z"/>',
     autokey: '<path d="M12 3l8 9-8 9-8-9z" fill="currentColor"/>', // the keyframe diamond, filled
     magnet: '<path d="M6 3h4v8a2 2 0 0 0 4 0V3h4v8a6 6 0 0 1-12 0z"/><path d="M6 7h4M14 7h4"/>',
+    gamepad: '<path d="M6 8h12a4 4 0 0 1 4 4.5l-.6 3.6a2.4 2.4 0 0 1-4.2 1.1L15.6 15H8.4l-1.6 2.2a2.4 2.4 0 0 1-4.2-1.1L2 12.5A4 4 0 0 1 6 8z"/><path d="M7 11v3M5.5 12.5h3"/><path d="M16 11.5h.01M18 13.5h.01" stroke-width="2.6" stroke-linecap="round"/>',
     grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3" stroke-linecap="round"/>',
     weights: '<path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/><path d="M9 15a3 3 0 0 0 3 3"/>',
     ctrl: '<rect x="3" y="3" width="18" height="18" rx="3" stroke-dasharray="3 2.5"/><circle cx="14" cy="10" r="3"/><path d="M14 4v3M14 13v7M4 10h7M17 10h3"/>',
