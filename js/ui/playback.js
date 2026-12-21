@@ -127,7 +127,7 @@
   // plays (S.playRes, down to 35 %), back to full as soon as it keeps up again or stops. Every frame (S.playQ): never.
   let ema = 0, at = 0;
   function adapt(ms) {
-    const want = S.playing && S.playQ !== 'every' && !S.exporting; ema = ema * 0.8 + ms * 0.2;
+    const want = false; ema = ema * 0.8 + ms * 0.2; // (the stage lowers its own sharpness only when a frame doesn't fit: js/ui/stage.js, js/render/framecache.js)
     if (!want) { if ((S.playRes || 1) !== 1) { S.playRes = 1; SB.view.fit(); } ema = 0; return; }
     const now = performance.now(); if (now - at < 400) return; const budget = 1000 / Math.min(60, S.project.fps || 24), r = S.playRes || 1;
     if (ema > budget * 0.85 && r > 0.36) { S.playRes = Math.max(0.35, r * 0.8); at = now; SB.view.fit(); }

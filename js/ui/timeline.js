@@ -52,7 +52,7 @@
     if (def.visual) G.push({ title: 'Transform', props: [P('vis', 'Shown'), P('x', 'X'), P('y', 'Y'), P('scale', 'Scale %'), P('scx', 'Stretch W %'), P('scy', 'Stretch H %'), P('rot', 'Rotation'), P('opacity', 'Opacity %'), P('ax', 'Origin X'), P('ay', 'Origin Y')] });
     if (def.frames && o.frames.length > 1 && o.play === 'library') G.push({ title: 'Frames', props: [P('frame', 'Frame shown')] });
     const own = def.props ? def.props(o) : []; if (own.length) G.push({ title: def.label, props: own.map(([id, l]) => P(id, l)) });
-    for (const e of o.effects || []) { const d = SB.effects.get(e.type); if (!d) continue; G.push({ title: d.label, key: 'fx:' + e.id, props: [P(`fx:${e.id}:on`, 'On')].concat(Object.entries(d.params).filter(([k]) => k !== 'dir').map(([k, p]) => P(`fx:${e.id}:${k}`, p.label))) }); }
+    for (const e of o.effects || []) { const d = SB.effects.get(e.type); if (!d) continue; G.push({ title: d.label, key: 'fx:' + e.id, props: [P(`fx:${e.id}:on`, 'On')].concat(Object.entries(d.params).filter(([k, p]) => k !== 'dir' && p.ui !== 'curves' && p.ui !== 'levels').map(([k, p]) => P(`fx:${e.id}:${k}`, p.group ? `${p.group}: ${p.label}` : p.label))) }); }
     for (const extra of SB.timeline.extraGroups) { const g = extra(o); if (g) G.push(g); }
     return G;
   }
@@ -113,9 +113,9 @@
       for (let t = 0; t <= Wd / z; t = U.r3(t + minor)) { const maj = Math.abs(t / step - Math.round(t / step)) < 1e-6; ticks += `<span class="tick${maj ? ' maj' : ''}" style="left:${t * z}px">${maj ? `<b>${t}s</b>` : ''}</span>`; }
     }
     const q = tree.ctx(), kb = keyBox(H, z);
-    let html = q ? `<div class="crumbs"><button class="btn sm" data-act="exit">${SB.icon('back')}<span>${tree.ancestors(q).find(a => a.seq) ? esc(tree.ancestors(q).find(a => a.seq).name) : 'Main timeline'}</span></button><span class="crumb-sep">›</span><b>${SB.icon('shot')} ${esc(q.name)}</b><span class="hint">Times here are inside the shot. It shows from ${U.r2(q.inPoint || 0)}s to ${U.r2((q.inPoint || 0) + q.dur)}s.</span><button class="btn sm ghost" data-act="fitshot" title="Make the shot as long as its layers">Fit shot</button></div>` : '';
+    let html = q ? `<div class="crumbs"><button class="btn sm" data-act="exit">${SB.icon('back')}<span>${tree.ancestors(q).find(a => a.seq) ? esc(tree.ancestors(q).find(a => a.seq).name) : 'Main timeline'}</span></button><span class="crumb-sep">›</span><b>${SB.icon('shot')} ${esc(q.name)}</b><span class="hint">Times here are inside the symbol. It shows from ${U.r2(q.inPoint || 0)}s to ${U.r2((q.inPoint || 0) + q.dur)}s.</span><button class="btn sm ghost" data-act="fitshot" title="Make the symbol as long as its layers">Fit to its layers</button></div>` : '';
     if (S.solo) html += `<div class="solo-bar">Showing ${S.solo.size} layer${S.solo.size > 1 ? 's' : ''}. The stage still shows everything; the other layers are locked. <button class="btn sm" data-act="unsolo">Show all</button></div>`;
-    html += `<div class="tl-row ruler"><div class="tl-head corner"><span class="nm">${q ? 'Layers in this shot' : 'Layers (top is front)'}</span><span class="head-grip" title="Drag to make the layer names wider or narrower (double-click: back to normal)"></span></div><div class="tl-lane ruler-lane" id="ruler" style="width:${Wd}px">${ticks}${rulerKeys(z)}${kb.handles}${onionBand(z)}${q ? '' : `<div class="endmark" style="left:${p.duration * z}px" title="End of the animation (${U.r2(p.duration)}s): drag to change the length, double-click to type it"></div>`}</div></div>`;
+    html += `<div class="tl-row ruler"><div class="tl-head corner"><span class="nm">${q ? 'Layers in this symbol' : 'Layers (top is front)'}</span><span class="head-grip" title="Drag to make the layer names wider or narrower (double-click: back to normal)"></span></div><div class="tl-lane ruler-lane" id="ruler" style="width:${Wd}px">${ticks}${rulerKeys(z)}${kb.handles}${onionBand(z)}${q ? '' : `<div class="endmark" style="left:${p.duration * z}px" title="End of the animation (${U.r2(p.duration)}s): drag to change the length, double-click to type it"></div>`}</div></div>`;
     const list = rows();
     for (const [o, d, ctx] of list) {
       const sel = o.id === S.sel, msel = S.multi.has(o.id) && !sel, col = o.seq ? 'var(--c-shot)' : colorOf(o), m = SB.media.get(o.mediaId), g = o.type === 'group' && !o.seq, def = SB.types.get(o.type);
@@ -129,7 +129,7 @@
         const cw = Math.max(4, pc.d * z), inset = cw > 24 ? 6 : 0; // a key right at the clip's start or end sits just inside it, so it is whole and easy to grab
         const keys = times.filter(t => t >= pc.off - 1e-4 && t < pc.off + pc.d + 1e-4).map(t => `<span class="kf${TR.keysAt(o, t).some(([k]) => S.selKeys.has(k)) ? ' ksel' : ''}" data-kt="${t}" style="left:${U.clamp((t - pc.off) * z, inset, cw - inset)}px" title="Keyframes at ${U.r2(ltX(o, t))}s. Drag to move them."></span>`).join('');
         const psel = cut && S.selPart && S.selPart.id === o.id && S.selPart.i === pc.i;
-        return `<div class="clip${g ? ' group' : ''}${o.seq ? ' shot' : ''}${sel ? ' sel' : ''}${msel ? ' msel' : ''}${o.hidden ? ' hid' : ''}${cut ? ' part' : ''}${psel ? ' psel' : ''}" data-id="${o.id}" data-part="${pc.i}" style="${style}"><span class="h l"${g && !cut ? ' title="Drag to cut the start of the group, or make it start earlier: layers reaching its start grow with it"' : ''}></span>${inner}${keys}${g && !cut && o.seq ? '' : `<span class="h r"${g && !cut ? ' title="Drag to make the group longer or shorter: layers reaching its end grow with it"' : ''}></span>`}</div>`;
+        return `<div class="clip${g ? ' group' : ''}${o.seq ? ' shot' : ''}${sel ? ' sel' : ''}${msel ? ' msel' : ''}${o.hidden ? ' hid' : ''}${cut ? ' part' : ''}${psel ? ' psel' : ''}" data-id="${o.id}" data-part="${pc.i}" style="${style}"><span class="h l"${g && !cut ? ' title="Drag to cut the start of the group, or make it start earlier: layers reaching its start grow with it"' : ''}></span>${inner}${keys}<span class="h r"${g && !cut ? ` title="Drag to make the ${o.seq ? 'symbol' : 'group'} longer or shorter: layers reaching its end grow with it"` : ''}></span></div>`;
       };
       const seen = o.type === 'audio' || !TR.animated(o, 'vis') || TR.shown(o, tree.localTime(o)), vis = o.type === 'audio' ? (o.hidden ? 'mute' : 'spk') : (o.hidden || !seen ? 'eyeOff' : 'eye'); // the eye: hidden, or hidden here by its Shown keys
       const visBtn = o.isMask ? `<button class="ib sm lead${o.maskVisible ? '' : ' on'}" data-act="maskvis" title="${o.maskVisible ? 'Mask shape visible (behind). Click to hide it' : 'Mask shape hidden. Click to show it behind the masked layers'}">${SB.icon(o.maskVisible ? 'eye' : 'eyeOff')}</button>` : `<button class="ib sm lead${o.hidden || !seen ? ' on' : ''}" data-act="vis" title="${o.type === 'audio' ? (o.hidden ? 'Unmute' : 'Mute') : o.hidden ? 'Hidden. Click to show it' : TR.animated(o, 'vis') ? (seen ? 'Shown here. Click to hide it from the playhead on (a Shown keyframe)' : 'Hidden here by its Shown keys. Click to show it from the playhead on') : 'Click to hide it (with Auto key on, from the playhead on: a Shown keyframe)'}">${SB.icon(vis)}</button>`;
@@ -141,12 +141,12 @@
       if (xm) bad.push(`not recommended for ${S.expMarks.who}`);
       const tint = o.tlColor && o.tlTint !== false;
       html += `<div${tint ? ` style="--rc:${o.tlColor}"` : ''} class="tl-row${tint ? ' tinted' : ''}${sel ? ' sel' : ''}${msel ? ' msel' : ''}${o.hidden ? ' hid' : ''}${ctx ? ' ctx' : ''}${bad.length ? ' bad' : nr.length ? ' nr' : ''}" data-id="${o.id}"${xm ? ` title="${esc(`Marked red from the export window: it has something ${S.expMarks.who} leaves out or that is not recommended there. Export › Clear the red marks takes the marks away.`)}"` : bad.length ? ` title="${esc(`Can't go in ${SB.targets.short()}: ${bad.join(', ')}. Right-click › Remove what ${SB.targets.short()} can't show.`)}"` : nr.length ? ` title="${esc(`${nr.join(', ')} (${SB.targets.NOT_REC}): ${SB.targets.short()} can’t make ${nr.length > 1 ? 'these effects' : 'this effect'}, so ${nr.length > 1 ? 'they are' : 'it is'} drawn into pictures when exporting. Heavier, and it can look a little different.`)}"` : ''}>
-        <div class="tl-head" data-id="${o.id}">${visBtn}<button class="ib sm lead${o.locked ? ' on' : ''}" data-act="lock" title="${o.locked ? 'Unlock' : 'Lock'}">${SB.icon(o.locked ? 'lock' : 'unlock')}</button><span style="flex:0 1 ${d * 14}px;min-width:${Math.min(d, 1) * 3}px"></span><span class="chip" data-act="color" title="Layer color: click to change it" style="--c:${col}">${SB.icon(o.seq ? 'shot' : SB.layerIcon(o))}</span><span class="nm">${esc(o.name)}</span>${g ? `<button class="caret after${o.collapsed ? ' closed' : ''}" data-act="fold" title="${o.collapsed ? 'Show' : 'Hide'} the layers inside">${SB.icon('down')}</button>` : o.seq ? `<button class="caret after" data-act="open" title="Open the shot">${SB.icon('right')}</button>` : ''}<button class="ib sm${o.showProps ? ' on' : ''}" data-act="props" title="${o.showProps ? 'Close' : 'Open'} animation properties" style="${TR.anyKeys(o) ? 'color:var(--brand)' : ''}">${SB.icon('rows')}</button></div>
+        <div class="tl-head" data-id="${o.id}">${visBtn}<button class="ib sm lead${o.locked ? ' on' : ''}" data-act="lock" title="${o.locked ? 'Unlock' : 'Lock'}">${SB.icon(o.locked ? 'lock' : 'unlock')}</button><span style="flex:0 1 ${d * 14}px;min-width:${Math.min(d, 1) * 3}px"></span><span class="chip" data-act="color" title="Layer color: click to change it" style="--c:${col}">${SB.icon(o.seq ? 'shot' : SB.layerIcon(o))}</span><span class="nm">${esc(o.name)}</span>${g ? `<button class="caret after${o.collapsed ? ' closed' : ''}" data-act="fold" title="${o.collapsed ? 'Show' : 'Hide'} the layers inside">${SB.icon('down')}</button>` : o.seq ? `<button class="caret after" data-act="open" title="Open the symbol">${SB.icon('right')}</button>` : ''}<button class="ib sm${o.showProps ? ' on' : ''}" data-act="props" title="${o.showProps ? 'Close' : 'Open'} animation properties" style="${TR.anyKeys(o) ? 'color:var(--brand)' : ''}">${SB.icon('rows')}</button></div>
         <div class="tl-lane" style="width:${Wd}px;--z:${z}px">${pieces(o).map((pc, n) => clipHtml(pc, `<span class="cl-name">${esc(o.name)}</span>${n === 0 ? badge + extra : ''}`)).join('')}</div></div>`;
       if (o.showProps) html += subRows(o, d, Wd, z);
     }
-    if (!tree.rootList().length) html += `<div class="tl-empty">${q ? 'This shot is empty. Draw or add layers while it is open, and they go inside it.' : 'Everything you add gets a row here. Drag clips to move them in time, drag their ends to trim, right-click (or long-press) for more.'}</div>`;
-    if (q) html += `<div class="endshade start" style="left:${H}px;width:${(q.inPoint || 0) * z}px" title="Trimmed off the start of the shot"></div><div class="endshade" style="left:${H + ((q.inPoint || 0) + q.dur) * z}px" title="End of the shot"></div>`;
+    if (!tree.rootList().length) html += `<div class="tl-empty">${q ? 'This symbol is empty. Draw or add layers while it is open, and they go inside it.' : 'Everything you add gets a row here. Drag clips to move them in time, drag their ends to trim, right-click (or long-press) for more.'}</div>`;
+    if (q) html += `<div class="endshade start" style="left:${H}px;width:${(q.inPoint || 0) * z}px" title="Trimmed off the start of the symbol"></div><div class="endshade" style="left:${H + ((q.inPoint || 0) + q.dur) * z}px" title="End of the shot"></div>`;
     else html += `<div class="endshade" style="left:${H + p.duration * z}px" title="End of the animation"></div>`;
     html += kb.band;
     html += `<div id="playhead"></div>`;
@@ -307,7 +307,7 @@
       return;
     }
     let kf = e.target.closest('.kf'); const clip = e.target.closest('.clip'), head = e.target.closest('.tl-head[data-id]'), mod = e.ctrlKey || e.metaKey;
-    let edge = null; if (clip && !kf) { const cr = clip.getBoundingClientRect(), grp = clip.classList.contains('group'); edge = e.clientX - cr.left < 7 ? 'trimL' : cr.right - e.clientX < 7 && !(grp && clip.classList.contains('shot')) ? 'trimR' : null; } // on a key: the key (trim from the edge above it)
+    let edge = null; if (clip && !kf) { const cr = clip.getBoundingClientRect(), grp = clip.classList.contains('group'); edge = e.clientX - cr.left < 7 ? 'trimL' : cr.right - e.clientX < 7 ? 'trimR' : null; } // on a key: the key (trim from the edge above it)
     if (S.picking && (clip || head)) { const o = tree.find((clip || head).dataset.id); if (o && !SB.picker.row(o)) SB.toast('That can’t be picked here. Pick one of the outlined things, or press Esc.'); return; }
     if (clip && cutMode()) { // the Cut tool: click a clip where it should be cut (where the line shows)
       const o = tree.find(clip.dataset.id); if (!o) return; const pt = tree.parentTime(o, tree.dom.toMain(cutT(e)));
@@ -408,6 +408,13 @@
     if (drag.kind !== 'clip') return;
     const { o, orig } = drag, d = (e.clientX - drag.x0) / z; if (Math.abs(e.clientX - drag.x0) > 2) drag.moved = true; if (!drag.moved) return;
     if (drag.part >= 0) return movePart(drag, d, z);
+    if (clipStep(drag, d)) { SB.bump(); SB.invalidate('timeline'); return SB.media.sync(false, true); }
+    drag.el.style.left = o.start * z + 'px'; drag.el.style.width = Math.max(4, o.dur * z) + 'px'; SB.bump(); SB.media.sync(false, true);
+  }
+  /** One step of dragging a clip (drag: { mode: 'move' | 'trimL' | 'trimR', o, orig, descs, others }) by d seconds from where it
+      started. Returns true when the whole timeline must be drawn again (else only the clip moved). Also used by Big canvas's player. */
+  function clipStep(drag, d) {
+    const { o, orig } = drag;
     if (drag.mode === 'move') {
       let s = Math.max(0, orig.start + d); const a = snap(s, o), b = snap(s + o.dur, o);
       if (a.d <= b.d && a.d !== Infinity) s = a.t; else if (b.d !== Infinity) s = b.t - o.dur;
@@ -416,21 +423,59 @@
       const shiftDescs = list => (list || []).forEach(([c, st, ps]) => { c.start = U.r3(Math.max(0, st + delta)); if (ps) c.parts = ps.map(p => Object.assign({}, p, { a: U.r3(p.a + delta) })); });
       (drag.others || []).forEach(q => { q.x.start = U.r3(Math.max(0, q.st + delta)); if (q.parts) q.x.parts = q.parts.map(p => Object.assign({}, p, { a: U.r3(p.a + delta) })); shiftDescs(q.descs); });
       shiftDescs(drag.descs);
-      if (drag.descs || drag.others) { SB.bump(); SB.invalidate('timeline'); return SB.media.sync(false, true); }
+      if (drag.descs || drag.others) { return true; }
     } else if (drag.mode === 'trimR') {
       const m = SB.media.get(o.mediaId), max = (o.type === 'video' || o.type === 'audio') && m && isFinite(m.duration) ? m.duration - (o.inPoint || 0) : 3600;
       o.dur = U.r3(U.clamp(snap(orig.start + orig.dur + d, o).t - o.start, 0.1, max));
-      if (o.type === 'group' && !o.seq) { stretchKids(o, orig); SB.bump(); SB.invalidate('timeline'); return SB.media.sync(false, true); }
+      if (o.type === 'group' && !o.seq) { stretchKids(o, orig); return true; }
+      if (o.seq) { symEnd(o, orig); return true; }
     } else {
       let delta = snap(Math.max(0, orig.start + d), o).t - orig.start;
-      delta = U.clamp(delta, -orig.start, orig.dur - 0.1); if (orig.inPoint != null) delta = Math.max(delta, -(orig.inPoint || 0));
-      o.start = U.r3(orig.start + delta); o.dur = U.r3(orig.dur - delta); if (orig.inPoint != null) o.inPoint = U.r3((orig.inPoint || 0) + delta);
+      delta = U.clamp(delta, -orig.start, orig.dur - 0.1); if (orig.inPoint != null && !o.from0 && !o.seq) delta = Math.max(delta, -(orig.inPoint || 0));
+      if (o.seq) { symStart(o, orig, delta, drag); return true; }
+      o.start = U.r3(orig.start + delta); o.dur = U.r3(orig.dur - delta); if (orig.inPoint != null && !o.from0) o.inPoint = U.r3((orig.inPoint || 0) + delta); // Always start from 0: its insides still play from their start
       o.tracks = U.deep(orig.tracks); TR.shift(o, -delta); o.phase = (orig.phase || 0) + delta;
       if (o.type === 'group' && !o.seq) stretchKidsL(o, orig);
       // redraw the whole row while trimming the start: its keyframes, frames and sound stay put in time and the cut-off start disappears
-      SB.bump(); SB.invalidate('timeline'); return SB.media.sync(false, true);
+      return true;
     }
-    drag.el.style.left = o.start * z + 'px'; drag.el.style.width = Math.max(4, o.dur * z) + 'px'; SB.bump(); SB.media.sync(false, true);
+    return false;
+  }
+  /** Drag the clip of layer o from outside the timeline (Big canvas): { step(seconds from the start), end() }. */
+  function clipDrag(o, mode) {
+    const drag = { kind: 'clip', mode, o, part: -1, orig: U.deep(o), moved: true, descs: o.children && !o.seq ? sameClock(o).map(c => [c, c.start, U.deep(c.parts || null)]) : null };
+    return { step(d) { clipStep(drag, d); SB.bump(); SB.invalidate('timeline'); SB.media.sync(false, true); }, end() { if (drag.need && SB.symbols) SB.symbols.shifted(o, drag.need); SB.commit(); } };
+  }
+  // ---------- a symbol's clip made longer: like a group, the layers inside that reached its old start or end grow with it.
+  //  A symbol has its own clock (inPoint: where its clip starts on it), so its layers are measured on that clock.
+  /** Put the layers inside g back as they were in orig (each step of a drag starts again from there). */
+  function kidsBack(g, orig) {
+    const live = new Map(sameClock(g).map(c => [c.id, c]));
+    (function walk(list) { for (const c0 of list || []) { const c = live.get(c0.id); if (c) { c.start = c0.start; c.dur = c0.dur; c.tracks = U.deep(c0.tracks); c.phase = c0.phase; if (c0.inPoint != null) c.inPoint = c0.inPoint; if (c0.parts) c.parts = U.deep(c0.parts); }
+      if (c0.children && !c0.seq) walk(c0.children); } })(orig.children);
+    return live;
+  }
+  function symEnd(g, orig) {
+    const live = kidsBack(g, orig), ip = orig.inPoint || 0, end0 = ip + orig.dur, end1 = (g.inPoint || 0) + g.dur; if (end1 <= end0) return;
+    (function walk(list) { for (const c0 of list || []) { const c = live.get(c0.id); if (!c) continue;
+      if (!(c0.parts && c0.parts.length) && c0.start + c0.dur >= end0 - 1e-3 && c0.start < end0) c.dur = U.r3(Math.max(c0.dur, end1 - c.start));
+      if (c0.children && !c0.seq) walk(c0.children); } })(orig.children);
+  }
+  /** The start dragged by delta (earlier: delta < 0). Later: the symbol hides its beginning (or, Always start from 0, plays
+      from it later). Earlier: it shows what was cut off at its start, and once there is nothing more, the layers that began
+      at its start begin earlier (everything else inside moves on the symbol's clock so it stays put in time). */
+  function symStart(g, orig, delta, dr) {
+    const live = kidsBack(g, orig), ip0 = orig.inPoint || 0, f0 = !!g.from0;
+    g.start = U.r3(orig.start + delta); g.dur = U.r3(orig.dur - delta); g.tracks = U.deep(orig.tracks); TR.shift(g, -delta); g.phase = (orig.phase || 0) + delta; dr.need = 0;
+    if (delta >= 0) { if (!f0) g.inPoint = U.r3(ip0 + delta); return; }
+    const room = f0 ? 0 : ip0, need = U.r3(Math.max(0, -delta - room)); g.inPoint = f0 ? 0 : U.r3(Math.max(0, ip0 + delta)); dr.need = need;
+    const s1 = g.inPoint, s0 = ip0 + need; // the old start, on the clock as it is now
+    (function walk(list) { for (const c0 of list || []) { const c = live.get(c0.id); if (!c) continue;
+      if (need) { c.start = U.r3(c0.start + need); if (c0.parts) c.parts = c0.parts.map(q => Object.assign({}, q, { a: U.r3(q.a + need) })); }
+      if (!(c0.parts && c0.parts.length) && c0.start <= ip0 + 1e-3 && c0.start + c0.dur > ip0 && c.start > s1) { const dl = s1 - c.start, cip = c0.inPoint;
+        if (cip == null || cip + dl >= 0) { c.dur = U.r3(c0.dur - dl); c.tracks = U.deep(c0.tracks); TR.shift(c, -dl); c.phase = (c0.phase || 0) + dl; if (cip != null) c.inPoint = U.r3(cip + dl); c.start = U.r3(s1); } }
+      if (c0.children && !c0.seq) walk(c0.children); } })(orig.children);
+    void s0;
   }
   /** A group's end dragged later: the layers inside that reached its old end grow with it. Dragged earlier,
       they keep their length (the group just shows less of them). Shots have their own clock and are left alone. */
@@ -488,7 +533,7 @@
       if (lastHead.id === d.o.id && now - lastHead.t < 380 && d.o.id === S.sel) { lastHead = { id: null, t: 0 }; return d.o.seq && !e.target.closest('.nm') ? tree.enter(d.o) : rename(d.o); }
       lastHead = { id: d.o.id, t: now }; if (d.o.id !== S.sel || S.multi.size > 1) tree.select([d.o.id]); return;
     }
-    if (d.kind === 'clip' && d.moved) return SB.commit();
+    if (d.kind === 'clip' && d.moved) { if (d.need && SB.symbols) SB.symbols.shifted(d.o, d.need); return SB.commit(); }
     if (d.kind === 'clip') { // double-click a clip: open a shot, fold a group (done here because the row redraws between clicks)
       const now = performance.now(); if (lastClip.id === d.o.id && now - lastClip.t < 400) { lastClip = { id: null, t: 0 }; if (d.o.seq) return tree.enter(d.o); if (d.o.type === 'group') { d.o.collapsed = !d.o.collapsed; return SB.commit(); } if (d.o.type === 'text') return SB.textEdit.start(d.o); return; }
       lastClip = { id: d.o.id, t: now };
@@ -510,6 +555,7 @@
   }
 
   SB.timeline = {
+    clipDrag,
     colorPick, colorOf,
     /** The timeline time under a pointer event (snapped to a frame). */
     timeAt: e => { const f = S.project.fps || 24; return Math.round(tAt(e) * f) / f; },
@@ -522,7 +568,7 @@
         const b = e.target.closest('[data-act]'); if (!b) return;
         if (b.dataset.act === 'unsolo') { S.solo = null; SB.invalidate(); return render(); }
         if (b.dataset.act === 'exit') return tree.exit();
-        if (b.dataset.act === 'fitshot') { const q = tree.ctx(), was = q && [q.inPoint || 0, q.dur]; SB.ops.fitShot(q); if (q) SB.toast(q.inPoint === was[0] && q.dur === was[1] ? 'The shot already fits its layers.' : `The shot now fits its layers: it shows ${U.r2(q.inPoint || 0)}s to ${U.r2((q.inPoint || 0) + q.dur)}s of them (${U.r2(q.dur)}s).`); return; }
+        if (b.dataset.act === 'fitshot') { const q = tree.ctx(), was = q && [q.inPoint || 0, q.dur]; SB.ops.fitShot(q); if (q) SB.toast(q.inPoint === was[0] && q.dur === was[1] ? 'It already fits its layers.' : `The symbol now fits its layers: it shows ${U.r2(q.inPoint || 0)}s to ${U.r2((q.inPoint || 0) + q.dur)}s of them (${U.r2(q.dur)}s).`); return; }
         const row = b.closest('.tl-row'), o = row && tree.find(row.dataset.id); if (!o) return;
         const items = S.multi.has(o.id) ? tree.selected() : [o];
         if (b.dataset.act === 'color') return colorPick(items, b);

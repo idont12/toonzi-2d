@@ -72,6 +72,8 @@
   // ---------- points: select drawing parts, move them, edit anchors and handles
   function partsDown(P, e) {
     if (SB.select.ctrlDown && SB.select.ctrlDown(P, e)) return; // controllers can be dragged here too
+    if (S.autoKey && SB.frames.markEdit) SB.frames.markEdit(SB.tree.sel()); // Auto key: remember the frame as it is, in case this edit becomes a new keyframe
+    if (SB.liveShape && SB.liveShape.down(P, e)) return; // a diamond of a selected shape object: its roundness or depth
     if (SB.framebox.down(P, e, false)) return; // the box around the selected parts or points: its corners, sides and turn handle
     let o = tree.sel(); const under = SB.scene.hit(P), hasF = x => x && SB.types.get(x.type).frames;
     if (hasF(under) && under !== o && !(o && SB.scene.inside(o, P))) { tree.select([under.id]); o = under; }
@@ -82,7 +84,7 @@
     clearTimeout(collapseT); collapseT = 0;
     let bestA = null, bestH = null;
     for (const s of fr.strokes) {
-      if (!s.b || s.er) continue;
+      if (!s.b || s.er || (SB.liveShape && SB.liveShape.is(s))) continue; // a shape object's points aren't picked (Make it a path first)
       s.subs.forEach((sub, si) => { const p = sub.p, n = nA(sub); for (let i = 0; i < n; i++) { const d = Math.hypot(p[6 * i] - l.x, p[6 * i + 1] - l.y); if (d < tol && (!bestA || d < bestA.d - 1e-6 || (S.selStrokes.has(s) && !S.selStrokes.has(bestA.s) && d <= bestA.d + tol * 0.3))) bestA = { s, si, j: 6 * i, d, isA: true }; } });
     }
     for (const hd of shownHandles(fr)) { const p = hd.sub.p, d = Math.hypot(p[hd.j] - l.x, p[hd.j + 1] - l.y); if (d < tol && (!bestH || d < bestH.d)) bestH = { s: hd.s, si: hd.si, j: hd.j, d, isA: false }; }
@@ -250,7 +252,7 @@
       for (let j = 0; j < p.length; j += 2) { const w = j === d.j ? 1 : d.soft > 0 ? Math.exp(-2 * Math.pow((d.arc[j / 2] - a0) / d.soft, 2)) : 0; if (w < 0.002) { p[j] = d.orig[j]; p[j + 1] = d.orig[j + 1]; continue; } p[j] = U.r1(d.orig[j] + dx * w); p[j + 1] = U.r1(d.orig[j + 1] + dy * w); }
     } else if (d.kind === 'parts') {
       d.moved = true; const mv = a => a.map((v, i) => U.r2(v + (i % 2 ? dy : dx)));
-      d.origs.forEach(([s, o]) => { if (s.f) { s.loops = o.loops.map(mv); if (o.seed) s.seed = mv(o.seed); } else if (s.b) s.subs.forEach((sb, i) => sb.p = mv(o.subs[i].p)); else s.pts = mv(o.pts); G.touch(s); });
+      d.origs.forEach(([s, o]) => { if (s.f) { s.loops = o.loops.map(mv); if (o.seed) s.seed = mv(o.seed); } else if (s.b) { s.subs.forEach((sb, i) => sb.p = mv(o.subs[i].p)); if (o.sh && SB.liveShape) { s.sh = U.deep(o.sh); SB.liveShape.moved(s, new DOMMatrix().translate(dx, dy)); } } else s.pts = mv(o.pts); G.touch(s); });
     }
     if (d.s) { G.touch(d.s); const now = performance.now(); if (!d.lastFill || now - d.lastFill > 110) { d.lastFill = now; SB.raster.refreshFills(d.sp.fr, new Set([d.s]), true); } }
     SB.bump();
@@ -375,7 +377,7 @@
     if (['smooth', 'simplify'].includes(act)) list = list.filter(s => !follows(s));
     if (act === 'smooth') list.forEach(s => { if (s.f) s.loops = s.loops.map(L => G.smoothPts(L, 2, true)); else if (s.b) G.smoothSubs(s, () => 0.6); else s.pts = G.smoothPts(s.pts, 3); G.touch(s); });
     else if (act === 'simplify') list.forEach(s => { if (s.f) s.loops = s.loops.map(L => G.rdp(L, 1.5 / ws, true)); else if (s.b) G.refit(s, 2 / ws); else s.pts = G.rdp(s.pts, 1.5 / ws); G.touch(s); });
-    else if (act === 'toPath') list.forEach(s => { if (s.b || s.er) return; const i = fr.strokes.indexOf(s), n = s.f ? { b: 1, subs: s.loops.map(L => G.fitSub(L, 1.2 / ws, { closed: true })), fc: s.c, fr: 'evenodd', s: 0 } : { b: 1, subs: [G.fitFreehand(s.pts, 2 / ws)], c: s.c, s: s.s }; if (!s.f) { if (s.tx) n.tx = s.tx; if (s.bs) n.bs = U.deep(s.bs); if (s.wp) n.subs[0].wp = s.wp.slice(); } fr.strokes[i] = n; /* the brush look (texture, thin ends, wobble, widths) stays */ S.selStrokes.delete(s); S.selStrokes.add(n); });
+    else if (act === 'toPath') list.forEach(s => { if (s.sh) { delete s.sh; return; } /* a shape object: a plain path now (its points move freely) */ if (s.b || s.er) return; const i = fr.strokes.indexOf(s), n = s.f ? { b: 1, subs: s.loops.map(L => G.fitSub(L, 1.2 / ws, { closed: true })), fc: s.c, fr: 'evenodd', s: 0 } : { b: 1, subs: [G.fitFreehand(s.pts, 2 / ws)], c: s.c, s: s.s }; if (!s.f) { if (s.tx) n.tx = s.tx; if (s.bs) n.bs = U.deep(s.bs); if (s.wp) n.subs[0].wp = s.wp.slice(); } fr.strokes[i] = n; /* the brush look (texture, thin ends, wobble, widths) stays */ S.selStrokes.delete(s); S.selStrokes.add(n); });
     else if (act === 'close') list.forEach(s => { if (!s.b) return; s.subs.forEach(sub => { if (sub.cl) { sub.p.splice(sub.p.length - 6, 6); sub.cl = 0; } else { const p = sub.p, n = p.length; p.push(p[n - 2], p[n - 1], p[0], p[1], p[0], p[1]); sub.cl = 1; } }); G.touch(s); });
     else if (act === 'flipH' || act === 'flipV') { // mirror the parts around their middle
       const b = G.bounds(list); if (!U.boxOk(b)) return; const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, M = new DOMMatrix().translateSelf(cx, cy).scaleSelf(act === 'flipH' ? -1 : 1, act === 'flipV' ? -1 : 1).translateSelf(-cx, -cy);
@@ -397,8 +399,9 @@
     id: 'points', label: 'Points', icon: 'points', key: 'A', tip: 'Edit the points of drawings and paths', cursor: 'default',
     down: partsDown, move: partsMove, up: partsUp, dbl: partsDbl, cancel: () => { const d = SB.tool.drag; if (d && d.cancel) d.cancel(); else if (d && (d.kind === 'parts' || d.kind === 'marquee') && !d.moved && !d.P1) SB.tool.drag = null; /* a long-press: keep what it picked, for the menu */ else SB.revert(); }, edit: partEdit,
     leave() { S.selStrokes.clear(); S.selPt = null; S.selPts = []; },
-    overlay(O) { SB.overlays.parts(O); SB.framebox.overlay(O); SB.overlays.marquee(O); },
+    overlay(O) { SB.overlays.parts(O); SB.framebox.overlay(O); if (SB.liveShape) SB.liveShape.overlay(O); SB.overlays.marquee(O); },
     bar() {
+      if (S.autoKey && SB.frames.markEdit && tree.sel()) SB.frames.markEdit(tree.sel()); // (for changes made from this bar)
       const n = S.selStrokes.size, one = n === 1 ? [...S.selStrokes][0] : null;
       if (!n) return [straightSw(), h('span.lbl', null, 'Click a point or box-select points (Shift or Ctrl adds). Drag to move them. Double-click a point to bend it (handles), double-click a line to add a point, Alt-click deletes one. Handles: Shift keeps them flat or upright, Shift+Ctrl in 45° steps, Alt moves one alone.'), h('span.vsep'), W.popSlider('Soft edit', S.softEdit, { min: 0, max: 200, title: 'Soft edit radius: nearby points follow', input: v => S.softEdit = v })];
       const col = one ? (one.f ? one.c : one.b && !one.s ? one.fc : one.c) : S.brush.color;
@@ -414,6 +417,9 @@
         fills.length && !lines.length ? h('span.part-prop', { title: 'Give the selected fill an outline' }, h('span.lbl', null, 'Outline'), W.colorBtn('#24213F', { label: 'Outline color (no outline yet)', change: v => partEdit('addOutline', v) })) : null,
         fills.length ? h('span.part-prop', null, h('span.lbl', null, 'Fill'), W.colorBtn((fills[0].f ? fills[0].c : fills[0].fc) || '#24213F', { label: fills.length > 1 ? `Fill color of ${fills.length} parts` : 'Fill color', change: v => partEdit('fillColor', v) })) : null,
         lines.length ? W.popSlider(mixed(lines, s => s.s) ? 'Width (mixed)' : 'Width', lines[0].s || 0, { min: 0, max: 80, step: 0.5, title: lines.length > 1 ? `Line width of ${lines.length} parts` : 'Line width', input: v => { parts().forEach(s => { if (hasLine(s)) s.s = v; }); SB.bump(); }, change: () => { const o = tree.sel(); SB.raster.refreshFills(SB.frames.current(o), new Set(parts()), false); SB.commit(); SB.invalidate('ctxbar'); } }) : null,
+        (() => { const cl = lines.filter(s => s.b && s.subs.some(sb => sb.cl)); if (!cl.length) return null; // the line of a closed shape: on its edge, inside or outside it
+          const sel = W.select(cl[0].al || 'center', [['center', 'Line: center'], ['in', 'Line: inside'], ['out', 'Line: outside']], v => { parts().forEach(s => { if (s.b && s.subs.some(sb => sb.cl)) { if (v === 'center') delete s.al; else s.al = v; } }); SB.commit(); }, 'Line position');
+          sel.title = 'Where the line sits on the edge of a closed shape: centered on it, inside it or outside it'; return sel; })(),
         !lines.length && !fills.length ? W.colorBtn(col || '#24213F', { label: 'Color', change: v => partEdit('color', v) }) : null,
         ...(() => { const dl = lines.filter(s => s.tx === 'dashed'); if (!dl.length) return []; const bs = s => s.bs || (s.bs = {}), set = (k, v) => { parts().forEach(s => { if (s.tx === 'dashed') { bs(s)[k] = v; G.touch(s); } }); SB.bump(); };
           return [W.popSlider('Dash', (dl[0].bs || {}).dl ?? 1.8, { min: 0, max: 12, step: 0.1, unit: '×', title: 'Dash length of the selected dashed lines, times their width', input: v => set('dl', v), change: () => SB.commit() }),
@@ -421,9 +427,9 @@
       const together = (() => { const o = tree.sel(), fr = o && SB.frames.current(o); if (!fr) return null; const sel = [...S.selStrokes].filter(x => fr.strokes.includes(x)), fl = sel.filter(x => x.f), ln = sel.filter(x => !x.f && !x.er);
         if (fl.some(f => outlineOf(fr, f).length)) return W.btn('Separate', () => groupParts(false), { cls: 'sm', icon: 'split', title: 'Separate the fill from its outline: then you pick and move them one at a time' });
         if (fl.length && ln.length) return W.btn('Join', () => groupParts(true), { cls: 'sm', icon: 'link', title: 'Make the fill and these lines one thing: they move, recolor and simplify together' }); return null; })();
-      return [...pointBar, h('span.lbl', null, h('b', null, `${n} selected`)), together, dragSeg, ...common,
+      return [...pointBar, ...(SB.liveShape && !sp0 ? SB.liveShape.bar() : []), h('span.lbl', null, h('b', null, `${n} selected`)), together, dragSeg, ...common,
         [...S.selStrokes].some(s => !s.f && !s.er) ? SB.brushUI.styleBtn(() => { const o = tree.sel(), fr = o && SB.frames.current(o); return [...S.selStrokes].filter(s => fr && fr.strokes.includes(s) && !s.f && !s.er && !(s.b && !s.s)); }) : null,
-        [...S.selStrokes].some(s => !s.b && !s.er) ? W.btn('Make editable path', () => partEdit('toPath'), { cls: 'sm', title: 'Turn brush lines and fills into bezier paths with handles' }) : null,
+        [...S.selStrokes].some(s => (!s.b || s.sh) && !s.er) ? W.btn('Make editable path', () => partEdit('toPath'), { cls: 'sm', title: 'Turn brush lines and fills into bezier paths with handles' }) : null,
         [...S.selStrokes].some(s => s.b) ? W.btn('Open/close path', () => partEdit('close'), { cls: 'sm' }) : null,
         W.btn('Smooth', () => partEdit('smooth'), { cls: 'sm' }), W.btn('Fewer points', () => partEdit('simplify'), { cls: 'sm' }), W.iconBtn('flipH', 'Flip horizontally', () => partEdit('flipH'), 'sm flip'), W.iconBtn('flipV', 'Flip vertically', () => partEdit('flipV'), 'sm flip'),
         [...S.selStrokes].some(s => !s.f && !s.er && s.s > 0) ? W.btn('Line → fill', () => partEdit('outline'), { cls: 'sm', title: 'Turn the selected lines into filled shapes of the same width' }) : null,

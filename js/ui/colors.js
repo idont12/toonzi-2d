@@ -5,7 +5,7 @@
 'use strict';
 (function (SB) {
   const U = SB.util, S = SB.state, h = U.h, W = SB.w;
-  const KINDS = [['draw', 'Drawing'], ['text', 'Text'], ['shape', 'Shape'], ['image', 'Image'], ['video', 'Video'], ['audio', 'Audio'], ['group', 'Group'], ['shot', 'Shot'], ['rig', 'Rig'], ['ctrl', 'Controller']];
+  const KINDS = [['draw', 'Drawing'], ['text', 'Text'], ['shape', 'Shape'], ['image', 'Image'], ['video', 'Video'], ['audio', 'Audio'], ['group', 'Group'], ['shot', 'Symbol'], ['rig', 'Rig'], ['ctrl', 'Controller']];
   const DEF = {
     light: { draw: '#E5484D', text: '#E38A00', shape: '#0FA38F', image: '#2F7FF0', video: '#8752F0', audio: '#1E9E5A', group: '#5B3DF5', shot: '#0E7C9B', rig: '#C2369A', ctrl: '#E8730C' },
     dark: { draw: '#FF6B70', text: '#FFB23F', shape: '#2DD4BF', image: '#5EA2FF', video: '#A88BFF', audio: '#3FD083', group: '#8B74FF', shot: '#2BB3D6', rig: '#E45BBE', ctrl: '#FF9A3D' },

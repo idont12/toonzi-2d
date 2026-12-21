@@ -24,7 +24,7 @@
     if (TR.animated(o, 'lnSp')) { const n = Math.min(2000, Math.max(2, Math.ceil(Math.abs(lt) * 30))), dt = lt / n; T = (o.phase || 0) * TR.value(o, 'lnSp', 0); for (let i = 0; i < n; i++) T += TR.value(o, 'lnSp', (i + 0.5) * dt) * dt; }
     return { T, amt: v.lnAmt ?? 1 };
   }
-  const isoNeeded = st => !!(st.wave || st.boil || st.filters.length || st.glow || st.dblur || st.opacity < 0.999 || st.styles.length || st.trx || st.tints || (st.blend && st.blend !== 'normal'));
+  const isoNeeded = st => !!((st.px && st.px.length) || st.wave || st.boil || st.filters.length || st.glow || st.dblur || st.opacity < 0.999 || st.styles.length || st.trx || st.tints || (st.blend && st.blend !== 'normal'));
   const glowColor = o => o.type === 'text' ? o.color : o.type === 'shape' ? (o.fillOn ? o.fill : o.stroke) : '#7B5CFF';
 
   function wipe(c, b, clip) {
@@ -49,6 +49,18 @@
     for (const st of steps) { b.clearRect(0, 0, W, H); const n = st < 2 ? 12 : 24; for (let i = 0; i < n; i++) { const t = i / n * Math.PI * 2; b.drawImage(a.canvas, Math.cos(t) * st, Math.sin(t) * st); } b.drawImage(a.canvas, 0, 0); [a, b] = [b, a]; }
     return a.canvas;
   }
+  /** A band 2r pixels wide centered on the edge of layer cv, in color, in one piece (a centered outline: no seam where its halves meet). */
+  function ringBand(cv, color, r, W, H) {
+    const inv = fresh(':er1', W, H); inv.fillStyle = '#000'; inv.fillRect(0, 0, W, H); inv.globalCompositeOperation = 'destination-out'; inv.drawImage(cv, 0, 0); inv.globalCompositeOperation = 'source-over';
+    const gi = fresh(':er4', W, H); gi.drawImage(dilate(inv.canvas, r, W, H), 0, 0); // the outside grown in (kept apart: dilate reuses its canvases)
+    const b = fresh(':er3', W, H); b.drawImage(dilate(silhouette(cv, color, ':st1').canvas, r, W, H), 0, 0); b.globalCompositeOperation = 'destination-in'; b.drawImage(gi.canvas, 0, 0); b.globalCompositeOperation = 'source-over'; return b.canvas;
+  }
+  /** A band r pixels wide just inside the edge of layer cv, in color: an outline drawn inside (or the inner half of a centered one). */
+  function innerBand(cv, color, r, W, H) {
+    const inv = fresh(':er1', W, H); inv.fillStyle = '#000'; inv.fillRect(0, 0, W, H); inv.globalCompositeOperation = 'destination-out'; inv.drawImage(cv, 0, 0); inv.globalCompositeOperation = 'source-over';
+    const grown = dilate(inv.canvas, r, W, H), b = fresh(':er3', W, H); b.drawImage(cv, 0, 0); b.globalCompositeOperation = 'source-in'; b.fillStyle = color; b.fillRect(0, 0, W, H);
+    b.globalCompositeOperation = 'destination-in'; b.drawImage(grown, 0, 0); b.globalCompositeOperation = 'source-over'; return b.canvas;
+  }
   /** src blurred by bl px, worked out at ½ or ¼ size and scaled back up. */
   function softened(src, bl, W, H) {
     const k = bl > 24 ? 0.25 : 0.5, w = Math.max(1, Math.round(W * k)), hh = Math.max(1, Math.round(H * k)), a = fresh(':sb1', w, hh);
@@ -60,15 +72,16 @@
     const W = cv.width, H = cv.height;
     for (const s of st.styles) {
       if (s.kind === 'inner') continue; let src = silhouette(cv, s.color, ':st1').canvas;
-      if (s.kind === 'outline') src = dilate(src, Math.max(0.5, s.size * sc), W, H);
+      if (s.kind === 'outline') { const pos = s.pos || 'out'; if (pos === 'in' || pos === 'center') continue; /* inside and centered: drawn over the layer (below) */ src = dilate(src, Math.max(0.5, (pos === 'center' ? s.size / 2 : s.size) * sc), W, H); } // Inside: drawn over the layer (below)
       else if (s.kind === 'drop' && s.size > 0) src = dilate(src, s.size * sc, W, H); // a bigger shadow: grown around the layer's shape
       const bl = s.blur * sc; if (bl > 6) src = softened(src, bl, W, H); // big blurs are made on a smaller copy (much faster, looks the same)
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = U.clamp(st.opacity * s.alpha, 0, 1); ctx.globalCompositeOperation = op(s.blend); if (s.blur && bl <= 6) ctx.filter = `blur(${bl.toFixed(2)}px)`; ctx.drawImage(src, s.dx * sc, s.dy * sc); ctx.restore();
     }
-    const inner = st.styles.filter(s => s.kind === 'inner'); if (!inner.length) return cv;
+    const inner = st.styles.filter(s => s.kind === 'inner' || (s.kind === 'outline' && s.pos && s.pos !== 'out')); if (!inner.length) return cv;
     const sharp = !!(SB.pixel && SB.pixel.sharp && SB.pixel.sharp());
     const L = fresh(':st3', W, H); L.drawImage(cv, 0, 0);
     for (const s of inner) {
+      if (s.kind === 'outline') { const r0 = Math.max(0.5, (s.pos === 'center' ? s.size / 2 : s.size) * sc), band = s.pos === 'center' ? ringBand(cv, s.color, r0, W, H) : innerBand(cv, s.color, r0, W, H); L.globalCompositeOperation = op(s.blend); L.globalAlpha = U.clamp(s.alpha, 0, 1); L.drawImage(band, 0, 0); L.globalAlpha = 1; L.globalCompositeOperation = 'source-over'; continue; }
       const m = fresh(':st4', W, H); m.fillStyle = s.color; m.fillRect(0, 0, W, H); m.globalCompositeOperation = 'destination-out'; if (s.blur) m.filter = `blur(${(s.blur * sc).toFixed(2)}px)`; m.drawImage(cv, s.dx * sc, s.dy * sc); m.filter = 'none'; m.globalCompositeOperation = 'destination-in'; m.drawImage(cv, 0, 0); if (sharp) hardAlpha(m, W, H); // a pixel art screen (or Pixel layer) with sharp edges: the shadow is fully on or off, like the drop shadow
       L.globalCompositeOperation = op(s.blend); L.globalAlpha = U.clamp(s.alpha, 0, 1); L.drawImage(m.canvas, 0, 0); L.globalAlpha = 1; L.globalCompositeOperation = 'destination-in'; L.drawImage(cv, 0, 0); L.globalCompositeOperation = 'source-over';
     }
@@ -106,15 +119,16 @@
     const W = cv.width, H = cv.height;
     for (const s of st.styles) {
       if (s.kind === 'inner') continue; let src = silhouette(cv, s.color, ':st1').canvas;
-      if (s.kind === 'outline') src = dilate(src, Math.max(0.5, s.size * sc), W, H);
+      if (s.kind === 'outline') { const pos = s.pos || 'out'; if (pos === 'in' || pos === 'center') continue; /* inside and centered: drawn over the layer (below) */ src = dilate(src, Math.max(0.5, (pos === 'center' ? s.size / 2 : s.size) * sc), W, H); } // Inside: drawn over the layer (below)
       else if (s.kind === 'drop' && s.size > 0) src = dilate(src, s.size * sc, W, H); // a bigger shadow: grown around the layer's shape
       const bl = s.blur * sc; if (bl > 6) src = softened(src, bl, W, H); // big blurs are made on a smaller copy (much faster, looks the same)
       ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = U.clamp(st.opacity * s.alpha, 0, 1); ctx.globalCompositeOperation = op(s.blend); if (s.blur && bl <= 6) ctx.filter = `blur(${bl.toFixed(2)}px)`; ctx.drawImage(src, s.dx * sc, s.dy * sc); ctx.restore();
     }
-    const inner = st.styles.filter(s => s.kind === 'inner'); if (!inner.length) return cv;
+    const inner = st.styles.filter(s => s.kind === 'inner' || (s.kind === 'outline' && s.pos && s.pos !== 'out')); if (!inner.length) return cv;
     const sharp = !!(SB.pixel && SB.pixel.sharp && SB.pixel.sharp());
     const L = fresh(':st3', W, H); L.drawImage(cv, 0, 0);
     for (const s of inner) {
+      if (s.kind === 'outline') { const r0 = Math.max(0.5, (s.pos === 'center' ? s.size / 2 : s.size) * sc), band = s.pos === 'center' ? ringBand(cv, s.color, r0, W, H) : innerBand(cv, s.color, r0, W, H); L.globalCompositeOperation = op(s.blend); L.globalAlpha = U.clamp(s.alpha, 0, 1); L.drawImage(band, 0, 0); L.globalAlpha = 1; L.globalCompositeOperation = 'source-over'; continue; }
       const m = fresh(':st4', W, H); m.fillStyle = s.color; m.fillRect(0, 0, W, H); m.globalCompositeOperation = 'destination-out'; if (s.blur) m.filter = `blur(${(s.blur * sc).toFixed(2)}px)`; m.drawImage(cv, s.dx * sc, s.dy * sc); m.filter = 'none'; m.globalCompositeOperation = 'destination-in'; m.drawImage(cv, 0, 0); if (sharp) hardAlpha(m, W, H); // a pixel art screen (or Pixel layer) with sharp edges: the shadow is fully on or off, like the drop shadow
       L.globalCompositeOperation = op(s.blend); L.globalAlpha = U.clamp(s.alpha, 0, 1); L.drawImage(m.canvas, 0, 0); L.globalAlpha = 1; L.globalCompositeOperation = 'destination-in'; L.drawImage(cv, 0, 0); L.globalCompositeOperation = 'source-over';
     }
@@ -153,8 +167,25 @@
     for (let y = 0; y < D; y += strip) { const dx = Math.sin(y / sc * 0.028 + wv.T * 5) * wv.amp * sc; o.drawImage(wvA, 0, y, D, strip, -D / 2 + dx, -D / 2 + y, D, strip); }
     return wvB;
   }
+  /** An adjustment layer (js/effects/adjust.js): its effects change everything already drawn under it on this canvas (in a
+      group: what is under it in the group), like After Effects. Looks (blur, glow, black & white, color, shadows…) apply to
+      the picture; moving effects (shake, float, spin…) move it, like a camera. Its opacity mixes the change in. */
+  function adjustBelow(ctx, o, lt, opt, sc) {
+    if (noFxOf(opt, o) === true) return; const tr = TR.transform(o, lt), st = SB.fx.state(viewOf(o, lt), lt, tr, { noFx: noFxOf(opt, o), sc }); // viewOf: its keyed effect settings if (opt.alphaMul != null) st.opacity *= opt.alphaMul;
+    const real = (typeof CanvasRenderingContext2D !== 'undefined' && ctx instanceof CanvasRenderingContext2D) || (typeof OffscreenCanvasRenderingContext2D !== 'undefined' && ctx instanceof OffscreenCanvasRenderingContext2D); if (!real) return; // (an SVG export can't take it)
+    const op = U.clamp(st.opacity, 0, 1), cvs = ctx.canvas, W = cvs.width, H = cvs.height; if (op <= 0.002 || !W || !H) return;
+    const k0 = tr.scale || 1, dx = st.x - tr.x, dy = st.y - tr.y, dr = st.rot - tr.rot, ksx = st.sx / (k0 * (tr.scx ?? 1)), ksy = st.sy / (k0 * (tr.scy ?? 1));
+    const moved = Math.abs(dx) > 1e-3 || Math.abs(dy) > 1e-3 || Math.abs(dr) > 1e-3 || Math.abs(ksx - 1) > 1e-4 || Math.abs(ksy - 1) > 1e-4;
+    if (!st.filters.length && !(st.px && st.px.length) && !st.glow && !st.dblur && !st.styles.length && !st.tints && !st.wave && !moved && !(o.blend && o.blend !== 'normal')) return;
+    const cp = document.createElement('canvas'); cp.width = W; cp.height = H; cp.getContext('2d').drawImage(cvs, 0, 0); let src = cp;
+    if (moved) { const m = document.createElement('canvas'); m.width = W; m.height = H; const c = m.getContext('2d'), k = opt.root ? Math.hypot(opt.root.a, opt.root.b) || sc : sc;
+      c.translate(W / 2 + dx * k, H / 2 + dy * k); c.rotate(dr * Math.PI / 180); c.scale(ksx, ksy); c.drawImage(cp, -W / 2, -H / 2); src = m; }
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(0, 0, W, H); if (op < 0.999) { ctx.globalAlpha = 1 - op; ctx.drawImage(cp, 0, 0); } ctx.restore();
+    composite(ctx, src, Object.assign({}, st, { opacity: op, blend: o.blend && o.blend !== 'normal' ? o.blend : null }), sc, '#FFFFFF');
+  }
   function composite(ctx, cv, st, sc, gcol, warpBoil) {
     if (st.trx && SB.transitions) cv = SB.transitions.composite(cv, st._M, st._B, st.trx.tr, st.trx.t); // designed transitions: masks, cuts, pieces
+    if (st.px && st.px.length && SB.pxFilters) cv = SB.pxFilters.run(cv, st.px, sc); // Filters (js/effects/filters.js)
     if (st.tints) cv = tinted(cv, st.tints);
     if (st.dblur) cv = dirBlurred(cv, st.dblur, sc);
     if (st.styles.length) cv = styled(ctx, cv, st, sc);
@@ -189,7 +220,8 @@
       if (!TR.shown(o, lt)) continue; // its Shown keys hide it here
       if (opt.leaf && o.type !== 'group' && !o.isMask && !opt.leaf(o)) continue; // drawing only some layers (a pixel art screen draws its smooth layers apart)
       for (const f of scene.before) f(ctx, o, opt, sc);
-      if (o.type === 'group') drawGroup(ctx, o, lt, time, M, opt, sc, depth); else drawLeaf(ctx, o, lt, M, opt, sc);
+      const fo = opt.fadeOut, op = fo && o !== fo && !tree.isDesc(o, fo) && !tree.isDesc(fo, o) ? Object.assign({}, opt, { fadeOut: null, alphaMul: (opt.alphaMul ?? 1) * 0.3 }) : opt; // inside a symbol: layers outside it are faded
+      if (o.type === 'adjust') adjustBelow(ctx, o, lt, op, sc); else if (o.type === 'group') drawGroup(ctx, o, lt, time, M, op, sc, depth); else drawLeaf(ctx, o, lt, M, op, sc);
     }
   }
   // ---------- the Duplicate effect (js/effects/library.js): where each copy goes, in the layer's parent space
@@ -257,7 +289,7 @@
     const GM = placed(g, M, st, opt), mk = SB.masks ? SB.masks.of(g, ct) : null;
     // a visible mask shape is drawn first, so it always sits behind what it masks
     if (mk && mk.maskVisible) renderList(ctx, [mk], ct, GM, Object.assign({}, opt, { alphaMul: st.opacity }), sc, depth + 1);
-    const iso = isoNeeded(st) || !!mk, W = ctx.canvas.width, H = ctx.canvas.height, L = iso ? U.poolCtx(W, H, ':g' + depth) : ctx;
+    const iso = isoNeeded(st) || !!mk || g.children.some(c => c.type === 'adjust' && !c.hidden), W = ctx.canvas.width, H = ctx.canvas.height, L = iso ? U.poolCtx(W, H, ':g' + depth) : ctx;
     if (iso) { L.setTransform(1, 0, 0, 1, 0, 0); L.clearRect(0, 0, W, H); }
     if (st.trx) { st._M = GM; st._B = SB.types.get('group').bounds(g); }
     if (st.clip) { L.save(); L.setTransform(GM); wipe(L, SB.types.get('group').bounds(g), st.clip); }
@@ -286,7 +318,7 @@
     const vec = o.type === 'draw' || o.type === 'shape';
     const Mo = placed(o, M, st, opt), bm = scene.deformer && o.bind ? scene.deformer(o, opt.T, Mo, opt.root) : null, wm = scene.warper && o.warp ? scene.warper(o, opt.T, Mo, opt.root) : null; // bones, then a warp grid (js/rig/warp.js)
     const map = bm && wm ? (x, y) => { const q = bm(x, y); return wm(q[0], q[1]); } : bm || wm;
-    const iso = !!(st.shatter && st.shatter.u > 0) || !!st.wave || (st.boil && !vec) || fr.strokes.some(s => s.er) || st.styles.length > 0 || !!st.trx || !!st.tints || !!(st.blend && st.blend !== 'normal') || !!st.copies || !!st.dblur;
+    const iso = !!(st.shatter && st.shatter.u > 0) || !!st.wave || (st.boil && !vec) || fr.strokes.some(s => s.er) || st.styles.length > 0 || !!st.trx || !!st.tints || !!(st.blend && st.blend !== 'normal') || !!st.copies || !!st.dblur || !!(st.px && st.px.length);
     if (st.trx) { st._M = Mo; st._B = scene.bounds(v, lt, fi); }
     const W = ctx.canvas.width, H = ctx.canvas.height, t = iso ? U.poolCtx(W, H, ':s') : ctx;
     if (iso) { t.setTransform(1, 0, 0, 1, 0, 0); t.clearRect(0, 0, W, H); }
@@ -371,7 +403,12 @@
     before: [],       // (ctx, o, opt, sc) called before each layer is drawn (ropes)
     /** Render everything at time t into ctx, scaled by sc (canvas px per project px). */
     /** opt.origin: where the screen's top-left is on the canvas (device pixels), when the canvas shows only part of it. */
-    render(ctx, t, sc, opt = {}) { SB.stamp++; opt.T = t; const o = opt.origin || [0, 0]; if (!opt.noBg) drawBackground(ctx, t, sc, o); renderList(ctx, S.objects, t, o[0] || o[1] ? new DOMMatrix([sc, 0, 0, sc, o[0], o[1]]) : U.scaleM(sc), opt, sc, 0); },
+    render(ctx, t, sc, opt = {}) { SB.stamp++; opt.T = t; const o = opt.origin || [0, 0], M = o[0] || o[1] ? new DOMMatrix([sc, 0, 0, sc, o[0], o[1]]) : U.scaleM(sc);
+      // an adjustment layer set to leave the background alone: the layers are drawn apart, then put over the background
+      const apart = !opt.noBg && S.objects.some(x => x.type === 'adjust' && x.adjBg === false && !x.hidden) && ctx.canvas && ctx.canvas.width;
+      if (!apart) { if (!opt.noBg) drawBackground(ctx, t, sc, o); renderList(ctx, S.objects, t, M, opt, sc, 0); return; }
+      const W = ctx.canvas.width, H = ctx.canvas.height, L = U.poolCtx(W, H, ':bgapart'); L.setTransform(1, 0, 0, 1, 0, 0); L.globalAlpha = 1; L.filter = 'none'; L.globalCompositeOperation = 'source-over'; L.clearRect(0, 0, W, H);
+      renderList(L, S.objects, t, M, opt, sc, 0); drawBackground(ctx, t, sc, o); ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.filter = 'none'; ctx.globalCompositeOperation = 'source-over'; ctx.drawImage(L.canvas, 0, 0); ctx.restore(); },
 
     /** Box in the object's own coordinates (content plus frame strokes). */
     bounds(o, lt = tree.localTime(o), fi = o.frames && o.frames.length ? SB.frames.index(o, lt) : 0) {

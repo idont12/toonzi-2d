@@ -25,7 +25,7 @@
     SB.stamp++; const root = new DOMMatrix(), opt = { T, root };
     (function rec(list, time, M, alpha, parent, vis) {
       for (const o of list) {
-        const def = SB.types.get(o.type); if (!def || !def.visual || def.render === false) continue;
+        const def = SB.types.get(o.type); if (!def || !def.visual || def.render === false || o.type === 'adjust') continue; // an adjustment layer has nothing of its own (left out, with a warning)
         const u = tree.inner(o, time); let lt = u == null ? NaN : u - o.start; const inClip = lt >= 0 && lt < o.dur, on = vis && !o.hidden && inClip && TR.shown(o, lt); // (Shown keys: on and off in the engines too)
         if (!inClip) lt = U.clamp(tree.inner(o, time, true) - o.start, 0, Math.max(0, o.dur - 1e-4));
         const v = SB.scene.viewOf(o, lt), st = SB.fx.state(v, lt, TR.transform(o, lt), { sc: 1 }); if (o.blend) st.blend = o.blend;

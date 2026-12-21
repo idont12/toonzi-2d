@@ -82,8 +82,8 @@
   // ---------- tool rail
   const ADD = [
     { icon: 'draw', label: 'Drawing', tip: 'New drawing layer', run: () => SB.add.drawing() },
-    { icon: 'pixlayer', label: 'Pixel art', tip: 'New pixel art layer (paint it with the Pixel brush)', run: () => SB.add.pixels() },
     { icon: 'persp', label: 'Perspective grid', tip: 'New perspective grid: a guide to draw with (1, 2 or 3 points)', run: b => SB.add.perspMenu ? SB.add.perspMenu(b) : SB.add.persp(2) },
+    { icon: 'fx', label: 'Adjustment layer', tip: 'Adjustment layer: its effects change every layer under it (like After Effects)', run: () => SB.add.adjust(), hide: () => !!SB.targets && !SB.targets.allows('adjust') }, // not in Game Engine, Blender or Lottie projects
     { icon: 'text', label: 'Text', tip: 'Text (T): click on the stage where it goes, then type', run: () => SB.place ? SB.place.text() : SB.add.text(), on: () => !!SB.place && SB.place.kind() === 'text' },
     { icon: 'shape', label: 'Shape', tip: 'Shape: pick one, then drag on the stage to draw it', run: b => SB.add.shapeMenu(b), on: () => !!SB.place && SB.place.kind() === 'shape' },
     { icon: 'particles', label: 'Particles', tip: 'Add particles: fire, smoke, snow, confetti, sparkles…', run: b => SB.add.particlesMenu(b) },
@@ -95,11 +95,11 @@
       Tool groups work like Illustrator: one button shows one tool of its group; right-click or press and hold it to pick another
       tool of the group, which then shows in the bar (S.railActive). */
   const RAIL_PRESETS = {
-    studio: { label: 'Toonzi 2D (default)', order: ['tool:select', 'tool:points', 'tool:brush', 'tool:fillbrush', 'tool:pixel', 'tool:pen', 'tool:eraser', 'tool:fill', 'tool:gradient', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:hand', 'tool:cut', 'tool:screen', 'tool:bone', 'sep', 'add:draw', 'add:pixlayer', 'add:persp', 'add:text', 'add:shape', 'add:particles', 'add:import'], group: { 'tool:points': 'tool:select', 'tool:fillbrush': 'tool:brush', 'tool:pixel': 'tool:brush', 'tool:pen': 'tool:brush', 'tool:gradient': 'tool:fill', 'tool:width': 'tool:smooth', 'tool:pull': 'tool:smooth', 'add:pixlayer': 'add:draw', 'add:persp': 'add:draw' } },
+    studio: { label: 'Toonzi 2D (default)', order: ['tool:select', 'tool:points', 'tool:brush', 'tool:fillbrush', 'tool:pixel', 'tool:pen', 'tool:eraser', 'tool:fill', 'tool:gradient', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:hand', 'tool:cut', 'tool:screen', 'tool:bone', 'sep', 'add:draw', 'add:pixlayer', 'add:persp', 'add:fx', 'add:text', 'add:shape', 'add:particles', 'add:import'], group: { 'tool:points': 'tool:select', 'tool:fillbrush': 'tool:brush', 'tool:pixel': 'tool:brush', 'tool:pen': 'tool:brush', 'tool:gradient': 'tool:fill', 'tool:width': 'tool:smooth', 'tool:pull': 'tool:smooth', 'add:pixlayer': 'add:draw', 'add:persp': 'add:draw', 'add:fx': 'add:draw' } },
     flash: { label: 'Adobe Animate (Flash)', order: ['tool:select', 'tool:points', 'tool:pen', 'tool:brush', 'tool:fill', 'tool:fillbrush', 'tool:gradient', 'tool:eraser', 'tool:bone', 'tool:hand', 'sep', 'add:text', 'add:shape', 'add:import'], group: {} },
     photoshop: { label: 'Photoshop', order: ['tool:select', 'tool:brush', 'tool:eraser', 'tool:fill', 'tool:fillbrush', 'tool:gradient', 'tool:smooth', 'tool:pull', 'tool:pen', 'tool:points', 'tool:hand', 'sep', 'add:text', 'add:shape', 'add:import'], group: { 'tool:points': 'tool:pen', 'tool:smooth': 'tool:brush', 'tool:pull': 'tool:brush' } },
     opentoonz: { label: 'OpenToonz', order: ['tool:select', 'tool:brush', 'tool:fill', 'tool:fillbrush', 'tool:gradient', 'tool:eraser', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:pen', 'tool:points', 'tool:cut', 'tool:bone', 'tool:hand', 'sep', 'add:draw', 'add:pixlayer', 'add:text'], group: {} },
-    all: { label: 'Every tool', order: ['tool:select', 'tool:points', 'tool:brush', 'tool:pen', 'tool:eraser', 'tool:fill', 'tool:fillbrush', 'tool:pixel', 'tool:gradient', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:hand', 'tool:cut', 'tool:screen', 'tool:bone', 'sep', 'add:draw', 'add:pixlayer', 'add:persp', 'add:text', 'add:shape', 'add:particles', 'add:import'], group: {} },
+    all: { label: 'Every tool', order: ['tool:select', 'tool:points', 'tool:brush', 'tool:pen', 'tool:eraser', 'tool:fill', 'tool:fillbrush', 'tool:pixel', 'tool:gradient', 'tool:smooth', 'tool:width', 'tool:pull', 'tool:hand', 'tool:cut', 'tool:screen', 'tool:bone', 'sep', 'add:draw', 'add:pixlayer', 'add:persp', 'add:fx', 'add:text', 'add:shape', 'add:particles', 'add:import'], group: {} },
     simple: { label: 'Simple', order: ['tool:select', 'tool:brush', 'tool:eraser', 'tool:fill', 'tool:fillbrush', 'tool:gradient', 'tool:hand', 'sep', 'add:text', 'add:shape'], group: {} },
   };
   const railCustom = id => (S.railCustom || []).find(c => 'c:' + c.id === id);
@@ -130,14 +130,14 @@
     }
     return { order, hidden, group };
   }
-  const DEFAULT_GROUPS = { 'tool:points': 'tool:select', 'tool:pixel': 'tool:brush', 'tool:pen': 'tool:brush', 'add:pixlayer': 'add:draw', 'add:persp': 'add:draw' };
-  const NEW_TOOLS = { 'tool:fillbrush': 'tool:fill', 'tool:gradient': 'tool:fillbrush', 'tool:pixel': 'tool:fillbrush', 'add:particles': 'add:shape', 'add:pixlayer': 'add:draw', 'add:persp': 'add:pixlayer' }; // new tool → the tool it goes after
+  const DEFAULT_GROUPS = { 'tool:points': 'tool:select', 'tool:pixel': 'tool:brush', 'tool:pen': 'tool:brush', 'add:pixlayer': 'add:draw', 'add:persp': 'add:draw', 'add:fx': 'add:draw' };
+  const NEW_TOOLS = { 'tool:fillbrush': 'tool:fill', 'tool:gradient': 'tool:fillbrush', 'tool:pixel': 'tool:fillbrush', 'add:particles': 'add:shape', 'add:pixlayer': 'add:draw', 'add:persp': 'add:pixlayer', 'add:fx': 'add:persp' }; // new tool → the tool it goes after
   const groups = () => railCfg().group;
   function railItems() {
     const all = new Map(), cfg = railCfg();
     for (const t of SB.tools.all()) if (!t.hidden) { const off = !!(t.feature && SB.targets && !SB.targets.allows(t.feature)); all.set('tool:' + t.id, { id: 'tool:' + t.id, icon: t.icon, label: t.label, off, tip: off ? `${t.label}: ${SB.targets.why()}` : `${t.tip || t.label} (${SB.keys.label(t.id)})`, on: () => S.tool === t.id, run: () => SB.tool.set(t.id) }); }
     cfg.order.filter(id => id.startsWith('sep')).forEach(id => all.set(id, { id, label: 'Divider', sep: true })); // dividers can be added and removed
-    for (const a of ADD) all.set('add:' + a.icon, { id: 'add:' + a.icon, icon: a.icon, label: a.label, tip: a.tip, run: a.run, on: a.on });
+    for (const a of ADD) if (!(a.hide && a.hide())) all.set('add:' + a.icon, { id: 'add:' + a.icon, icon: a.icon, label: a.label, tip: a.tip, run: a.run, on: a.on });
     return cfg.order.filter(id => all.has(id)).map(id => all.get(id));
   }
   const railHidden = id => railCfg().hidden.includes(id);
@@ -406,7 +406,7 @@
       { id: 'interactive', icon: 'target', label: 'Interactions (interactive web only)', make: () => SB.ix && SB.ix.webOk() ? (() => { /* only in Interactive web projects: hidden for video and the rest */ const ok = SB.ix.webOk(), b = h('button.btn.sm.tb-ix' + (ok ? '' : '.off'), { type: 'button', title: ok ? 'Interactions: rules for clicks, hovers, drags, keys and screens (the timeline area becomes the interaction board)' : 'Interactions are for Interactive web animation projects: click to switch this project', html: SB.icon('target') + '<span>Interactions</span>' }); b.onclick = () => SB.ix.setMode(true); return b; })() : null },
       { id: 'frames', icon: 'frames', label: 'Frame view', make: () => nb('frames', S.tlFrames ? 'Frame view: the timeline counts frames, and the playhead, keyframes and clips stop only on whole frames. Click to show seconds' : 'Frame view: count frames instead of seconds, with the playhead, keyframes and clips stopping only on whole frames', () => { S.tlFrames = !S.tlFrames; if (S.tlFrames) SB.time.set(S.time); SB.prefs.save(); SB.invalidate('transport', 'timeline'); SB.emit('time'); }, S.tlFrames ? 'on' : '', 'Frames') },
       { id: 'split', icon: 'split', label: 'Cut tool', make: () => nb('split', S.tool === 'cut' ? `Cut tool is on: click a clip in the timeline (or a layer on the stage) to cut it there. Click again or press ${SB.keys.label('razor')} to stop` : `Cut tool (${SB.keys.label('razor')}): click clips in the timeline to cut them where you click. Cut at the playhead: ${SB.keys.label('split')}`, () => SB.tool.set(S.tool === 'cut' ? 'select' : 'cut'), S.tool === 'cut' ? 'on' : '', 'Cut') },
-      { id: 'shot', icon: 'shot', label: 'Make shot', make: () => nb('shot', tree.selected().length ? 'Make a shot from the selected layers (Ctrl+Shift+S)' : 'New empty shot', () => tree.selected().length ? SB.ops.makeShot() : SB.ops.newShot(), '', 'Shot') },
+      { id: 'shot', icon: 'shot', label: 'Make symbol', make: () => nb('shot', tree.selected().length ? 'Make a symbol from the selected layers (Ctrl+Shift+S)' : 'New empty symbol', () => tree.selected().length ? SB.ops.makeShot() : SB.ops.newShot(), '', 'Symbol') },
       { id: 'prevkey', icon: 'keyPrev', label: 'Previous key', make: () => nb('keyPrev', `Go to the previous keyframe (${SB.keys.label('prevKey')})`, () => SB.ops.goKey(-1), '', 'Previous key') },
       { id: 'nextkey', icon: 'keyNext', label: 'Next key', make: () => nb('keyNext', `Go to the next keyframe (${SB.keys.label('nextKey')})`, () => SB.ops.goKey(1), '', 'Next key') },
       { id: 'keysnap', icon: 'keySnap', label: 'Snap to keys', make: () => nb('keySnap', S.keySnap === false ? 'The playhead moves freely. Click to make it snap to keyframes near it' : 'The playhead snaps to keyframes near it (hold Alt to move freely). Click to turn off', () => { S.keySnap = S.keySnap === false; SB.prefs.save(); SB.invalidate('transport'); }, S.keySnap === false ? '' : 'on', 'Snap to keys') },

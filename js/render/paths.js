@@ -131,6 +131,22 @@
     /** Width along a line drawn with the Width tool: wp holds factors at even steps from start (u 0) to end (u 1). */
     prof(wp, u) { if (!wp || !wp.length) return 1; const x = U.clamp(u, 0, 1) * (wp.length - 1), i = Math.floor(x), f = x - i; return i >= wp.length - 1 ? wp[wp.length - 1] : wp[i] * (1 - f) + wp[i + 1] * f; },
     /** The widest a stroke's width profile goes (1 when it has none). */
+    /** How wide line s is at u (0…1 along it), times its width: its thin ends (bs.ts, bs.te) times its pressure profile wp. */
+    widthK(s, wp, u) { const bs = s.bs || {}; let k = 1; if (bs.ts) k = Math.min(k, Math.pow(Math.min(1, u / bs.ts), 0.6)); if (bs.te) k = Math.min(k, Math.pow(Math.min(1, (1 - u) / bs.te), 0.6)); return k * G.prof(wp, u); },
+    /** The piece u0…u1 of line s (wp: the profile of the part it came from) as its own width profile, thin ends included,
+        so a cut leaves each piece exactly as wide as it was (null: the line is the same width everywhere). */
+    pieceWp(s, wp, u0, u1) {
+      const bs = s.bs || {}; if (!wp && !bs.ts && !bs.te) return null; const n = Math.max(12, Math.min(96, Math.round((wp ? wp.length : 32) * Math.abs(u1 - u0)) + 1));
+      const out = Array.from({ length: n }, (_, k) => { let u = u0 + (u1 - u0) * k / (n - 1); if (u > 1) u -= 1; return U.r3(Math.max(0.02, G.widthK(s, wp, u))); });
+      return out.every(v => Math.abs(v - 1) < 0.005) ? null : out;
+    },
+    /** Line n is now the piece u0…u1 of line s (L: s's length): it gets no thin ends of its own where it was cut, and a drawn
+        brush (dry bristles) carries on from where it was along the old line (n.cut: where it sits on the line it first came from). */
+    asPiece(n, s, u0, u1, L) {
+      if (n.bs && (n.bs.ts || n.bs.te)) n.bs = Object.assign({}, n.bs, { ts: 0, te: 0 });
+      const c = s.cut, a = c ? c.u0 + (c.u1 - c.u0) * u0 : u0, b = c ? c.u0 + (c.u1 - c.u0) * u1 : u1;
+      n.cut = { u0: U.r3(a), u1: U.r3(b), L: c ? c.L : U.r1(L || 1), pl: c ? c.pl : (s.pts ? s.pts.length : 3) }; return n;
+    },
     wmax(s) { let m = s.wp ? Math.max(...s.wp) : 1; if (s.b) for (const sb of s.subs) if (sb.wp) m = Math.max(m, ...sb.wp); return m; },
     /** A line as filled outlines at width w (round ends and joins): closed point lists (a ring gives an outer and a reversed inner loop). */
     lineOutline(pts, w, wp) {
@@ -220,7 +236,7 @@
     transformStroke(s, M, k = U.matScale(M)) {
       const c = U.deep(s), tp = a => { const o = []; for (let i = 0; i < a.length; i += 2) { const q = M.transformPoint(U.pt(a[i], a[i + 1])); o.push(U.r2(q.x), U.r2(q.y)); } return o; };
       if (c.f) { c.loops = c.loops.map(tp); if (c.seed) { const q = M.transformPoint(U.pt(c.seed[0], c.seed[1])); c.seed = [U.r1(q.x), U.r1(q.y)]; } }
-      else if (c.b) { c.subs.forEach(sb => sb.p = tp(sb.p)); if (c.s) c.s = U.r2(c.s * k); }
+      else if (c.b) { c.subs.forEach(sb => sb.p = tp(sb.p)); if (c.s) c.s = U.r2(c.s * k); if (c.sh && SB.liveShape) SB.liveShape.moved(c, M); } // a shape object keeps being one
       else { c.pts = tp(c.pts); c.s = U.r2(c.s * k); }
       return c;
     },

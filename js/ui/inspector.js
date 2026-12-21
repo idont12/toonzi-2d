@@ -16,18 +16,14 @@
     const def = SB.types.get(o.type), many = tree.selected().length > 1, par = tree.parentOf(o);
     const name = h('input.name-in', { value: o.name, 'aria-label': 'Layer name' }); name.onchange = () => { o.name = name.value.trim() || o.name; SB.commit(); };
     return h('div', null,
-      h('div.insp-head', null, h('span.badge', { style: { '--c': `var(${def.color})` }, html: SB.icon(o.seq ? 'shot' : SB.layerIcon(o)) + U.esc(o.seq ? 'Shot' : o.type === 'null' && o.tlDur ? 'Timeline controller' : def.label + (o.type === 'shape' ? ': ' + (SB.SHAPE_NAMES[o.shape] || o.shape) : '') + (o.pxLayer && !(SB.pixel && SB.pixel.on()) ? ' · pixels' : '')) }), ...I.badges.map(f => f(o)).filter(Boolean), h('span.spacer'),
+      h('div.insp-head', null, h('span.badge', { style: { '--c': `var(${def.color})` }, html: SB.icon(o.seq ? 'shot' : SB.layerIcon(o)) + U.esc(o.seq ? 'Symbol' : o.type === 'null' && o.tlDur ? 'Timeline controller' : def.label + (o.type === 'shape' ? ': ' + (SB.SHAPE_NAMES[o.shape] || o.shape) : '') + (o.pxLayer && !(SB.pixel && SB.pixel.on()) ? ' · pixels' : '')) }), ...I.badges.map(f => f(o)).filter(Boolean), h('span.spacer'),
         W.iconBtn('copy', 'Duplicate (Ctrl+D)', () => SB.ops.duplicate(), 'sm'), W.iconBtn('trash', 'Delete (Del)', () => SB.ops.remove(), 'sm'), W.iconBtn('more', 'More actions', e => SB.menus.layer(o, e.currentTarget), 'sm'), W.iconBtn('x', 'Close (Esc)', () => tree.select([]), 'sm')),
       name,
       many ? h('div', { style: { padding: '0 14px 8px' } }, h('p.hint', null, `${tree.selected().length} layers selected. Changes apply to all of them.`), h('div.row', null, W.btn('Group', () => SB.ops.group(), { cls: 'sm' }), tree.selected().every(x => x.type === 'draw') ? W.btn('Join drawings', () => SB.ops.join(), { cls: 'sm' }) : null, W.btn('Use top as mask', () => SB.ops.makeMask(), { cls: 'sm' }))) : null,
-      par && par.id !== S.ctx ? h('p.hint', { style: { padding: '0 14px' } }, `Inside ${par.name}. `, h('button.btn.sm.ghost', { type: 'button', onclick: () => tree.select([par.id]) }, par.seq ? 'Select shot' : 'Select group')) : null);
+      par && par.id !== S.ctx ? h('p.hint', { style: { padding: '0 14px' } }, `Inside ${par.name}. `, h('button.btn.sm.ghost', { type: 'button', onclick: () => tree.select([par.id]) }, par.seq ? 'Select the symbol' : 'Select group')) : null);
   }
   function timing(o) {
-    if (o.seq) return sec('Shot', [
-      W.row('Start, length', W.num(o.start, { step: 0.05, min: 0, label: 'Start', change: v => { o.start = U.r3(Math.max(0, v)); SB.commit(); } }), W.num(o.dur, { step: 0.05, min: 0.1, label: 'Length', change: v => { o.dur = U.r3(Math.max(0.1, v)); SB.commit(); } })),
-      W.row('Trim start', W.num(o.inPoint || 0, { step: 0.05, min: 0, label: 'Trim start', change: v => { o.inPoint = U.r3(Math.max(0, v)); SB.commit(); } })),
-      h('div.row.btns', null, W.btn('Open shot', () => tree.enter(o), { cls: 'sm primary', icon: 'shot' }), W.btn('Fit to its layers', () => SB.ops.fitShot(o), { cls: 'sm ghost' })),
-      h('p.hint', null, 'A shot is a group with its own time, like a nested sequence. Move or trim it as one clip; double-click it to edit inside.')]);
+    if (o.seq) return SB.symbols ? SB.symbols.section(o, sec) : null; // a symbol: its time, how it shows, tags, and its controls from outside (js/model/symbols.js)
     if (o.type === 'group' && !o.parts) return null;
     if (o.parts) return sec('Timing', [h('p.hint', null, `Cut into ${o.parts.length} parts. Drag them in the timeline to move or trim each one.`), h('div.row.btns', null, W.btn('Join the parts', () => SB.ops.joinParts(o), { cls: 'sm' }))]);
     return sec('Timing', [W.row('Start, length', W.num(o.start, { step: 0.05, min: 0, label: 'Start', change: v => { o.start = U.r3(Math.max(0, v)); SB.commit(); } }), W.num(o.dur, { step: 0.05, min: 0.1, label: 'Length', change: v => { o.dur = U.r3(Math.max(0.1, v)); SB.commit(); } }))], { closed: true });
@@ -91,13 +87,13 @@
       (() => { const ok = !SB.targets || SB.targets.allows('blend') || (o.blend && o.blend !== 'normal'), sel = W.select(o.blend || 'normal', Object.entries(SB.BLEND_MODES || { normal: 'Normal' }), v => { if (v !== 'normal' && SB.targets && !SB.targets.allows('blend')) return SB.targets.blocked('Blend modes'); tree.selected().forEach(x => { if (v === 'normal') delete x.blend; else x.blend = v; }); SB.commit(); }, 'Blend mode');
         if (!ok) { sel.disabled = true; sel.title = SB.targets.why(); } return h('div.blendrow' + (ok ? '' : '.off'), { title: ok ? '' : SB.targets.why() }, h('span.blab', null, 'Blend'), sel); })(),
       onPx && o.type !== 'group' ? FL.row(o, { k: 'pxSmooth', label: '', type: 'check', text: 'Smooth, not pixelated', help: ['Drawn as it is, at full sharpness, not turned into the screen’s pixels: a picture or video to use as a reference, a guide.', 'It keeps its place in front of or behind the other layers.'] }) : null,
-      !onPx && SB.pixel && SB.pixel.layerGrid ? FL.row(o, { k: 'pxLayer', label: '', type: 'check', text: 'Pixel layer (drawn in pixels)', rerender: true, after: () => { SB.invalidate('timeline', 'tabs', 'tui'); SB.dirty(); },
-        help: ['Only this layer turns into pixels, as on a pixel art screen: its lines, fills, effects and shadows are drawn square by square with sharp edges. Brushes and the eraser work on it as usual, and what they draw shows in pixels.', 'The rest of the screen stays smooth. On a group, everything in it is drawn in pixels.'] }) : null,
+      !onPx && SB.pixel && SB.pixel.layerGrid && (o.type === 'draw' || o.pxLayer) ? FL.row(o, { k: 'pxLayer', label: '', type: 'check', text: 'Pixel layer (drawn in pixels)', rerender: true, after: () => { SB.invalidate('timeline', 'tabs', 'tui'); SB.dirty(); },
+        help: ['This drawing turns into pixels, as on a pixel art screen: its lines, fills, effects and shadows are drawn square by square with sharp edges. Brushes, the Pixel brush and the eraser work on it as usual, and what they draw shows in pixels.', 'The rest of the screen stays smooth. This is how you make pixel art on a layer: there is no separate pixel art layer.'] }) : null,
       !onPx && o.pxLayer && SB.pixel && SB.pixel.layerGrid ? (() => { const cur = SB.pixel.layerGrid(o).w, opts = [...new Set([...SB.pixel.SIZES, cur])].sort((a, b) => a - b).map(n => [String(n), `${n} across`]);
         return W.row('Pixel size', W.select(String(cur), opts, v => { tree.selected().concat(o).filter(x => x.pxLayer).forEach(x => x.pxW = +v); SB.commit(); SB.dirty(); }, 'Pixel size: pixels across the screen'), W.info(['How many pixels across the whole screen this layer uses: fewer means bigger, chunkier pixels.'], 'Pixel size')); })() : null,
       o.type !== 'group' ? FL.row(o, { k: 'refOnly', label: '', type: 'check', text: 'Reference only (left out of exports)', help: ['Shows while you work, but no export includes it: videos, GIFs, pictures, game engines and the rest.'] }) : null,
     ], { key: 'look' });
-    return [position, look];
+    return o.type === 'adjust' ? [look] : [position, look]; // an adjustment layer has no picture to move: its strength (opacity) and blend only
   }
   /** A Figma-style paint row: keyframe, color chip, hex code, and an eye to switch it off. */
   function paintRow(o, k, label, onK) {
@@ -172,10 +168,15 @@
     const same = o.effects.filter(x => x.type === e.type), name = same.length > 1 ? `${d.label} ${same.indexOf(e) + 1}` : d.label;
     const chk = W.check(on, name, v => { TR.set(o, `fx:${e.id}:on`, v); tree.others(o).forEach(x => (x.effects || []).filter(y => y.type === e.type).forEach(y => y.on = v)); SB.commit(); });
     const playRow = d.cat === 'loop' ? h('div.row.fxanim', { title: 'Pause to freeze the animation where it is; key it off and on to stop and start it over time' }, FL.keyButton(o, `fx:${e.id}:play`), W.check(TR.now(o, `fx:${e.id}:play`) !== false, 'Playing', v => { TR.set(o, `fx:${e.id}:play`, v); tree.others(o).forEach(x => (x.effects || []).filter(y => y.type === e.type).forEach(y => y.play = v)); SB.commit(); })) : null;
-    const rows = Object.entries(d.params).filter(([, p]) => !p.show || p.show(e)).map(([k, p]) => p.options
+    const rowOf = (k, p) => p.ui && p.ui !== 'angle' && SB.fxWidgets && SB.fxWidgets[p.ui] ? SB.fxWidgets[p.ui](o, e, k, p, d) : p.options
       ? FL.row(o, { label: p.label, type: 'select', options: p.options, get: () => e[k] ?? p.def, set: (x, v) => { (x === o ? [e] : (x.effects || []).filter(y => y.type === e.type)).forEach(y => y[k] = v); if (Object.values(d.params).some(q => q.show)) SB.invalidate('inspector'); } }) // rows that show for some choices only: redraw
       : p.type === 'color' ? FL.row(o, { k: `fx:${e.id}:${k}`, label: p.label, type: 'color', anim: true, single: true })
-      : FL.row(o, { k: `fx:${e.id}:${k}`, label: p.label, type: 'range', min: p.min, max: p.max, step: p.step, anim: true, single: true }));
+      : FL.row(o, { k: `fx:${e.id}:${k}`, label: p.label, type: 'range', min: p.min, max: p.max, step: p.step, anim: true, single: true });
+    // settings in groups get a small header (Scan lines, Picture…); angles get a dial beside their slider
+    const rows = []; let grp = null;
+    for (const [k, p] of Object.entries(d.params)) { if ((p.show && !p.show(e)) || p.hide) continue;
+      if ((p.group || null) !== grp) { grp = p.group || null; if (grp) rows.push(h('div.fx-group', null, grp)); }
+      const r = rowOf(k, p); if (p.ui === 'angle' && SB.fxWidgets && r && r.classList) SB.fxWidgets.angle(o, e, k, p, r); rows.push(r); }
     const lost = !SB.fx.usable(d), warned = !lost && SB.fx.warned(d); // the project's target can't carry it (not exported), or only drawn into pictures (yellow)
     const wtxt = warned ? (SB.targets.get() === 'blender' ? `Not recommended for Blender: drawn frame by frame when exporting (heavier files, can’t be changed in Blender).` : `Not recommended for game engines: drawn onto the sprite (when it doesn’t change) or frame by frame when exporting. Heavier, and it can look a little different.`) : '';
     const order = list && list.length > 1 ? h('span.fx-order', null, W.iconBtn('up', 'Move it up (it works before the ones below it)', () => fxMove(o, e, list, -1), 'sm' + (list[0] === e ? '.dis' : '')), W.iconBtn('down', 'Move it down', () => fxMove(o, e, list, 1), 'sm' + (list[list.length - 1] === e ? '.dis' : ''))) : null;
@@ -187,7 +188,7 @@
   function fxAdder(o, cats, text) {
     const avail = SB.fx.available(o).filter(d => cats.includes(d.cat)); if (!avail.length) return null;
     const sel = h('select.addsel', { 'aria-label': text }, h('option', { value: '' }, text),
-      cats.map(cat => { const list = avail.filter(d => d.cat === cat); return list.length ? h('optgroup', { label: SB.FX_CATS[cat] }, list.map(d => h('option', { value: d.id, disabled: !SB.fx.usable(d) }, d.label + (!SB.fx.usable(d) ? ` (not in ${SB.targets.short()})` : SB.fx.warned(d) ? ` (${SB.targets.NOT_REC})` : '')))) : null; }));
+      cats.map(cat => [cat, d => SB.fx.groupOf(d) === cat, SB.FX_CATS[cat]]).map(([cat, ok, lab]) => { const list = avail.filter(d => ok(d)); return list.length ? h('optgroup', { label: lab }, list.map(d => h('option', { value: d.id, disabled: !SB.fx.usable(d) }, d.label + (!SB.fx.usable(d) ? ` (not in ${SB.targets.short()})` : SB.fx.warned(d) ? ` (${SB.targets.NOT_REC})` : '')))) : null; }));
     sel.onchange = () => { if (!sel.value) return; const d = SB.effects.get(sel.value); SB.fx.add(tree.selected(), sel.value); if (!S.playing && !tree.inRange(o)) tree.goLocal(o, 0.0001); SB.toast(`${d.label} added${d.cat === 'in' ? '. It plays at the start of the clip' : d.cat === 'out' ? '. It plays at the end of the clip' : ''}. Press Space to preview.`); };
     return sel;
   }
@@ -197,7 +198,7 @@
     const list = o.effects.filter(e => { const d = SB.effects.get(e.type); return d && cats.includes(d.cat); });
     const timed = list.some(SB.fx.timed);
     const tgt = SB.targets ? SB.targets.get() : 'video';
-    return sec(title, [...list.map(e => fxItem(o, e, list)), fxAdder(o, cats, addText), tgt !== 'video' ? h('p.hint', null, tgt === 'game' || tgt === 'blender' ? `Made for ${SB.targets.LIST[tgt].short}: effects it can’t make itself still work, marked yellow (${SB.targets.NOT_REC}): they are drawn into pictures when exporting.` : `Made for ${SB.targets.LIST[tgt].short}: effects it can’t carry are greyed out.`) : null,
+    return sec(title, [o.type === 'adjust' ? h('p.hint', null, cats.includes('static') ? 'Changes every layer under this one. Only the effects that can work this way are listed: looks, filters and effects that move or shake the picture.' : 'Fades or blurs the change in and out.') : null, ...list.map(e => fxItem(o, e, list)), fxAdder(o, cats, addText), tgt !== 'video' ? h('p.hint', null, tgt === 'game' || tgt === 'blender' ? `Made for ${SB.targets.LIST[tgt].short}: effects it can’t make itself still work, marked yellow (${SB.targets.NOT_REC}): they are drawn into pictures when exporting.` : `Made for ${SB.targets.LIST[tgt].short}: effects it can’t carry are greyed out.`) : null,
       cats.includes('in') && SB.transitions ? h('div.row.btns', null, W.btn('Design a transition…', () => SB.transitions.open(null, tr => { SB.fx.add(tree.selected(), 'tr:' + tr.id); }), { cls: 'sm ghost', icon: 'plus' })) : null,
       cats.includes('loop') && SB.fxDesigner ? h('div.row.btns', null, W.btn('Design an effect…', () => SB.fxDesigner.open(null), { cls: 'sm ghost', icon: 'fx', title: 'Make your own effect: pick what changes and how, no code' })) : null,
       timed && !o.showProps ? h('div.row.btns', null, W.btn('Time them in the timeline', () => { o.showProps = true; SB.commit(); }, { cls: 'sm ghost', icon: 'rows' })) : null], { key, closed: !list.length, badge: list.length ? h('span.badge', null, String(list.length)) : null });

@@ -233,7 +233,7 @@
     const it = (icon, label, run) => h('button', { type: 'button', html: SB.icon(icon) + label, onclick: () => { SB.popover.close(); run(); SB.invalidate('transport', 'frames', 'timeline', 'tui'); } });
     const px = SB.pixel && SB.pixel.on && SB.pixel.on();
     SB.popover(btn, h('div.pop-list.tui-newpop', null, h('div.pop-head', null, 'New layer'),
-      px ? it('pixel', 'Pixel art', () => SB.add.pixels()) : null, it('brush', 'Drawing', () => { SB.add.drawing(); SB.commit(); }),
+      it('brush', 'Drawing', () => { SB.add.drawing(); SB.commit(); }),
       it('text', 'Text', () => { SB.add.text(); SB.commit(); }), it('shape', 'Shape…', () => setTimeout(() => SB.add.shapeMenu(btn), 30)),
       it('image', 'Picture, video or sound…', () => setTimeout(() => SB.add.importMenu(btn), 30)), it('persp', 'Perspective grid', () => SB.add.persp(2))), { side: 'top' });
   }
@@ -292,6 +292,16 @@
       if (moved) { TR.tidy(o); SB.commit(); SB.invalidate('timeline', 'frames'); } else tree.goLocal(o, k.lt + 0.0001); renderCleanBar(); };
     line.addEventListener('pointermove', mv); line.addEventListener('pointerup', up); line.addEventListener('pointercancel', up);
   }
+  /** Drag the selected layer's clip on the player's line: its middle moves it in time, its ends trim or lengthen it (as on the timeline). */
+  function vpClip(line, cl, o, e) {
+    if (e.button > 0) return; e.preventDefault(); e.stopPropagation(); if (tree.locked(o)) return SB.toast(`${o.name} is locked.`);
+    const mode = e.target.classList.contains('l') ? 'trimL' : e.target.classList.contains('r') ? 'trimR' : 'move', [ra, rb] = vpRange(), spp = (rb - ra) / Math.max(1, line.getBoundingClientRect().width), x0 = e.clientX, fps = S.project.fps;
+    const D = SB.timeline.clipDrag(o, mode); let moved = false; vpDrag = { kind: 'clip' }; line.setPointerCapture(e.pointerId); cl.classList.add('drag');
+    const mv = ev => { if (!moved && Math.abs(ev.clientX - x0) < 3) return; moved = true; D.step(Math.round((ev.clientX - x0) * spp * fps) / fps);
+      const a = tree.mainAt(o, 0), b = tree.mainAt(o, o.dur); cl.style.left = vpPct(a); cl.style.width = `calc(${vpPct(b)} - ${vpPct(a)})`; };
+    const up = () => { line.removeEventListener('pointermove', mv); line.removeEventListener('pointerup', up); line.removeEventListener('pointercancel', up); vpDrag = null; cl.classList.remove('drag'); if (moved) D.end(); renderCleanBar(); };
+    line.addEventListener('pointermove', mv); line.addEventListener('pointerup', up); line.addEventListener('pointercancel', up);
+  }
   /** Is there a drawing-frame keyframe at the playhead on o? (Then + can't add a new frame there.) */
   const frameKeyHere = o => !!(o && o.tracks && TR.keyAt(o.tracks.frame, tree.localTime(o)));
   /** Just the playhead and the time (while it plays or scrubs), without rebuilding the bar. */
@@ -309,7 +319,11 @@
     // the line: the playhead you drag, and the selected layer's keys (drag one to move it in time)
     const line = h('div.tui-vp-line', { title: 'Drag to move through the animation' }, h('div.tui-vp-fill'));
     for (const k of vpKeys(o)) { const mk = h('span.tui-vp-key', { title: `${k.frame ? 'Drawing frame' : 'Keyframe'} at ${S.tlFrames ? 'frame ' + SB.time.frameNo(k.t) : U.r2(k.t) + 's'}: drag to move it, click to go there`, style: { left: vpPct(k.t) } }); mk.addEventListener('pointerdown', e => vpMoveKey(line, mk, o, k, e)); line.appendChild(mk); }
-    line.appendChild(h('span.tui-vp-head')); line.addEventListener('pointerdown', e => { if (!e.target.closest('.tui-vp-key')) vpScrub(line, e); });
+    if (o && o.dur > 0 && SB.timeline && SB.timeline.clipDrag) { // the layer's clip under the line: drag it to move the layer in time, an end to make it longer or shorter
+      const a = tree.mainAt(o, 0), b = tree.mainAt(o, o.dur), cl = h('div.tui-vp-clip' + (tree.locked(o) ? '.off' : ''), { title: `${o.name}: drag to move it in time, drag an end to make it longer or shorter`, style: { left: vpPct(a), width: `calc(${vpPct(b)} - ${vpPct(a)})` } }, h('span.h.l'), h('span.h.r'));
+      cl.addEventListener('pointerdown', e => vpClip(line, cl, o, e)); line.appendChild(cl);
+    }
+    line.appendChild(h('span.tui-vp-head')); line.addEventListener('pointerdown', e => { if (!e.target.closest('.tui-vp-key') && !e.target.closest('.tui-vp-clip')) vpScrub(line, e); });
     const add = cib('plus', fr ? 'Add a new drawing frame here: a new frame in its frame library, keyed at the playhead' : o ? 'Add a keyframe here (at the playhead)' : 'Select a layer first', () => {
       if (!o) return SB.toast('Select a layer first: tap the layer name.');
       if (fr) { if (frameKeyHere(o)) return SB.toast('There is already a frame keyframe here: draw on it, or move the playhead to add a new frame.'); SB.frames.blankKey(o); }
@@ -349,7 +363,7 @@
       it('pm', 'Frames play', () => { if (!fr || (o.type === 'shape' && o.frames.length < 2)) return null; /* a plain shape has nothing to play */ const pm = W.select(o.play || 'loop', SB.PLAY_MODES, v => { o.play = v; if (v === 'library') o.frame = SB.frames.currentIndex(o); SB.commit(); }, 'How the drawing’s frames play: Hold (a Frame key picks each one), Loop, Play once or Ping-pong'); pm.classList.add('tui-pm'); return pm; }),
       it('tlview', 'Frames or timeline', () => viewSeg()), // off the bar at first: in ⋯ (✓ puts it in the bar)
       it('ftools', 'Frame tools', () => fr && !tlv ? W.iconBtn('more', 'Frame tools: how the frames play, duplicate, delete, next drawing', () => { app().classList.toggle('tui-fbtools'); SB.invalidate('transport'); requestAnimationFrame(() => SB.view.fit()); }, app().classList.contains('tui-fbtools') ? 'on' : '') : null),
-      ...[['split', 'Cut tool'], ['interactive', 'Interactions'], ['prevkey', 'Previous keyframe'], ['nextkey', 'Next keyframe'], ['loop', 'Loop playback'], ['rec', 'Record motion'], ['shot', 'Make a shot'], ['rows', 'Open animation properties'], ['filter', 'Only animated properties'], ['keysnap', 'Snap keyframes'], ['zoom', 'Zoom the timeline']]
+      ...[['split', 'Cut tool'], ['interactive', 'Interactions'], ['prevkey', 'Previous keyframe'], ['nextkey', 'Next keyframe'], ['loop', 'Loop playback'], ['rec', 'Record motion'], ['shot', 'Make a symbol'], ['rows', 'Open animation properties'], ['filter', 'Only animated properties'], ['keysnap', 'Snap keyframes'], ['zoom', 'Zoom the timeline']]
         .map(([id, label]) => it(id, label, () => id === 'zoom' && !tlv ? null : B(id))),
     ];
   }
@@ -400,7 +414,7 @@
     return [
       ...['brush', 'fillbrush', 'pixel', 'pen', 'eraser', 'fill', 'gradient', 'smooth', 'width', 'pull'].map(id => t(id, 'draw')),
       t('select', 'edit'), t('points', 'edit'), t('hand', 'edit'), a('dup', 'edit', 'copy', 'Duplicate', () => SB.ops.duplicate()), a('del', 'edit', 'trash', 'Delete', () => SB.ops.remove()), a('flipH', 'edit', 'flipH', 'Flip left–right', () => SB.ops.flip ? SB.ops.flip('h') : null),
-      a('draw', 'add', 'draw', 'Drawing layer', () => SB.add.drawing()), a('pixlayer', 'add', 'pixlayer', 'Pixel art layer', () => SB.add.pixels()), a('text', 'add', 'text', 'Text', () => SB.place ? SB.place.text() : SB.add.text()),
+      a('draw', 'add', 'draw', 'Drawing layer', () => SB.add.drawing()), a('text', 'add', 'text', 'Text', () => SB.place ? SB.place.text() : SB.add.text()),
       a('shape', 'add', 'shape', 'Shape', b => SB.add.shapeMenu(b)), a('particles', 'add', 'particles', 'Particles', b => SB.add.particlesMenu(b)), a('import', 'add', 'import', 'Import', b => SB.add.importMenu(b)), a('voice', 'add', 'mic', 'Record voice', () => SB.voice.start()),
       t('bone', 'anim'), a('human', 'anim', 'rig', 'Human skeleton', () => SB.rigUI && SB.rigUI.addHuman(null)), a('ctrl', 'anim', 'ctrl', 'Controller', () => { const c = SB.controls.make(null); tree.select([c.id]); SB.commit(); }), a('tlctrl', 'anim', 'ctrltl', 'Timeline controller', () => SB.controls.makeTl()),
       SB.add.warp ? a('warp', 'anim', 'warp', 'Warp grid', () => SB.add.warp(sel())) : null, a('key', 'anim', 'key', 'Add keyframe', () => SB.ops.addKey()), a('autokey', 'anim', 'autokey', 'Auto key', () => { S.autoKey = !S.autoKey; SB.invalidate('transport', 'tui'); }, () => S.autoKey),
@@ -519,7 +533,7 @@
       rows.push(r); if (k && o._tuiOpen) k.forEach(c => row(c, depth + 1));
     };
     tree.rootList().forEach(o => row(o, 0));
-    box.replaceChildren(h('div.tui-ladd', null, W.btn('Drawing', () => SB.add.drawing(), { cls: 'sm', icon: 'plus' }), W.btn('Pixel art', () => SB.add.pixels(), { cls: 'sm ghost', icon: 'pixlayer' }), W.btn('More', () => { T().cat = 'add'; X.allTools(); }, { cls: 'sm ghost', icon: 'more' })),
+    box.replaceChildren(h('div.tui-ladd', null, W.btn('Drawing', () => SB.add.drawing(), { cls: 'sm', icon: 'plus' }), W.btn('More', () => { T().cat = 'add'; X.allTools(); }, { cls: 'sm ghost', icon: 'more' })),
       ...(rows.length ? rows : [h('p.hint', null, 'No layers yet. Add a drawing and start drawing.')]));
   }
 

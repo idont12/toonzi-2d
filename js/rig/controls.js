@@ -31,7 +31,9 @@
   // ctype: 'x' | 'y' | 'xy' (box) | 'free' | 'custom' (designed: c.cshape 'box' | 'circle', c.points [{ k, name, u, v }],
   //        c.lock 'x' | 'y' to move only left–right or up–down)
   // size: c.rw, c.rh = half width and half height in px (older files: c.range for both)
-  const CTYPES = { x: 'Left–right', y: 'Up–down', xy: 'Box (both)', free: 'Free', custom: 'Custom' };
+  const CTYPES = { x: 'Left–right', y: 'Up–down', xy: 'Box (both)', rot: 'Turn (a dial)', free: 'Free', custom: 'Custom' };
+  // 'rot': a dial. The knob goes round a circle (radius RX) and its angle is the value: 0° right, 90° down, 180° left, 270° up.
+  //        Its points (c.points [{ k, name, u, v, a }], or the four default ones) are angles; between two the layers blend.
   SB.types.add({
     id: 'null', label: 'Controller', icon: 'ctrl', color: '--c-ctrl', iconOf: o => o.tlDur ? ((o.ctype || 'xy') === 'xy' ? 'ctrltlbox' : 'ctrltl') : 'ctrl', // a timeline controller: a film strip over its line visual: true, render: false, frames: false, fx: false, noLength: true,
     defaults: p => ({ ctype: 'xy', range: 100, frames: [], start: 0, dur: Math.max(1, p.duration) }),
@@ -39,7 +41,19 @@
     props: () => [['ctrl:on', 'On (moves its layers)']],
   });
   const isCircle = c => c.ctype === 'custom' && c.cshape === 'circle';
-  const RX = c => c.rw ?? c.range ?? 100, RY = c => c.rh ?? c.range ?? 100;
+  const RX = c => c.rw ?? c.range ?? 100, RY = c => c.ctype === 'rot' ? RX(c) : c.rh ?? c.range ?? 100;
+  const angOf = (u, v) => ((Math.atan2(v, u) * 180 / Math.PI) % 360 + 360) % 360;
+  /** A dial that may only turn from c.rotMin to c.rotMax (clockwise): angle a kept inside, at the nearer end when outside. */
+  const limSpan = c => (((c.rotMax ?? 180) - (c.rotMin ?? 0)) % 360 + 360) % 360 || 360;
+  function limAng(c, a) { const lo = c.rotMin ?? 0, span = limSpan(c), rel = ((a - lo) % 360 + 360) % 360; if (rel <= span) return a; return rel - span < 360 - rel ? (lo + span) % 360 : lo; }
+  /** Point i of n laid out for a controller that moves 'x', 'y' or 'rot' (a dial: around it, or across its allowed turn). */
+  function layoutPoint(to, i, n, c) {
+    if (to === 'rot') { const lim = c && c.rotLim, a = lim ? (c.rotMin ?? 0) + (n > 1 ? limSpan(c) * i / (n - 1) : 0) : 360 * i / n; return rotPoint(a % 360); }
+    const t = n > 1 ? U.r2(-1 + 2 * i / (n - 1)) : 0; return to === 'y' ? { u: 0, v: t } : { u: t, v: 0 };
+  }
+  /** A point of a dial at angle a (degrees). */
+  const rotPoint = (a, name, k) => { const r = a * Math.PI / 180; return { k: k || 'a' + Math.round(a * 10), name: name || `${U.r1(a)}°`, a: U.r1(a), u: U.r3(Math.cos(r)), v: U.r3(Math.sin(r)) }; };
+  const ROT_DEF = [rotPoint(0, 'Right 0°', 'a0'), rotPoint(90, 'Down 90°', 'a900'), rotPoint(180, 'Left 180°', 'a1800'), rotPoint(270, 'Up 270°', 'a2700')];
   /** How the knob moves: 'x', 'y', 'xy', 'free' or 'custom' (a designed controller locked to one direction counts as 'x' or 'y'). */
   const motion = c => c.ctype === 'custom' && c.lock ? c.lock : c.ctype || 'xy';
   /** Keep the knob inside its box, circle or line. */
@@ -49,6 +63,7 @@
     if (t === 'x') { r.y = ry; r.x = U.clamp(r.x, rx - W, rx + W); } else if (t === 'y') { r.x = rx; r.y = U.clamp(r.y, ry - H, ry + H); }
     else if (isCircle(o)) { const dx = (r.x - rx) / W, dy = (r.y - ry) / H, d = Math.hypot(dx, dy); if (d > 1) { r.x = rx + dx / d * W; r.y = ry + dy / d * H; } } // a circle or an oval
     else if (t === 'xy' || t === 'custom') { r.x = U.clamp(r.x, rx - W, rx + W); r.y = U.clamp(r.y, ry - H, ry + H); }
+    else if (t === 'rot') { const dx = r.x - rx, dy = r.y - ry, d = Math.hypot(dx, dy); let a = d < 1e-6 ? 0 : angOf(dx, dy); if (o.rotLim) a = limAng(o, a); const q = a * Math.PI / 180; r.x = rx + Math.cos(q) * W; r.y = ry + Math.sin(q) * W; } // a dial: on its circle (or the part of it it may turn in)
   });
   /** Controller value at main time T: u, v from -1 to 1. */
   function value(c, T) { const k = TR.transform(c, ltAt(c, T)); return [U.clamp((k.x - (c.rx ?? c.x)) / RX(c), -1, 1), U.clamp((k.y - (c.ry ?? c.y)) / RY(c), -1, 1)]; }
@@ -66,6 +81,7 @@
   /** The spots a controller has: [{ k, u, v, name }]. Designed controllers have their own points. */
   function slotsFor(c) {
     if (c && c.ctype === 'custom' && c.points && c.points.length) return c.points;
+    if (c && c.ctype === 'rot') return c.points && c.points.length && c.points.every(p => p.a != null) ? c.points : ROT_DEF;
     const t = c ? c.ctype || 'xy' : 'xy', ks = t === 'x' ? ['left', 'center', 'right'] : t === 'y' ? ['top', 'center', 'bottom'] : ['top', 'left', 'center', 'right', 'bottom'];
     return ks.map(k => ({ k, u: SLOTS[k][0], v: SLOTS[k][1], name: SLOTS[k][2] }));
   }
@@ -79,7 +95,7 @@
     if (def.allProps) def.allProps(o).forEach(id => { if (!out.includes(id)) out.push(id); });
     else if (def.props) def.props(o).forEach(([id]) => { if (!out.includes(id)) out.push(id); });
     if (def.frames && o.frames && o.frames.length > 1) out.push('frame');
-    (o.effects || []).forEach(e => { const d = SB.effects.get(e.type); if (!d) return; out.push(`fx:${e.id}:on`); Object.keys(d.params).filter(q => !d.params[q].options).forEach(q => out.push(`fx:${e.id}:${q}`)); });
+    (o.effects || []).forEach(e => { const d = SB.effects.get(e.type); if (!d) return; out.push(`fx:${e.id}:on`); Object.keys(d.params).filter(q => !d.params[q].options && d.params[q].ui !== 'curves' && d.params[q].ui !== 'levels').forEach(q => out.push(`fx:${e.id}:${q}`)); });
     (o.cons || []).forEach(c => out.push(`cn:${c.id}:amt`));
     return out;
   }
@@ -122,7 +138,7 @@
   const lerpList = (a, b, u) => { a = Array.isArray(a) ? a : []; b = Array.isArray(b) ? b : []; const n = Math.max(a.length, b.length), out = new Array(n); for (let i = 0; i < n; i++) out[i] = U.lerp(+a[i] || 0, +b[i] || 0, u); return out; }; // lists (a warp grid's points): number by number, a missing one is 0
   const blend = (a, b, P, u) => Array.isArray(a) || Array.isArray(b) ? lerpList(a, b, u) : isColor(P) ? U.lerpColor(a, b, u) : discrete(P) ? (u < 0.5 ? a : b) : U.lerp(a, b, u);
   /** A link seen with only the states whose points the controller still has (a point removed in the designer stops counting at once). */
-  function live(L, c) { if (c.ctype !== 'custom' || !c.points) return L; const sl = slotsFor(c), st = L.states.filter(s => !s.slot || sl.some(q => q.k === s.slot)); return st.length === L.states.length ? L : Object.assign(Object.create(L), { states: st }); }
+  function live(L, c) { if ((c.ctype !== 'custom' && c.ctype !== 'rot') || !c.points) return L; const sl = slotsFor(c), st = L.states.filter(s => !s.slot || sl.some(q => q.k === s.slot)); return st.length === L.states.length ? L : Object.assign(Object.create(L), { states: st }); }
   /** All values the controllers set on o at main time T (or null). */
   function driven(o, T) {
     if (!o.drv || !o.drv.length) return null;
@@ -133,18 +149,25 @@
         if (S.poseLink && (S.poseLink.multi ? L.ctrl === S.poseLink.cid : S.poseLink.oid === o.id && S.poseLink.id === L.id)) continue;
         const c = tree.find(L.ctrl); if (!c || c === o || L.off || !ctrlOn(c, T)) continue; /* a link or a controller turned off moves nothing */
         const ed = S.project.ctlEdit; if (ed && ed.cid === c.id) continue; // its timeline is open: the playhead shows it instead
-        if (L.tl) { const tv = tlVals(o, L, c, T, out); if (tv) out = Object.assign(out || {}, tv); continue; }
+        if (L.tl) { const tv = tlVals(o, L, c, T, out); if (tv) { if (tv._morph) { mph = tv._morph; delete tv._morph; } out = Object.assign(out || {}, tv); } continue; }
         L = live(L, c); const keys = varying(L).filter(P => L.states.some(s => s.p[P] !== undefined)); if (!keys.length) continue; L = filled(o, L, keys, T);
         const [u, v] = value(c, T), t = motion(c), vals = {};
-        if (t === 'x' || t === 'y') {
+        if (t === 'x' || t === 'y' || t === 'rot') {
+          let a, b, f;
+          if (t === 'rot') { // a dial: the two points around its angle, going round (past the last point it blends back to the first)
+            const th = angOf(u, v), an = s => angOf(s.u, s.v), st = L.states.slice().sort((p, q) => an(p) - an(q)); a = st[st.length - 1]; b = st[0];
+            for (let i = 0; i < st.length - 1; i++) if (th >= an(st[i]) && th <= an(st[i + 1])) { a = st[i]; b = st[i + 1]; break; }
+            const span = st.length < 2 ? 360 : ((an(b) - an(a)) % 360 + 360) % 360 || 360; f = st.length < 2 ? 0 : (((th - an(a)) % 360 + 360) % 360) / span;
+          } else {
           const w = t === 'x' ? u : v, pos = s => t === 'x' ? s.u : s.v, st = L.states.slice().sort((a, b) => pos(a) - pos(b));
-          let a = st[0], b = st[st.length - 1]; for (let i = 0; i < st.length - 1; i++) if (w >= pos(st[i]) && w <= pos(st[i + 1])) { a = st[i]; b = st[i + 1]; break; }
-          const f = w <= pos(st[0]) ? 0 : w >= pos(st[st.length - 1]) ? 1 : (w - pos(a)) / Math.max(1e-6, pos(b) - pos(a)); if (w <= pos(st[0])) b = a; if (w >= pos(st[st.length - 1])) a = b;
+          a = st[0]; b = st[st.length - 1]; for (let i = 0; i < st.length - 1; i++) if (w >= pos(st[i]) && w <= pos(st[i + 1])) { a = st[i]; b = st[i + 1]; break; }
+          f = w <= pos(st[0]) ? 0 : w >= pos(st[st.length - 1]) ? 1 : (w - pos(a)) / Math.max(1e-6, pos(b) - pos(a)); if (w <= pos(st[0])) b = a; if (w >= pos(st[st.length - 1])) a = b;
+          }
           // Snap (L.blend 'hold', or a point marked snap): the nearest point's values exactly, no blending in between
           const near = f < 0.5 ? a : b;
           if (L.blend === 'hold' || near.snap) keys.forEach(P => vals[P] = near.p[P]);
           else keys.forEach(P => vals[P] = blend(a.p[P], b.p[P], P, f));
-          if (L.morph && keys.includes('frame') && L.blend !== 'hold' && a !== b && a.p.frame !== b.p.frame && f > 0 && f < 1) { vals.frame = a.p.frame; mph = { a: a.p.frame, b: b.p.frame, u: f }; } // morph between the two frames
+          if (L.morph && keys.includes('frame') && a !== b && a.p.frame !== b.p.frame && f > 0 && f < 1) { vals.frame = a.p.frame; mph = { a: a.p.frame, b: b.p.frame, u: f }; } // morph between the two frames
         } else {
           let ws = 0, exact = null; const Wt = L.states.map(s => { const d = Math.hypot(s.u - u, s.v - v); if (d < 1e-3) exact = s; const w = 1 / (d * d + 1e-6); ws += w; return w; });
           let near = 0; L.states.forEach((s, i) => { if (Wt[i] > Wt[near]) near = i; });
@@ -192,6 +215,11 @@
           vals[P] = MULT.has(P) && Math.abs(a0) > 1e-6 ? base * a / a0 : base + a - a0;
         } else if (Array.isArray(a) && Array.isArray(a0)) { const base = prev || (P === 'warp' && SB.warp ? SB.warp.offsets(o, now) : TR.value(o, P, now)) || []; vals[P] = a.map((x, i) => (+base[i] || 0) + (+x || 0) - (+a0[i] || 0)); }
         else vals[P] = a; // colors, frames, switches, words: as keyed
+        if (P === 'frame' && o.frames && o.frames.length > 1) { // a frame keyframe with Morph on, in the controller's timeline: morph to the next one
+          const k = tr[P]; let j = -1; for (let q = k.length - 1; q >= 0; q--) if (k[q].t <= lt1 + 6e-4) { j = q; break; }
+          const n = o.frames.length, fv = x => U.clamp(Math.round(x.v), 0, n - 1);
+          if (j >= 0 && j < k.length - 1 && k[j].morph && fv(k[j]) !== fv(k[j + 1])) { const fn = TR.easeOf({ e: k[j].morph, bz: k[j].mbz, bzp: k[j].mbzp, ep: k[j].mep }), u = fn(U.clamp((lt1 - k[j].t) / Math.max(1e-6, k[j + 1].t - k[j].t), 0, 1)); if (u > 0 && u < 1) vals._morph = { a: fv(k[j]), b: fv(k[j + 1]), u }; }
+        }
       }
     }
     return any ? vals : null;
@@ -241,7 +269,7 @@
         if (!onTop(L) || isColor(P) || discrete(P) || typeof v !== 'number') out[P] = c.name; } }
     return out;
   }
-  function frameMorph(o, lt) { if (!o.drv || !o.drv.length || !o.drv.some(L => L.morph)) return null; driven(o, mainT(o, lt)); const m = o._dv && o._dv.m; if (!m) return null; const n = o.frames.length, cl = i => U.clamp(Math.round(i), 0, n - 1); return cl(m.a) === cl(m.b) ? null : { a: cl(m.a), b: cl(m.b), u: m.u }; }
+  function frameMorph(o, lt) { if (!o.drv || !o.drv.length || !o.drv.some(L => L.morph || L.tl)) return null; driven(o, mainT(o, lt)); const m = o._dv && o._dv.m; if (!m) return null; const n = o.frames.length, cl = i => U.clamp(Math.round(i), 0, n - 1); return cl(m.a) === cl(m.b) ? null : { a: cl(m.a), b: cl(m.b), u: m.u }; }
   TR.hook(30, (o, lt, r) => { if (!o.drv || !o.drv.length || o._dvBusy) return; const dv = driven(o, mainT(o, lt)); if (dv) for (const P of TR.TRANSFORM) if (dv[P] !== undefined) r[P] = dv[P]; });
   // any other value (frames, effect amounts, bone angles…) is read through SB.tracks.value
   TR.override = (o, id, lt) => { if (!o.drv || !o.drv.length || o._dvBusy || TR.TRANSFORM_SET.has(id)) return undefined; const dv = driven(o, mainT(o, lt)); return dv ? dv[id] : undefined; };
@@ -460,5 +488,47 @@
     if (on) c.ixGrab = true; else delete c.ixGrab; SB.commit(); SB.invalidate('inspector', 'ixpanel');
     SB.toast(on ? `${c.name} is interactive: in Preview (Interactions › Preview) and the exported web page or Rive file, drag its knob.${SB.targets && SB.targets.get() !== 'web' ? ' Interactions need the Interactive web mode.' : ''}` : `${c.name} is no longer interactive.`);
   }
-  SB.controls = { tlEdit, tlDone, tlUsers, makeTl, along, tlAxes, isBoxTl, tlProps, overrides, setGrab, ctrlOn, frameMorph, targetAt, activeSpans, setActive, CTYPES, SLOTS, CONS, RX, RY, motion, varying, slotsFor, slotOf, isCircle, stateOf, stateProps, value, make, stateVals, driven, drive, enterSlot, saveSlot, cancelSlot, enterMulti, saveMulti, unlink, linksOf, changedOthers, clearSlot, eyesFollow, driveWithNew, captureRest, addConstraint, constrainAll, usersOf, lockedProps };
+  // ---------- changing how a controller moves (Moves: left–right, up–down, box, dial…) keeps its points and what they do:
+  //  the points are laid out again in the new shape in the same order, the poses stay on their points, and the knob (and its
+  //  keyframes) go to the same place between the same two points.
+  const DEF_NAME = /^(Top|Left|Center|Right|Bottom|Up|Down|(Right|Down|Left|Up) \d+°|\d+(\.\d+)?°|Point \d+)$/;
+  function reshape(c, to) {
+    const from = motion(c); if (from === to || !c) return false;
+    if (to === 'free') { c.ctype = 'free'; return true; }
+    const P0 = slotsFor(c).map(p => Object.assign({}, p)), n = P0.length; if (!n) { c.ctype = to; return true; }
+    const key = p => from === 'rot' ? angOf(p.u, p.v) : from === 'x' ? p.u : from === 'y' ? p.v : p.u + p.v * 1e-3, ord = P0.slice().sort((a, b) => key(a) - key(b));
+    const rx = c.rx ?? c.x, ry = c.ry ?? c.y, RX0 = RX(c), RY0 = RY(c);
+    /** Where (u, v) is along the old points: 0 … n-1 (a dial past its last point goes on toward the first: n-1 … n). */
+    const paramAt = (u, v) => {
+      if (n === 1) return 0;
+      if (from === 'x' || from === 'y') { const w = from === 'x' ? u : v, q = ord.map(key); if (w <= q[0]) return 0; for (let i = 0; i < n - 1; i++) if (w <= q[i + 1]) return i + (w - q[i]) / Math.max(1e-6, q[i + 1] - q[i]); return n - 1; }
+      if (from === 'rot') { const A = ord.map(key); let th = angOf(u, v); if (th < A[0]) th += 360; for (let i = 0; i < n; i++) { const b = i < n - 1 ? A[i + 1] : A[0] + 360; if (th <= b + 1e-9) return i + (th - A[i]) / Math.max(1e-6, b - A[i]); } return n - 1; }
+      let best = 0; ord.forEach((p, i) => { if (Math.hypot(p.u - u, p.v - v) < Math.hypot(ord[best].u - u, ord[best].v - v)) best = i; }); return best;
+    };
+    const nameFor = (p, i, q) => !p.name || DEF_NAME.test(p.name) ? (to === 'rot' ? `${U.r1(q.a)}°` : to === 'x' ? (n === 3 ? ['Left', 'Center', 'Right'][i] : n === 2 ? ['Left', 'Right'][i] : `Point ${i + 1}`) : to === 'y' ? (n === 3 ? ['Top', 'Center', 'Bottom'][i] : n === 2 ? ['Top', 'Bottom'][i] : `Point ${i + 1}`) : p.name) : p.name;
+    const NP = ord.map((p, i) => { const q = to === 'x' || to === 'y' || to === 'rot' ? layoutPoint(to, i, n, c) : { u: p.u, v: p.v }; return Object.assign({}, q, { k: p.k, name: nameFor(p, i, q) }); });
+    /** A place 0 … n along the old points, in the new shape. */
+    const posAt = sp => { if (to === 'rot' && !c.rotLim) { const a = (sp / n) * 360 * Math.PI / 180; return [Math.cos(a), Math.sin(a)]; }
+      const s = U.clamp(sp >= n - 1 && from === 'rot' ? (sp - (n - 1) < 0.5 ? n - 1 : 0) : sp, 0, n - 1), i = Math.min(n - 2, Math.floor(s)), f = n > 1 ? s - i : 0, A = NP[Math.max(0, i)], B = NP[Math.min(n - 1, i + 1)] || A;
+      if (to === 'rot') { const a0 = A.a, a1 = B.a < a0 ? B.a + 360 : B.a, a = (a0 + (a1 - a0) * f) * Math.PI / 180; return [Math.cos(a), Math.sin(a)]; }
+      return [A.u + (B.u - A.u) * f, A.v + (B.v - A.v) * f]; };
+    // the knob and its keyframes, as places along the points (read before the shape changes)
+    const kx = c.tracks && c.tracks.x, ky = c.tracks && c.tracks.y, times = [...new Set([...(kx || []), ...(ky || [])].map(k => k.t))].sort((a, b) => a - b);
+    const ekey = t => { const k = (kx || []).find(q => Math.abs(q.t - t) < 1e-6) || (ky || []).find(q => Math.abs(q.t - t) < 1e-6); return k ? k.e : 'smooth'; };
+    const keyed = times.map(t => ({ t, e: ekey(t), sp: paramAt((TR.value(c, 'x', t) - rx) / RX0, (TR.value(c, 'y', t) - ry) / RY0) })), base = paramAt(((c.x ?? rx) - rx) / RX0, ((c.y ?? ry) - ry) / RY0);
+    // the new shape
+    if (to === 'rot') { c.ctype = 'rot'; delete c.lock; delete c.cshape; c.rw = c.rh = from === 'y' ? RY0 : RX0; }
+    else if (to === 'x' || to === 'y') { c.ctype = 'custom'; c.lock = to; c.cshape = 'box'; if (from === 'rot') { c.rw = c.rh = RX0; } else if (from === 'y' && to === 'x') c.rw = RY0; else if (from === 'x' && to === 'y') c.rh = RX0; }
+    else { c.ctype = 'custom'; delete c.lock; c.cshape = from === 'rot' ? 'circle' : 'box'; }
+    c.points = NP.map(p => Object.assign({}, p)); c.range = Math.max(RX(c), RY(c));
+    const put = sp => { const [u, v] = posAt(sp); return [U.r1(rx + u * RX(c)), U.r1(ry + v * RY(c))]; };
+    if (keyed.length) { c.tracks.x = keyed.map(k => ({ t: k.t, v: put(k.sp)[0], e: k.e })); c.tracks.y = keyed.map(k => ({ t: k.t, v: put(k.sp)[1], e: k.e })); }
+    [c.x, c.y] = put(base); delete c._live;
+    // poses stay on their points
+    tree.all().forEach(o => (o.drv || []).forEach(L => { if (L.ctrl !== c.id || L.tl) return;
+      L.states.forEach(st => { let q = NP.find(p => p.k === st.slot); if (!q) { const old = P0.slice().sort((a, b) => Math.hypot(a.u - st.u, a.v - st.v) - Math.hypot(b.u - st.u, b.v - st.v))[0]; q = old && NP.find(p => p.k === old.k); if (q) st.slot = q.k; } if (q) { st.u = q.u; st.v = q.v; } });
+      L._rbf = null; }));
+    return true;
+  }
+  SB.controls = { reshape, layoutPoint, limAng, limSpan, angOf, rotPoint, ROT_DEF, tlEdit, tlDone, tlUsers, makeTl, along, tlAxes, isBoxTl, tlProps, overrides, setGrab, ctrlOn, frameMorph, targetAt, activeSpans, setActive, CTYPES, SLOTS, CONS, RX, RY, motion, varying, slotsFor, slotOf, isCircle, stateOf, stateProps, value, make, stateVals, driven, drive, enterSlot, saveSlot, cancelSlot, enterMulti, saveMulti, unlink, linksOf, changedOthers, clearSlot, eyesFollow, driveWithNew, captureRest, addConstraint, constrainAll, usersOf, lockedProps };
 })(window.SB);

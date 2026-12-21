@@ -31,6 +31,7 @@
         const vals = times.map(t => { const q = D.transformPoint(U.pt(TR.value(o, 'x', t), TR.value(o, 'y', t))); return { t, x: U.r1(q.x), y: U.r1(q.y), e: ease(t) }; });
         o.tracks.x = vals.map(v => ({ t: v.t, v: v.x, e: v.e })); o.tracks.y = vals.map(v => ({ t: v.t, v: v.y, e: v.e }));
       }
+      if (o.type === 'null' && (o.rx != null || o.ry != null)) { const rp = D.transformPoint(U.pt(o.rx ?? o.x, o.ry ?? o.y)); o.rx = U.r1(rp.x); o.ry = U.r1(rp.y); } // a controller's box goes with its knob
       const bp = D.transformPoint(U.pt(o.x, o.y)); o.x = U.r1(bp.x); o.y = U.r1(bp.y); o.rot = U.r1(o.rot + dr); o.scale = U.r3(o.scale * ds);
       (o.tracks.rot || []).forEach(k => k.v = U.r1(k.v + dr)); (o.tracks.scale || []).forEach(k => k.v = U.r3(k.v * ds));
       SB.bump();

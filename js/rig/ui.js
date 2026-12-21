@@ -14,8 +14,11 @@
   const boneSelectBtn = (cur, bones, onPick, label) => { const b = bones.find(x => x.id === cur); return W.btn((b ? b.name : 'Pick a bone') + ' ▾', e => {
     const body = h('div.pop-list.toolgrp', { onpointerleave: () => setHoverBone(null) }, bones.map(x => h('button' + (x.id === cur ? '.on' : ''), Object.assign({ type: 'button', onclick: () => { SB.popover.close(); setHoverBone(null); onPick(x.id); } }, hoverBone(x.id)), h('span', null, x.name))));
     SB.popover(e.currentTarget, body, { side: 'right' }); }, { cls: 'sm dd', title: label }); };
-  const rigVisible = r => r.showBones || r.id === S.sel || S.tool === 'bone' || S.tool === 'weights' || !!(S.picking && S.picking.bones);
+  const symShows = (o, what) => SB.symbols ? SB.symbols.shows(o, what) : null; // inside a symbol, seen from outside: its Show rig / Show controls setting decides
+  const rigVisible = r => { const sv = symShows(r, 'rig'); return sv != null ? sv : rigVis0(r); };
+  const rigVis0 = r => r.showBones || r.id === S.sel || S.tool === 'bone' || S.tool === 'weights' || !!(S.picking && S.picking.bones);
   const usable = o => o && tree.inRange(o) && !tree.locked(o) && !tree.hidden(o);
+  const ctlShown = c => symShows(c, 'ctl') !== false;
   /** A locked rig layer (the padlock) can't change at all: no posing either. Lock the setup (r.setupLock) keeps the bones'
       setup and the rig's place but still lets you pose it. */
   const poseable = o => o && tree.inRange(o) && !tree.hidden(o) && !tree.locked(o);
@@ -28,12 +31,12 @@
   // ================= stage handles (run before the Select tool picks layers)
   /** Controller knob or its dashed box under P. */
   function ctrlHit(P) {
-    const k = SB.view.k(), list = tree.all().filter(c => c.type === 'null' && usable(c)).reverse();
+    const k = SB.view.k(), list = tree.all().filter(c => c.type === 'null' && usable(c) && ctlShown(c)).reverse();
     for (const c of list) { const tr = TR.transform(c, tree.localTime(c)), q = X.world(c).transformPoint(pt(tr.ax, tr.ay)); if (Math.hypot(q.x - P.x, q.y - P.y) * k < 18) return { c, part: 'knob' }; }
     for (const c of list) {
       const t = C.motion(c); if (t === 'free') continue; const l = X.parentWorld(c).inverse().transformPoint(pt(P.x, P.y)), Wd = C.RX(c), Hd = C.RY(c), rx = c.rx ?? c.x, ry = c.ry ?? c.y, pad = 12 / k;
       const inX = Math.abs(l.x - rx) <= Wd + pad, inY = Math.abs(l.y - ry) <= Hd + pad;
-      if (C.isCircle(c) && t !== 'x' && t !== 'y') { const e = Math.hypot((l.x - rx) / Wd, (l.y - ry) / Hd); if (Math.abs(e - 1) * Math.min(Wd, Hd) < pad) return { c, part: 'box' }; continue; }
+      if ((C.isCircle(c) && t !== 'x' && t !== 'y') || t === 'rot') { const e = Math.hypot((l.x - rx) / Wd, (l.y - ry) / Hd); if (Math.abs(e - 1) * Math.min(Wd, Hd) < pad) return { c, part: 'box' }; continue; }
       if ((t === 'x' && inX && Math.abs(l.y - ry) <= pad) || (t === 'y' && inY && Math.abs(l.x - rx) <= pad) || ((t === 'xy' || t === 'custom') && inX && inY && (Math.abs(Math.abs(l.x - rx) - Wd) < pad || Math.abs(Math.abs(l.y - ry) - Hd) < pad))) return { c, part: 'box' };
     }
     return null;
@@ -90,14 +93,16 @@
   const velOrigin = o => { const tr = TR.transform(o, tree.localTime(o)); return X.world(o).transformPoint(pt(tr.ax, tr.ay)); };
   // ---------- a controller's name tag: double-click it and drag to move it (k.labelOff, project px from its usual place)
   let labelBoxes = [], labelDrag = null, lastTag = { id: null, t: 0 };
+  /** Are the names of controller k's points shown (k.ptNames: 'sel' when it is selected, 'always', 'never')? */
+  const namesOn = (k, on) => k.ptNames === 'always' || (k.ptNames !== 'never' && on);
   SB.select.pre.unshift((P, e) => {
     const hit = labelBoxes.slice().reverse().find(b => P.x >= b.x0 && P.x <= b.x1 && P.y >= b.y0 && P.y <= b.y1); if (!hit || S.recording) return false;
     const k = hit.k, now = performance.now(), dbl = lastTag.id === k.id && now - lastTag.t < 450; lastTag = { id: k.id, t: now };
     if (!S.multi.has(k.id)) tree.select([k.id]);
-    if (!dbl) { SB.tool.drag = { kind: 'tagclick', move() {}, up() {}, cancel() {} }; return true; }
+    if (!dbl) { SB.tool.drag = Object.assign(ctrlBoxDrag(k, P), { kind: 'tagmove' }); return true; } // drag the name: the whole controller moves (double-click it, then drag: only the name)
     const o0 = Object.assign({ x: 0, y: 0 }, k.labelOff); labelDrag = { k };
     SB.tool.drag = { kind: 'tag', moved: false, move(P2) { this.moved = true; k.labelOff = { x: U.r1(o0.x + P2.x - P.x), y: U.r1(o0.y + P2.y - P.y) }; SB.dirty(); },
-      up() { labelDrag = null; if (this.moved) { SB.commit(); SB.toast(`${k.label}’s name moved. Double-click it again to move it more.`); } else SB.toast('Double-click the name and drag to move it.'); SB.dirty(); }, cancel() { labelDrag = null; k.labelOff = o0.x || o0.y ? o0 : undefined; SB.dirty(); } };
+      up() { labelDrag = null; if (this.moved) SB.commit(); SB.dirty(); }, cancel() { labelDrag = null; k.labelOff = o0.x || o0.y ? o0 : undefined; SB.dirty(); } };
     SB.dirty(); return true;
   });
   /** Double-click a timeline controller (its knob or its line): open its timeline (again: close it). True when it did. */
@@ -108,8 +113,8 @@
   /** A controller under P: pick it and drag its knob (or its box). For tools other than Select (Edit points). */
   SB.select.ctrlDown = (P, e) => { const ch = ctrlHit(P); if (!ch) return false; if (S.sel !== ch.c.id) tree.select([ch.c.id]); if (ch.part === 'knob') SB.select.startXform(ch.c, 'move', P); else if (!S.recording) SB.tool.drag = ctrlBoxDrag(ch.c, P); return true; };
   SB.select.pre.push((P, e) => {
-    const sel0 = tree.sel(), onSel = sel0 && sel0.type !== 'null' && sel0.type !== 'rig' && usable(sel0) && SB.scene.inside(sel0, P, 0); // the selected layer wins over a controller sitting on it
-    const ch = onSel ? null : ctrlHit(P);
+    const sel0 = tree.sel(), ch0 = ctrlHit(P), onSel = sel0 && sel0.type !== 'null' && sel0.type !== 'rig' && usable(sel0) && SB.scene.inside(sel0, P, 0) && !(ch0 && tree.isDesc(ch0.c, sel0)); // the selected layer wins over a controller sitting on it (not over its own: a symbol's controls)
+    const ch = onSel ? null : ch0;
     if (ch) { if (e.shiftKey) { tree.toggle(ch.c.id); return true; } if (S.multi.has(ch.c.id)) { if (S.sel !== ch.c.id) { S.sel = ch.c.id; SB.invalidate(); } } else tree.select([ch.c.id]); /* one of several selected: keep them all, so they move together */ if (ch.part === 'knob') SB.select.startXform(ch.c, 'move', P); else if (!S.recording) SB.tool.drag = boxesDrag(ch.c, P); return true; }
     const o = tree.sel();
     if (o && o.type === 'rig' && poseable(o)) { const hit = R.hit(o, P, e.pointerType === 'touch' ? 16 : 10); if (hit) { poseDrag(o, hit, P, e); return true; } }
@@ -119,7 +124,7 @@
       if (Math.hypot(P.x - tx, P.y - ty) * SB.view.k() < 14) { SB.tool.drag = { kind: 'vel', moved: false, move(P) { this.moved = true; TR.set(o, 'phys:vx', Math.round((P.x - O.x) / PH.VEL_K)); TR.set(o, 'phys:vy', Math.round((P.y - O.y) / PH.VEL_K)); SB.fields.refresh(); }, up() { if (this.moved) SB.commit(); }, cancel() { if (this.moved) SB.revert(); } }; return true; }
     }
     for (const r of R.rigs().slice().reverse()) { // click a visible bone to select its rig and pose it
-      if (r === o || !poseable(r) || !r.showBones) continue; const hit = R.hit(r, P); if (hit) { tree.select([r.id]); poseDrag(r, hit, P, e); return true; }
+      const sv = symShows(r, 'rig'); if (r === o || !poseable(r) || !(sv != null ? sv : r.showBones)) continue; const hit = R.hit(r, P); if (hit) { tree.select([r.id]); poseDrag(r, hit, P, e); return true; }
     }
     return false;
   });
@@ -393,18 +398,24 @@
     const c = O.c, d = O.dpr, o = tree.sel(); labelBoxes = [];
     // controllers: the knob and the box (or line) it moves in
     for (const k of tree.all()) {
-      if (k.type !== 'null' || tree.hidden(k) || !tree.inRange(k) || (S.playing && k.id !== S.sel)) continue;
+      if (k.type !== 'null' || tree.hidden(k) || !tree.inRange(k) || (S.playing && k.id !== S.sel) || !ctlShown(k)) continue;
       const tr = TR.transform(k, tree.localTime(k)), q = X.world(k).transformPoint(pt(tr.ax, tr.ay)), [x, y] = O.P(q.x, q.y), Rr = 12 * d, on = S.multi.has(k.id), t = C.motion(k), col = k.color || ORANGE, colA = a => U.hexRgba ? U.hexRgba(col, a) : col;
       c.save(); if (TR.now(k, 'ctrl:on') === false) c.globalAlpha *= 0.35; // turned off: faded
       if (t !== 'free') {
         const PW = X.parentWorld(k), rgx = C.RX(k), rgy = C.RY(k), rx = k.rx ?? k.x, ry = k.ry ?? k.y, P2 = (a, b) => { const w = PW.transformPoint(pt(a, b)); return O.P(w.x, w.y); };
-        c.strokeStyle = colA(0.6); c.lineWidth = (on ? 2 : 1.2) * d; c.setLineDash([5 * d, 4 * d]); c.beginPath();
-        if (C.isCircle(k) && t !== 'x' && t !== 'y') { for (let i = 0; i <= 48; i++) { const a = i / 48 * Math.PI * 2, [px, py] = P2(rx + Math.cos(a) * rgx, ry + Math.sin(a) * rgy); i ? c.lineTo(px, py) : c.moveTo(px, py); } } else
+        c.strokeStyle = k.noLine ? 'rgba(0,0,0,0)' : colA(0.6); c.lineWidth = (on ? 2 : 1.2) * d; c.setLineDash([5 * d, 4 * d]); c.beginPath(); // its line or box (can be hidden: Show › line)
+        if ((C.isCircle(k) && t !== 'x' && t !== 'y') || t === 'rot') { const lim = t === 'rot' && k.rotLim, a0 = lim ? (k.rotMin ?? 0) * Math.PI / 180 : 0, asp = lim ? C.limSpan(k) * Math.PI / 180 : Math.PI * 2; for (let i = 0; i <= 48; i++) { const a = a0 + i / 48 * asp, [px, py] = P2(rx + Math.cos(a) * rgx, ry + Math.sin(a) * rgy); i ? c.lineTo(px, py) : c.moveTo(px, py); } } else
         (t === 'x' ? [[rx - rgx, ry], [rx + rgx, ry]] : t === 'y' ? [[rx, ry - rgy], [rx, ry + rgy]] : [[rx - rgx, ry - rgy], [rx + rgx, ry - rgy], [rx + rgx, ry + rgy], [rx - rgx, ry + rgy], [rx - rgx, ry - rgy]]).forEach(([a, b], i) => { const [px, py] = P2(a, b); i ? c.lineTo(px, py) : c.moveTo(px, py); });
         c.stroke(); c.setLineDash([]); const [cx, cy] = P2(rx, ry); c.beginPath(); c.arc(cx, cy, 3 * d, 0, Math.PI * 2); c.fillStyle = colA(0.7); c.fill();
+        if (t === 'rot') { // a dial: a hand from the middle to the knob, and its angle points (named when selected)
+          const [cx2, cy2] = P2(rx, ry); c.strokeStyle = colA(0.85); c.lineWidth = 2 * d; c.beginPath(); c.moveTo(cx2, cy2); c.lineTo(x, y); c.stroke();
+          if (!S.playing) { c.font = `${11 * d}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+            C.slotsFor(k).forEach(p => { const [px, py] = P2(rx + p.u * rgx, ry + p.v * rgx); c.beginPath(); c.arc(px, py, 4 * d, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = col; c.lineWidth = 1.5 * d; c.stroke();
+              if (namesOn(k, on)) { const [lx, ly] = P2(rx + p.u * (rgx + 22 / O.sc), ry + p.v * (rgx + 22 / O.sc)); c.fillStyle = col; c.fillText(p.name || '', lx, ly); } }); }
+        }
         if (k.ctype === 'custom' && k.points && !S.playing) { // the designed key points, with their names when selected
           c.font = `${11 * d}px system-ui, sans-serif`; c.textAlign = 'center';
-          k.points.forEach(p => { const [px, py] = P2(rx + p.u * rgx, ry + p.v * rgy); c.beginPath(); c.arc(px, py, 4 * d, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = col; c.lineWidth = 1.5 * d; c.stroke(); if (on) { c.fillStyle = col; c.fillText(p.name, px, py - 8 * d); } });
+          k.points.forEach(p => { const [px, py] = P2(rx + p.u * rgx, ry + p.v * rgy); c.beginPath(); c.arc(px, py, 4 * d, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = col; c.lineWidth = 1.5 * d; c.stroke(); if (namesOn(k, on)) { c.fillStyle = col; c.fillText(p.name, px, py - 8 * d); } });
         }
       }
       c.strokeStyle = on ? HOT : col; c.lineWidth = 2 * d; c.fillStyle = 'rgba(255,255,255,.8)'; c.beginPath(); c.arc(x, y, Rr, 0, Math.PI * 2); c.fill(); c.stroke();
@@ -741,14 +752,19 @@
       W.row('On', h('span.row', null, FL.keyButton(o, 'ctrl:on'), W.check(onNow, onNow ? 'It moves its layers' : 'Off: its layers stay as they are', v => { TR.set(o, 'ctrl:on', v); SB.commit(); })), W.info('Off: the controller changes nothing (its layers show their own animation). The ◇ keys it, so it can be off for part of the animation.')),
       W.row('Interactive', W.check(!!o.ixGrab, 'The viewer can drag it', v => SB.controls.setGrab(o, v)), W.info('In Preview, the interactive web page and Rive, the controller shows on the stage and the viewer drags its knob to move what it drives (a mouth, eyes, a switch…).')),
       o.ixGrab ? W.row('Shows', W.check(o.ixLine !== false, 'Its line or box', v => { if (v) delete o.ixLine; else o.ixLine = false; SB.commit(); }), W.check(o.ixKnob !== false, 'Its knob', v => { if (v) delete o.ixKnob; else o.ixKnob = false; SB.commit(); }), W.info('What the viewer sees while it plays. Hidden parts still work: the viewer can drag where the knob is.')) : null,
-      FL.row(o, { k: 'ctype', label: 'Moves', type: 'select', options: ctypeOptions(o), single: true, get: x => x.ctype || 'xy' }),
+      FL.row(o, { k: 'ctype', label: 'Moves', type: 'select', options: ctypeOptions(o), single: true, rerender: true, get: x => movesOf(x), set: (x, v) => C.reshape(x, v) }),
       FL.row(o, { k: 'label', label: 'Name on stage', type: 'text', single: true, get: x => x.label || '', set: (x, v) => { if (v.trim()) x.label = v; else delete x.label; } }),
+      W.row('Show', W.select(o.ptNames || 'sel', [['sel', 'Point names: when selected'], ['always', 'Point names: always'], ['never', 'Point names: never']], v => { if (v === 'sel') delete o.ptNames; else o.ptNames = v; SB.commit(); }, 'Point names'),
+        W.check(!o.noLine, t === 'rot' ? 'Its circle' : t === 'xy' || t === 'custom' ? 'Its box' : 'Its line', v => { if (v) delete o.noLine; else o.noLine = true; SB.commit(); })),
+      t === 'rot' ? W.row('Turns', W.check(!!o.rotLim, 'Only part of the way round', v => { if (v) { o.rotLim = true; if (o.rotMin == null) o.rotMin = 0; if (o.rotMax == null) o.rotMax = 180; } else delete o.rotLim; SB.bump(); SB.commit(); })) : null,
+      t === 'rot' && o.rotLim ? W.row('From, to °', W.num(o.rotMin ?? 0, { min: 0, max: 359, step: 1, label: 'Turns from (°)', change: v => { o.rotMin = ((+v || 0) % 360 + 360) % 360; SB.commit(); } }), W.num(o.rotMax ?? 180, { min: 0, max: 359, step: 1, label: 'Turns to (°)', change: v => { o.rotMax = ((+v || 0) % 360 + 360) % 360; SB.commit(); } }),
+        W.info('The knob turns clockwise from the first angle to the second and stops at both ends (0° right, 90° down, 180° left, 270° up).')) : null,
       W.row('Color', W.colorBtn(o.color || ORANGE, { label: 'Controller color', input: v => { o.color = v; SB.dirty(); }, change: () => SB.commit() }), o.color ? W.btn('Default', () => { delete o.color; SB.commit(); }, { cls: 'sm ghost' }) : null),
-      o.toggle ? toggleEditor(o) : o.frameSwitch ? frameSwitchEditor(o) : o.ctype === 'custom' && o.points ? pointsEditor(o) : null,
+      o.toggle ? toggleEditor(o) : o.frameSwitch ? frameSwitchEditor(o) : o.ctype === 'custom' && o.points ? pointsEditor(o) : t === 'rot' ? dialEditor(o) : null,
       row(btn(o.ctype === 'custom' && o.points ? 'Edit the design…' : 'Design your own…', () => SB.ctrlDesigner.open(o), '', 'ctrl')),
-      t !== 'y' ? FL.row(o, { label: 'Width px', type: 'range', min: 10, max: 600, single: true, get: x => C.RX(x), set: (x, v) => x.rw = v }) : null,
-      t !== 'x' ? FL.row(o, { label: 'Height px', type: 'range', min: 10, max: 600, single: true, get: x => C.RY(x), set: (x, v) => x.rh = v }) : null,
-      note(`Value ${t !== 'y' ? 'x ' + U.r2(u) : ''}${t !== 'x' && t !== 'y' ? ', ' : ''}${t !== 'x' ? 'y ' + U.r2(v) : ''}`),
+      t !== 'y' ? FL.row(o, { label: t === 'rot' ? 'Size (radius) px' : 'Width px', type: 'range', min: 10, max: 600, single: true, get: x => C.RX(x), set: (x, v) => x.rw = v }) : null,
+      t !== 'x' && t !== 'rot' ? FL.row(o, { label: 'Height px', type: 'range', min: 10, max: 600, single: true, get: x => C.RY(x), set: (x, v) => x.rh = v }) : null,
+      t === 'rot' ? note(`Angle ${U.r1(C.angOf(u, v))}°`) : note(`Value ${t !== 'y' ? 'x ' + U.r2(u) : ''}${t !== 'x' && t !== 'y' ? ', ' : ''}${t !== 'x' ? 'y ' + U.r2(v) : ''}`),
       tlBlock(o), ctlLayers(o), SB.gamecheck ? SB.gamecheck.ctrlBlock(o) : null, (() => { const f = users.filter(x => !(x.drv || []).some(l => l.ctrl === o.id)); return f.length ? h('div.row.btns', null, h('span.hint', null, 'Follow it: '), ...f.map(x => btn(x.name, () => tree.select([x.id]), 'ghost'))) : null; })(),
       row(btn('Set rest here', () => { const k = TR.keyed(o, tree.localTime(o)); o.rx = U.r1(k.x); o.ry = U.r1(k.y); SB.commit(); }), btn('Back to rest', () => { TR.setMany(o, { x: o.rx ?? o.x, y: o.ry ?? o.y }); SB.commit(); }, 'ghost')),
       tree.selected().filter(x => x.type === 'null').length > 1 ? row(h('span.hint', null, 'Line them up: '), btn('In a row', () => arrangeCtrls(tree.selected().filter(x => x.type === 'null'), 'row'), 'ghost'), btn('In a column', () => arrangeCtrls(tree.selected().filter(x => x.type === 'null'), 'column'), 'ghost')) : null,
@@ -773,7 +789,7 @@
   /** The controller's points as a small map: the point being edited is big, recorded ones are filled. Clicking one picks it. */
   function pointsMap(c, cur, pick) {
     const t = C.motion(c), lock = t === 'x' || t === 'y' ? t : null, Wd = lock === 'y' ? 40 : 168, Hd = lock === 'x' ? 40 : Math.max(40, Math.min(110, 168 * C.RY(c) / Math.max(1, C.RX(c)))), links = C.linksOf(c);
-    return h('div.ctl-map' + (C.isCircle(c) ? '.circle' : '') + (lock ? '.line' : ''), { style: { width: Wd + 'px', height: Hd + 'px' } }, C.slotsFor(c).map(q => {
+    return h('div.ctl-map' + (C.isCircle(c) || t === 'rot' ? '.circle' : '') + (lock ? '.line' : ''), { style: t === 'rot' ? { width: '104px', height: '104px' } : { width: Wd + 'px', height: Hd + 'px' } }, C.slotsFor(c).map(q => {
       const has = links.some(({ L }) => C.stateOf(L, q.k)), on = q.k === cur;
       return h('button' + (on ? '.on' : '') + (has ? '.has' : ''), { type: 'button', title: q.name + (has ? ' (recorded)' : ''), 'aria-label': q.name, style: { left: (q.u + 1) / 2 * 100 + '%', top: (q.v + 1) / 2 * 100 + '%' }, onclick: () => pick(q.k) });
     }));
@@ -796,7 +812,7 @@
     if (c.toggle || c.frameSwitch) return null; const pl = editing(c);
     return h('div.fxitem.ctl-layers', null, h('div.hd', null, h('b', null, 'Layers it moves')), layerChips(c, pl),
       pl ? [pointsMap(c, pl.slot, k => k !== pl.slot && C.saveMulti(k)), h('div.row.btns', null, btn('Save', () => C.saveSlot(), 'primary'), btn('Cancel', () => C.cancelSlot(), 'ghost'))]
-        : row(btn('Add and edit layers', () => C.enterMulti(c, startPoint(c)), '', 'plus'), W.info(['Pick a point of the controller, then select any layers and move, scale or turn them (several at once).', 'Save keeps that pose for every layer; layers you changed are added. Click another point to save and go on there.'], 'Add and edit layers')));
+        : h('div.ctl-cta', null, h('div.ctl-cta-txt', null, h('b', null, 'Make it move your layers'), h('span', null, 'Pick a point, then move, turn or resize any layers into the pose they should have there. Save, and do the next point. The controller blends between them.')), btn(C.linksOf(c).length ? 'Pose layers at its points' : 'Start: pose layers', () => C.enterMulti(c, startPoint(c)), 'primary', 'plus'), W.info(['Pick a point of the controller, then select any layers and move, scale or turn them (several at once).', 'Save keeps that pose for every layer; layers you changed are added. Click another point to save and go on there.'], 'Add and edit layers')));
   }
   /** While editing: a small window that stays when you pick other layers. */
   let ced = null;
@@ -811,6 +827,19 @@
   });
   ['select', 'commit'].forEach(ev => SB.on(ev, () => S.poseLink && S.poseLink.multi && SB.invalidate('ctledit')));
   /** A designed controller's points: rename, place (−1…1 across its box), reorder, snap, delete. */
+  /** A dial's angle points: name, angle, add one where the knob is, remove. Layers posed at a point keep that pose when it moves. */
+  function dialEditor(c) {
+    const pts = () => { if (!c.points || !c.points.length || c.points.some(p => p.a == null)) c.points = C.ROT_DEF.map(p => Object.assign({}, p)); return c.points; };
+    const users = () => tree.all().filter(x => (x.drv || []).some(L => L.ctrl === c.id)).flatMap(x => x.drv.filter(L => L.ctrl === c.id));
+    const setA = (p, a) => { const q = C.rotPoint(((a % 360) + 360) % 360, p.name, p.k); Object.assign(p, { a: q.a, u: q.u, v: q.v }); users().forEach(L => { const st = C.stateOf(L, p.k); if (st) { st.u = p.u; st.v = p.v; } L._rbf = null; }); };
+    const list = (c.points && c.points.length && c.points.every(p => p.a != null) ? c.points : C.ROT_DEF).slice().sort((p, q) => p.a - q.a);
+    const rows = list.map(p0 => { const name = h('input.pt-name', { type: 'text', value: p0.name || '', 'aria-label': 'Point name' });
+      name.onchange = () => { const p = pts().find(x => x.k === p0.k); if (p) { p.name = name.value.trim() || p.name; SB.commit(); } };
+      return h('div.pt-row', null, name, W.num(p0.a, { min: 0, max: 359, step: 1, label: 'Angle (°)', change: v => { const p = pts().find(x => x.k === p0.k); if (p) { setA(p, +v || 0); SB.commit(); } } }), h('span.hint', null, '°'),
+        W.iconBtn('trash', 'Remove this point', () => { const P = pts(); if (P.length <= 2) return SB.toast('A dial needs two points at least.'); c.points = P.filter(x => x.k !== p0.k); users().forEach(L => { L.states = L.states.filter(st => st.slot !== p0.k); L._rbf = null; }); SB.commit(); }, 'sm')); });
+    return h('div.pts-ed', null, h('p.hint', null, 'Angle points: turn the knob to a point and pose the layers there; between two points they blend, going round.'), ...rows,
+      h('div.row.btns', null, W.btn('Add a point at the knob', () => { const [u, v] = C.value(c, S.time), a = U.r1(C.angOf(u, v)), P = pts(); if (P.some(x => Math.abs(x.a - a) < 0.5)) return SB.toast('There is a point at this angle already.'); P.push(C.rotPoint(a)); SB.commit(); SB.toast(`Point added at ${a}°: pose the layers there.`); }, { cls: 'sm', icon: 'plus' })));
+  }
   function pointsEditor(c) {
     const users = tree.all().filter(x => (x.drv || []).some(L => L.ctrl === c.id)), linksOf = () => users.flatMap(x => x.drv.filter(L => L.ctrl === c.id));
     const move = (i, d) => { const j = i + d; if (j < 0 || j >= c.points.length) return; const a = c.points; [a[i], a[j]] = [a[j], a[i]]; SB.commit(); };
@@ -900,7 +929,7 @@
   }
   function rebuildToggle(c) {
     c.toggle = (c.toggle || []).filter(id => tree.find(id)); const ids = c.toggle, n = ids.length;
-    c.points = ids.map((id, i) => ({ k: 'tg_' + id, name: tree.find(id).name, u: n > 1 ? U.r2(-1 + 2 * i / (n - 1)) : 0, v: 0 }));
+    const mo = C.motion(c), lay = mo === 'y' || mo === 'rot' ? mo : 'x'; c.points = ids.map((id, i) => Object.assign(C.layoutPoint(lay, i, n, c), { k: 'tg_' + id, name: tree.find(id).name }));
     tree.all().forEach(o => { if (o.drv) { o.drv = o.drv.filter(L => !(L.ctrl === c.id && L.toggle)); if (!o.drv.length) delete o.drv; } });
     ids.forEach(id => { const o = tree.find(id); (o.drv = o.drv || []).push({ id: U.uid(), ctrl: c.id, amt: 1, space: 'global', blend: 'hold', toggle: true, states: c.points.map(p => ({ slot: p.k, u: p.u, v: p.v, p: { opacity: p.k === 'tg_' + id ? 1 : 0 } })) }); });
     SB.bump();
@@ -921,27 +950,42 @@
   function rebuildFrameSwitch(c) {
     const o = tree.find(c.frameSwitch); tree.all().forEach(x => { if (x.drv) { x.drv = x.drv.filter(L => !(L.ctrl === c.id && L.fswitch)); if (!x.drv.length) delete x.drv; } });
     if (!o || !hasFrames(o)) { c.points = []; return SB.bump(); }
-    const n = o.frames.length; c.rw = Math.max(c.rw || 60, 26 * n);
-    c.points = o.frames.map((f, i) => ({ k: 'fs_' + i, name: f.name || `Frame ${i + 1}`, u: n > 1 ? U.r2(-1 + 2 * i / (n - 1)) : 0, v: 0 }));
+    const n = o.frames.length, mo = C.motion(c), lay = mo === 'y' || mo === 'rot' ? mo : 'x'; if (lay === 'x') c.rw = Math.max(c.rw || 60, 26 * n); else if (lay === 'y') c.rh = Math.max(c.rh || 60, 26 * n);
+    c.points = o.frames.map((f, i) => Object.assign(C.layoutPoint(lay, i, n, c), { k: 'fs_' + i, name: f.name || `Frame ${i + 1}` }));
     (o.drv = o.drv || []).push({ id: U.uid(), ctrl: c.id, amt: 1, space: 'global', blend: 'hold', fswitch: true, states: c.points.map((p, i) => ({ slot: p.k, u: p.u, v: p.v, p: { frame: i } })) });
     SB.bump();
   }
   function frameSwitchEditor(c) {
-    const o = tree.find(c.frameSwitch), n = (c.points || []).length, [u] = C.value(c, S.time), cur = n > 1 ? Math.round((u + 1) / 2 * (n - 1)) : 0;
+    const o = tree.find(c.frameSwitch), n = (c.points || []).length, cur = nearestPt(c);
     if (!o) return [h('div.subhead', null, 'Frame switch'), note('Its drawing layer is gone.')];
     const stale = hasFrames(o) && o.frames.length !== n;
     return [h('div.subhead', null, `Frame switch: ${o.name} (${n} frames)`),
       h('div.pt-list', null, (c.points || []).map((p, i) => h('div.pt-row' + (i === cur ? '.on' : ''), null, h('span.pt-i', null, String(i + 1)), h('span.pt-name', null, p.name),
         W.iconBtn('eye', 'Show this frame (moves the knob here; with Auto key it is keyed)', () => showToggle(c, i), 'sm' + (i === cur ? ' on' : ''))))),
       stale ? row(btn(`Update: ${o.name} has ${o.frames.length} frames now`, () => { rebuildFrameSwitch(c); SB.commit(); }, 'primary', 'frames')) : null,
+      (() => { const L = (o.drv || []).find(x => x.ctrl === c.id && x.fswitch); return L ? W.row('', W.check(!!L.morph, 'Morph between the frames', v => { if (v) L.morph = true; else delete L.morph; SB.commit(); }), W.info(['On: between two points the drawing morphs from one frame into the next as the knob moves, instead of jumping.', 'Keys of the knob that hold (jump) still jump: give them a smooth ease to see the morph over time.'])) : null; })(),
       note('Each point shows one frame of the drawing. Drag the knob, key it, or let Lip sync key it from a voice.')];
   }
-  SB.frameSwitch = { make: makeFrameSwitch, rebuild: rebuildFrameSwitch, has: hasFrames };
+  /** The drawing's frames changed (map: old frame → new): new points for new frames, and the knob's keys keep picking the same drawings. */
+  function remapFrameSwitch(c, map) {
+    const old = (c.points || []).map(p => Object.assign({}, p)), rx = c.rx ?? c.x, ry = c.ry ?? c.y, RX0 = C.RX(c), RY0 = C.RY(c), kx = c.tracks && c.tracks.x, ky = c.tracks && c.tracks.y;
+    const idx = (x, y) => { const u = (x - rx) / RX0, v = (y - ry) / RY0; let b = 0; old.forEach((p, i) => { if (Math.hypot(p.u - u, p.v - v) < Math.hypot(old[b].u - u, old[b].v - v)) b = i; }); return b; };
+    const val = (tr, t, d) => { const k = (tr || []).find(q => Math.abs(q.t - t) < 1e-6); return k ? k.v : d; };
+    const times = [...new Set([...(kx || []), ...(ky || [])].map(k => k.t))], ks = old.length ? times.map(t => ({ t, i: idx(TR.value(c, 'x', t), TR.value(c, 'y', t)), e: ((kx || []).find(q => Math.abs(q.t - t) < 1e-6) || (ky || []).find(q => Math.abs(q.t - t) < 1e-6) || {}).e || 'hold' })) : null;
+    const base = old.length && typeof c.x === 'number' ? idx(c.x, c.y ?? ry) : null; void val;
+    rebuildFrameSwitch(c);
+    const at = j => { const p = c.points[U.clamp(j, 0, c.points.length - 1)] || { u: 0, v: 0 }; return [U.r1(rx + p.u * C.RX(c)), U.r1(ry + p.v * C.RY(c))]; };
+    if (ks && ks.length) { if (kx) c.tracks.x = ks.map(k => ({ t: k.t, v: at(map(k.i))[0], e: k.e })); if (ky || c.points.some(p => p.v)) c.tracks.y = ks.map(k => ({ t: k.t, v: at(map(k.i))[1], e: k.e })); }
+    if (base != null) [c.x, c.y] = at(map(base));
+  }
+  SB.frameSwitch = { make: makeFrameSwitch, rebuild: rebuildFrameSwitch, has: hasFrames, remap: remapFrameSwitch, show: (c, i) => showToggle(c, i) };
   /** Show point i of a toggle: the knob goes there (with Auto key on, that is a keyframe). */
-  function showToggle(c, i) { const p = c.points[i]; if (!p) return; TR.setMany(c, { x: U.r1((c.rx ?? c.x) + p.u * C.RX(c)), y: c.ry ?? c.y }); delete c._live; SB.commit(); }
+  function showToggle(c, i) { const p = c.points[i]; if (!p) return; TR.setMany(c, { x: U.r1((c.rx ?? c.x) + p.u * C.RX(c)), y: U.r1((c.ry ?? c.y) + p.v * C.RY(c)) }); delete c._live; SB.commit(); }
+  /** The point of c the knob is nearest to now. */
+  function nearestPt(c) { const [u, v] = C.value(c, S.time), P = c.points || []; let b = 0; P.forEach((p, i) => { if (Math.hypot(p.u - u, p.v - v) < Math.hypot(P[b].u - u, P[b].v - v)) b = i; }); return b; }
   function toggleEditor(c) {
-    const layers = tree.all().filter(x => SB.types.get(x.type).visual && x.type !== 'null' && x.type !== 'rig'), [u] = C.value(c, S.time), n = c.toggle.length;
-    const cur = n > 1 ? Math.round((u + 1) / 2 * (n - 1)) : 0;
+    const layers = tree.all().filter(x => SB.types.get(x.type).visual && x.type !== 'null' && x.type !== 'rig'), n = c.toggle.length;
+    const cur = nearestPt(c);
     const rows = c.toggle.map((id, i) => h('div.pt-row' + (i === cur ? '.on' : ''), null, h('span.pt-i', null, String(i + 1)),
       W.select(id, layers.map(x => [x.id, x.name]), v => { const j = c.toggle.indexOf(v); if (j >= 0) c.toggle[j] = id; c.toggle[i] = v; rebuildToggle(c); SB.commit(); }, `Layer at point ${i + 1}`),
       W.iconBtn('eye', 'Show this one (moves the knob here; with Auto key it is keyed)', () => showToggle(c, i), 'sm' + (i === cur ? ' on' : '')),
@@ -952,7 +996,9 @@
       note('Each point shows one layer and hides the others. Drag the knob, key it, or drive it from an interaction. Right-click layers › Controller › Add to the toggle adds several at once.')];
   }
   /** The "Moves" choices: Custom only once the controller has been designed. */
-  const ctypeOptions = o => Object.fromEntries(Object.entries(C.CTYPES).filter(([k]) => k !== 'custom' || (o.points && o.points.length)));
+  const ctypeOptions = o => Object.fromEntries(Object.entries(C.CTYPES).filter(([k]) => k !== 'custom' || (o.ctype === 'custom' && !o.lock && o.points && o.points.length)));
+  /** What the Moves menu shows: a designed controller on a line counts as left–right or up–down. */
+  const movesOf = o => { const m = C.motion(o); return m; };
 
   // ---------- pick mode: click the controller, rig, bone or target on the stage (js/ui/picker.js)
   const names = items => items.length > 1 ? `${items.length} layers` : items[0].name;
@@ -1071,18 +1117,18 @@
     return d;
   }
   function driveItem(o, L) {
-    const c = tree.find(L.ctrl), pl = S.poseLink && S.poseLink.oid === o.id && S.poseLink.id === L.id ? S.poseLink : null, t = c ? C.motion(c) : 'xy', custom = c && c.ctype === 'custom' && c.points && c.points.length, grid = !custom && t !== 'x' && t !== 'y';
+    const c = tree.find(L.ctrl), pl = S.poseLink && S.poseLink.oid === o.id && S.poseLink.id === L.id ? S.poseLink : null, t = c ? C.motion(c) : 'xy', custom = c && ((c.ctype === 'custom' && c.points && c.points.length) || t === 'rot'), grid = !custom && t !== 'x' && t !== 'y';
     const area = { top: '1/2', left: '2/1', center: '2/2', right: '2/3', bottom: '3/2' };
     const slot = s => { const has = !!C.stateOf(L, s.k), on = pl && pl.slot === s.k; return h('button.slot' + (has ? '.has' : '') + (on ? '.on' : ''), { type: 'button', style: custom ? { left: (s.u + 1) * 50 + '%', top: (s.v + 1) * 50 + '%' } : grid ? { gridArea: area[s.k] } : null, title: has ? 'Recorded. Click to edit it' : 'Click to record how the layer looks here', onclick: () => { if (!on) C.enterSlot(o, L, s.k); } }, h('i'), s.name); };
     // a designed controller shows its points where they sit in its box or circle, in its proportions
     // its size fits a small area whatever its proportions (a tall up-down line stays short); crowded points show as dots (names on hover)
     let mapEl = null;
     if (custom) {
-      const MW = 200, MH = 140, ratio = C.RX(c) / Math.max(1, C.RY(c)), [w, hh] = c.lock === 'x' ? [MW, 34] : c.lock === 'y' ? [34, MH] : ratio >= MW / MH ? [MW, MW / ratio] : [MH * ratio, MH];
+      const MW = 200, MH = 140, ratio = t === 'rot' ? 1 : C.RX(c) / Math.max(1, C.RY(c)), [w, hh] = c.lock === 'x' ? [MW, 34] : c.lock === 'y' ? [34, MH] : ratio >= MW / MH ? [MW, MW / ratio] : [MH * ratio, MH];
       const pts = C.slotsFor(c), px = pts.map(q => [(q.u + 1) / 2 * w, (q.v + 1) / 2 * hh]); let crowd = false;
       for (let i = 0; i < px.length && !crowd; i++) for (let j = i + 1; j < px.length; j++) if (Math.abs(px[i][0] - px[j][0]) < 70 && Math.abs(px[i][1] - px[j][1]) < 24) { crowd = true; break; }
       const dots = S.ctrlNames === 'off' || (S.ctrlNames !== 'on' && crowd);
-      mapEl = h('div.slotsmap', null, h('div.slots.map' + (C.isCircle(c) ? '.circle' : '') + (c.lock ? '.line.line' + c.lock : '') + (dots ? '.dots' : ''), { style: { width: Math.max(34, Math.round(w)) + 'px', height: Math.max(34, Math.round(hh)) + 'px' } }, pts.map(q => { const b = slot(q); if (dots) b.title = q.name + ' · ' + b.title; return b; })),
+      mapEl = h('div.slotsmap', null, h('div.slots.map' + (C.isCircle(c) || t === 'rot' ? '.circle' : '') + (c.lock ? '.line.line' + c.lock : '') + (dots ? '.dots' : ''), { style: { width: Math.max(34, Math.round(w)) + 'px', height: Math.max(34, Math.round(hh)) + 'px' } }, pts.map(q => { const b = slot(q); if (dots) b.title = q.name + ' · ' + b.title; return b; })),
         W.select(S.ctrlNames || 'auto', [['auto', 'Names: hide when crowded'], ['on', 'Names: always'], ['off', 'Names: never (dots)']], v => { S.ctrlNames = v; SB.prefs && SB.prefs.save && SB.prefs.save(); SB.invalidate('inspector'); }, 'Point names'));
     }
     const slots = custom ? mapEl : h('div.slots' + (grid ? '.grid' : ''), null, C.slotsFor(c).map(slot));
@@ -1201,7 +1247,7 @@
   (o, items) => layerMenus(o, items && items.length ? items : [o]),
   o => o.type === 'null' ? { label: o.ixGrab ? 'Not interactive (viewer can’t drag it)' : 'Make it interactive (viewer can drag it)', run: () => SB.controls.setGrab(o, !o.ixGrab) } : null,
   o => o.type === 'null' ? { label: TR.now(o, 'ctrl:on') === false ? 'Turn the controller on' : 'Turn the controller off', run: () => { TR.set(o, 'ctrl:on', TR.now(o, 'ctrl:on') === false); SB.commit(); SB.toast(TR.now(o, 'ctrl:on') === false ? `${o.name} is off: its layers stay as they are.` : `${o.name} is on.`); } } : null,
-  o => o.type === 'null' ? { label: 'Controller moves', sub: [...Object.entries(ctypeOptions(o)).map(([k, v]) => ({ label: ((o.ctype || 'xy') === k ? '✓ ' : '') + v, run: () => { o.ctype = k; SB.commit(); } })), '-', { label: o.points ? 'Edit the design…' : 'Design your own…', run: () => SB.ctrlDesigner.open(o) }] } : null);
+  o => o.type === 'null' ? { label: 'Controller moves', sub: [...Object.entries(ctypeOptions(o)).map(([k, v]) => ({ label: (movesOf(o) === k ? '✓ ' : '') + v, run: () => { C.reshape(o, k); SB.commit(); SB.invalidate('inspector'); } })), '-', { label: o.points ? 'Edit the design…' : 'Design your own…', run: () => SB.ctrlDesigner.open(o) }] } : null);
 
   // ================= timeline rows and badges
   SB.timeline.extraGroups.push(o => {
@@ -1256,7 +1302,7 @@
     rigLocked(o) ? null : ib('bone', 'Add bones (J)', () => SB.tool.set('bone'), false, 'Add bones'), ib('key', 'Keyframe the pose', () => SB.ops.addKey(), false, 'Keyframe'),
     ib(o.setupLock ? 'lock' : 'unlock', o.setupLock ? 'Setup locked: the bones can be posed but not changed or moved. Click to unlock the setup' : 'Lock the setup: keep posing, but its bones and place can’t change by accident (the padlock in the layer list locks posing too)', () => { o.setupLock = !o.setupLock; if (!o.setupLock) delete o.setupLock; if (o.setupLock && S.tool === 'bone') SB.tool.set('select'); SB.commit(); }, !!o.setupLock, o.setupLock ? 'Setup locked' : 'Lock setup'),
     ib(o.showBones ? 'eye' : 'eyeOff', o.showBones ? 'Bones always show. Click to show them only when the rig is selected' : 'Bones show only when the rig is selected. Click to always show them', () => { o.showBones = !o.showBones; SB.commit(); }, o.showBones, 'Always show')];
-  SB.bars.null = o => [h('span.lbl', null, h('b', null, o.name)), o.toggle || o.frameSwitch || editing(o) ? null : btn('Edit layers', () => C.enterMulti(o, startPoint(o)), 'ghost', 'plus'),  W.select(o.ctype || 'xy', ctypeOptions(o), v => { o.ctype = v; SB.commit(); }, 'Controller moves'), btn('Design…', () => SB.ctrlDesigner.open(o), 'ghost', 'ctrl'), W.popSlider('Size', Math.max(C.RX(o), C.RY(o)), { min: 10, max: 600, input: v => { const k = v / Math.max(C.RX(o), C.RY(o), 1); o.rw = Math.round(C.RX(o) * k); o.rh = Math.round(C.RY(o) * k); SB.bump(); }, change: () => SB.commit() }), btn('Keyframe', () => SB.ops.addKey(), 'ghost', 'key')];
+  SB.bars.null = o => [h('span.lbl', null, h('b', null, o.name)), o.toggle || o.frameSwitch || editing(o) ? null : btn('Pose layers', () => C.enterMulti(o, startPoint(o)), 'primary val', 'plus'),  W.select(movesOf(o), ctypeOptions(o), v => { C.reshape(o, v); SB.commit(); SB.invalidate('inspector', 'ctxbar'); }, 'Controller moves'), btn('Design…', () => SB.ctrlDesigner.open(o), 'ghost', 'ctrl'), W.popSlider('Size', Math.max(C.RX(o), C.RY(o)), { min: 10, max: 600, input: v => { const k = v / Math.max(C.RX(o), C.RY(o), 1); o.rw = Math.round(C.RX(o) * k); o.rh = Math.round(C.RY(o) * k); SB.bump(); }, change: () => SB.commit() }), btn('Keyframe', () => SB.ops.addKey(), 'ghost', 'key')];
 
   /** Rig lock: a drag on the layer pulls its bone (the one it is on, or the nearest one for bending layers) like the tail of that bone. */
   function poseFromLayer(o, P, e = {}) {

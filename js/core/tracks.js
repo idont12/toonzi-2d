@@ -64,10 +64,10 @@
   const T = SB.tracks = {
     TRANSFORM, TRANSFORM_SET: new Set(TRANSFORM), EASES, easeOf, bezier, bezierPath, MULTIPLY,
     prefix(name, handler) { prefixes[name] = handler; },
-    type: id => COLOR.has(id) || id.endsWith(':color') ? 'color' : id === 'frame' ? 'int' : id === 'text' ? 'str' : id.endsWith(':on') || id.endsWith(':play') || id === 'paused' || id === 'emitOn' || id === 'vis' ? 'bool' : 'num',
+    type: id => id.startsWith('ov:') ? T.type(id.slice(id.indexOf(':', 3) + 1)) : COLOR.has(id) || id.endsWith(':color') ? 'color' : id === 'frame' ? 'int' : id === 'text' ? 'str' : id.endsWith(':on') || id.endsWith(':play') || id === 'paused' || id === 'emitOn' || id === 'vis' ? 'bool' : 'num',
     /** Is o shown at local time lt (its Shown keys; o.vis false hides it without keys)? */
     shown: (o, lt) => !(o.tracks && o.tracks.vis && o.tracks.vis.length) ? o.vis !== false : T.value(o, 'vis', lt) !== false,
-    uiMul: id => PERCENT.has(id) || id.startsWith('bonesx:') || id.startsWith('bonesy:') ? 100 : 1,
+    uiMul: id => id.startsWith('ov:') ? T.uiMul(id.slice(id.indexOf(':', 3) + 1)) : PERCENT.has(id) || id.startsWith('bonesx:') || id.startsWith('bonesy:') ? 100 : 1,
 
     base(o, id) {
       const i = id.indexOf(':'); if (i > 0 && prefixes[id.slice(0, i)]) return prefixes[id.slice(0, i)].get(o, id.slice(i + 1).split(':'));
@@ -84,6 +84,7 @@
     value(o, id, lt) {
       if (o._live && o._live[id] !== undefined) return o._live[id]; // being recorded right now
       if (o._pend && o._pend.v[id] !== undefined && Math.abs(lt - o._pend.t) <= T.tol()) return o._pend.v[id]; // changed but not keyed yet
+      if (T.symOver) { const v = T.symOver(o, id, lt); if (v !== undefined) return v; } // set from outside, on the copy of the symbol it is in (js/model/symbols.js)
       if (T.override && o.drv) { const v = T.override(o, id, lt); if (v !== undefined) return v; } // set by a controller (js/rig/controls.js)
       if (T.seq) { const v = T.seq(o, id, lt); if (v !== undefined) return v; } // a rig's action strips (js/rig/actseq.js)
       if (T.mixer) { const v = T.mixer(o, id, lt); if (v !== undefined) return v; }
@@ -113,6 +114,7 @@
     tol: () => 0.5 / S.project.fps,
     keyAt: (tr, lt) => tr && tr.find(k => Math.abs(k.t - lt) <= T.tol()),
     put(o, id, lt, v, e) {
+      if (T.symRedirect) { const g = T.symRedirect(o, id); if (g) return T.put(g, 'ov:' + (o.link || o.id) + ':' + id, SB.tree.localTime(g, SB.tree.mainAt(o, lt)), v, e); } // inside a symbol, from outside: on its copy
       if (o._pend && o._pend.v[id] !== undefined) { delete o._pend.v[id]; if (!Object.keys(o._pend.v).length) { delete o._pend; T.pending.delete(o); } }
       const tr = o.tracks[id] || (o.tracks[id] = []); let k = T.keyAt(tr, lt);
       if (!k) { const ty = T.type(id); k = { t: U.r3(lt), v, e: e || (ty === 'bool' || ty === 'int' || ty === 'str' || STEPPED.has(id) ? 'hold' : 'smooth') }; tr.push(k); tr.sort((a, b) => a.t - b.t); }
@@ -133,6 +135,7 @@
         - keyframes but none at the playhead, Auto key off: the change is held as a preview until you
           press the keyframe button (K), which keeps it, or move the playhead, which drops it. */
     set(o, id, v) {
+      if (T.symRedirect) { const g = T.symRedirect(o, id); if (g) return T.set(g, 'ov:' + (o.link || o.id) + ':' + id, v); } // inside a symbol, from outside: on its copy
       const lt = SB.tree.localTime(o);
       if (!T.animated(o, id)) { if (S.autoKey && !T.noAuto && !S.poseLink && SB.tree.inRange && SB.tree.inRange(o)) { T.startKey(o, id, lt); T.put(o, id, lt, v); return; } T.setBase(o, id, v); SB.bump(); return; }
       if (S.autoKey || T.keyAt(o.tracks[id], lt)) { if (S.autoKey) T.startKey(o, id, lt); T.put(o, id, lt, v); return; }

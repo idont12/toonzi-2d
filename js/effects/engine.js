@@ -35,6 +35,8 @@
 
   const E = SB.fx = {
     make(type) { const d = SB.effects.get(type), e = { id: U.uid(), type, on: true }; for (const k in d.params) e[k] = d.params[k].def; return e; },
+    /** Which list an effect shows in: a filter that moves by itself (grain, VHS, glitch…) is with the animated effects. */
+    groupOf: d => d.cat === 'static' && d.filter && d.moves && d.moves(E.make(d.id)) ? 'loop' : d.cat,
     timed: e => { const d = SB.effects.get(e.type); return !!d && (d.cat !== 'static'); },
     /** [start, length] of an effect inside its clip, in local time. */
     span(o, e) {
@@ -46,7 +48,7 @@
     },
     /** Apply all effects of o at local time lt to the transform tr. */
     state(o, lt, tr, opt = {}) {
-      const r = { prog: 1, dash: null, x: tr.x, y: tr.y, sx: tr.scale * (tr.scx ?? 1), sy: tr.scale * (tr.scy ?? 1), rot: tr.rot, opacity: tr.opacity, ax: tr.ax, ay: tr.ay, filters: [], wave: null, boil: null, glow: 0, chars: Infinity, clip: null, trx: null, styles: [] };
+      const r = { prog: 1, dash: null, x: tr.x, y: tr.y, sx: tr.scale * (tr.scx ?? 1), sy: tr.scale * (tr.scy ?? 1), rot: tr.rot, opacity: tr.opacity, ax: tr.ax, ay: tr.ay, filters: [], wave: null, boil: null, glow: 0, chars: Infinity, clip: null, trx: null, styles: [], px: [] };
       if ((opt.noFx && opt.noFx !== 'looks') || !o.effects || !o.effects.length) return r;
       const seed = U.seedOf(o.id), L = lt + (o.phase || 0), left = o.dur - lt;
       for (const e of o.effects) {
@@ -66,7 +68,20 @@
       return r;
     },
     /** Effects available for an object. The same effect can be added more than once (two shadows, two glows…). */
-    available(o) { return SB.effects.where(d => !d.only || d.only.includes(o.type)); },
+    available(o) { return SB.effects.where(d => (!d.only || d.only.includes(o.type)) && (o.type !== 'adjust' || E.adjOk(d))); },
+    /** Does effect d work on an adjustment layer? Only what changes the picture (filters, blur, glow, color, shadows…), moves
+        it (shake, float…) or fades it does; drawing lines on, typing, wipes, copies and breaking apart need a layer of their own.
+        Found by trying it: the parts of the render state it changes must all be ones js/render/scene.js (adjustBelow) uses. */
+    adjOk(d) {
+      if (!d) return false; if (d._adj != null) return d._adj;
+      const OK = new Set(['x', 'y', 'sx', 'sy', 'rot', 'opacity', 'ax', 'ay', 'filters', 'glow', 'glowColor', 'dblur', 'styles', 'tints', 'wave', 'px', 'blend']);
+      const fresh = () => ({ prog: 1, dash: null, x: 0, y: 0, sx: 1, sy: 1, rot: 0, opacity: 1, ax: 0, ay: 0, filters: [], wave: null, boil: null, glow: 0, chars: Infinity, clip: null, trx: null, styles: [], px: [] }), base = JSON.stringify(fresh());
+      const o = { id: 'adjtest', type: 'adjust', name: '', effects: [], tracks: {}, dur: 4, text: '', frames: [] }, e = E.make(d.id); if (d.init) try { d.init(e, o); } catch (er) { /* fine */ }
+      let ok = true;
+      try { for (const u of [0, 0.4, 1]) for (const T of [0.13, 0.9, 2.3]) { const r = fresh(); d.apply(r, { e, o, amt: e.amt ?? 1, speed: e.speed ?? 1, T, u, seed: 7, sc: 1 }); const b0 = JSON.parse(base);
+        for (const k of new Set([...Object.keys(r), ...Object.keys(b0)])) if (!OK.has(k) && JSON.stringify(r[k]) !== JSON.stringify(b0[k])) ok = false; } } catch (er) { ok = false; }
+      return (d._adj = ok);
+    },
     /** Can the project's target (Unity, Lottie…) carry effect d? Others stay listed, greyed out. */
     usable(d) { const t = SB.targets ? SB.targets.get() : 'video'; return t === 'video' || !d || SB.targets.fxUsable(t, d); },
     /** Usable in this project's target, but only drawn into pictures (game engines, Blender): marked "not recommended". */

@@ -224,8 +224,30 @@
     }
     if (!n) return SB.dirty(); fr.strokes = keep; SB.commit();
   }
-  /** A new Pixel art layer on top (in the shot that is open, or the main timeline), its squares on the screen's grid. */
+  /** Pixel art is a drawing with Pixel layer on (Look): an older Pixel art layer (type 'pixels') becomes one when a project
+      opens. Its squares become filled shapes, one per color and frame, on a grid as fine as its squares were. */
+  PX.fromOld = o => {
+    if (!o || o.type !== 'pixels') return false; const cs = o.cs || 1;
+    o.frames = (o.frames && o.frames.length ? o.frames : [{ px: {} }]).map(fr => {
+      const by = new Map(); for (const k in fr.px || {}) { const c = fr.px[k]; if (!c) continue; if (!by.has(c)) by.set(c, []); by.get(c).push(k); }
+      const strokes = [...by].map(([c, ks]) => ({ b: 1, subs: outlineOf(ks).map(L => SB.paths.poly(L.map(v => U.r2(v * cs)), true)), c: '#24213F', s: 0, fc: c, fr: 'evenodd', pxs: U.r2(cs) })).filter(st => st.subs.length);
+      const f = Object.assign({}, fr, { strokes: (fr.strokes || []).concat(strokes) }); delete f.px; delete f.pg; return f;
+    });
+    o.type = 'draw'; delete o.cs; if (!PX.on()) { o.pxLayer = true; o.pxW = U.clamp(Math.round(S.project.w / (cs * Math.abs(o.scale || 1))), 1, 1024); }
+    return true;
+  };
+  /** Every older Pixel art layer in the project (all screens, the Library) becomes a drawing with Pixel layer on. */
+  PX.migrateAll = () => {
+    let n = 0; const walk = l => { for (const o of l || []) { if (PX.fromOld(o)) n++; if (o.children) walk(o.children); } };
+    SB.screens.sync(); SB.screens.list().forEach(sc => walk(sc.id === S.scr ? S.objects : sc.objects)); (S.doc.rigs || []).forEach(e => walk(e.objects));
+    if (n) tree.reindex(); return n;
+  };
+  /** Older code asked for a new Pixel art layer: a new drawing with Pixel layer on. */
   PX.addLayer = () => {
+    const o = tree.make('draw', { name: 'Pixel drawing ' + (tree.all().filter(x => x.pxLayer).length + 1) }); if (!PX.on()) { o.pxLayer = true; o.pxW = PX.layerGrid(null).w; }
+    tree.add(o); tree.select([o.id]); return o;
+  };
+  PX.addLayerOld = () => {
     const q = tree.ctx(), c = q ? X.world(q).inverse().transformPoint(U.pt(0, 0)) : { x: 0, y: 0 }, n = tree.all().filter(x => x.type === 'pixels').length + 1;
     const o = tree.make('pixels', { name: 'Pixel art ' + n, x: U.r1(c.x), y: U.r1(c.y), ax: 0, ay: 0, cs: PX.cell(), frames: [{ strokes: [], px: {} }] });
     tree.rootList().unshift(o); tree.reindex(); tree.select([o.id]); return o;
@@ -329,7 +351,7 @@
   };
   /** The layer a shape goes on: the selected Pixel art layer, else the screen's, else none yet (it is made on release).
       Making shape layers (the default): none, the screen's own grid. */
-  const toPixels = () => S.pxShapeTo === 'pixels';
+  const toPixels = () => false; // shapes on a pixel art screen are shape layers (there is no Pixel art layer to paint them on)
   const outW = () => U.clamp(Math.round(S.pxOutline || 1), 1, 32); // the outline's width in pixels (the Shape tool's bar)
   const shapeLayer = () => { if (!toPixels()) return null; const s = tree.sel(); return ok(s) ? s : tree.all(tree.rootList()).find(x => ok(x) && tree.inRange(x)) || null; };
   const gridOf = o => o ? { M: X.world(o), cs: o.cs || 1 } : { M: new DOMMatrix(), cs: PX.cell() };
@@ -373,7 +395,7 @@
       const q = tree.ctx(); if (q) { const m = X.world(q).inverse().transformPoint(U.pt(o.x, o.y)); o.x = U.r2(m.x); o.y = U.r2(m.y); } // inside an open shot: its space
       tree.add(o); SB.commit(); return o;
     },
-    bar: () => [W.seg(toPixels() ? 'pixels' : 'layer', [['layer', 'Shape layer', 'A shape you can still change: select it to change its colors, fill or outline and size. Drawn square by square.'], ['pixels', 'Pixels', 'Squares painted on the Pixel art layer (then you can fill, erase or paint over them)']], v => { S.pxShapeTo = v; SB.invalidate('ctxbar'); }),
+    bar: () => [
       W.colorBtn(S.brush.color, { label: 'Color', paint: true, input: c => { S.brush.color = c; } }),
       W.seg(S.pxShapeMode || 'fill', [['fill', 'Filled', 'A solid shape'], ['outline', 'Outline', 'Only its edge, as many pixels thick as the number next to it']], v => { S.pxShapeMode = v; SB.invalidate('ctxbar'); }),
       S.pxShapeMode === 'outline' ? h('label.lbl.pxw', { title: 'How many pixels thick the outline is' }, 'Width', W.num(outW(), { min: 1, max: 32, step: 1, label: 'Outline width in pixels', input: v => { S.pxOutline = U.clamp(Math.round(v) || 1, 1, 32); SB.dirty(); } }), 'px') : null],
@@ -586,7 +608,7 @@
   };
 
   const gr = SB.tools.get('gradient');
-  const pxGrad = () => { const s = tree.sel(); return ok(s) || (PX.on() && !(s && ['shape', 'draw', 'text'].includes(s.type))); };
+  const pxGrad = () => ok(tree.sel()); // older Pixel art layers only (a drawing gets the usual gradient)
   if (gr) {
     const g0 = { down: gr.down, move: gr.move, up: gr.up, overlay: gr.overlay, bar: gr.bar, dbl: gr.dbl, cancel: gr.cancel };
     gr.down = function (P, e) {

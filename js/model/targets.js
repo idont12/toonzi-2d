@@ -48,9 +48,9 @@
     allows(f, t = T.get()) {
       if (t === 'video' || t === 'web') return true;
       if (f === 'video' || f === 'audio') return false;
-      if (t === 'blender') return !['mask', 'maskOut', 'blend'].includes(f);
-      if (t === 'game') return !['maskOut', 'blend'].includes(f);
-      return f !== 'eraser';
+      if (t === 'blender') return !['mask', 'maskOut', 'blend', 'adjust'].includes(f);
+      if (t === 'game') return !['maskOut', 'blend', 'adjust'].includes(f);
+      return f !== 'eraser' && f !== 'adjust'; // adjustment layers: only where the whole picture is drawn (video, web pages)
     },
     /** Why something is greyed out (tooltip text). */
     why: (t = T.get()) => `Not available in ${LIST[t].short} projects. Change what this project is made for in Settings.`,
@@ -67,6 +67,7 @@
       if (!o || t === 'video') return []; const out = [];
       if ((o.type === 'video' || o.type === 'audio') && !T.allows(o.type, t)) out.push(o.type === 'video' ? 'video' : 'sound');
       if (o.blend && o.blend !== 'normal' && !T.allows('blend', t)) out.push('blend mode');
+      if (o.type === 'adjust' && !T.allows('adjust', t)) out.push('adjustment layer');
       if (o.isMask && !T.allows(o.isMask === 'out' ? 'maskOut' : 'mask', t)) out.push(o.isMask === 'out' ? 'outside mask' : 'mask');
       for (const e of o.effects || []) { const d = SB.effects.get(e.type); if (d && e.on !== false && !T.fxUsable(t, d)) out.push(d.label); }
       if (!T.allows('eraser', t) && (o.frames || []).some(f => (f.strokes || []).some(st => st.er))) out.push('eraser strokes');
@@ -79,6 +80,7 @@
     /** Take out what t can't carry from one layer (video and sound layers are deleted). */
     fix(o, t = T.get()) {
       if ((o.type === 'video' || o.type === 'audio') && !T.allows(o.type, t)) return 'delete';
+      if (o.type === 'adjust' && !T.allows('adjust', t)) return 'delete';
       if (o.blend && !T.allows('blend', t)) delete o.blend;
       if (o.isMask && !T.allows(o.isMask === 'out' ? 'maskOut' : 'mask', t)) { delete o.isMask; delete o.maskVisible; }
       o.effects = (o.effects || []).filter(e => { const d = SB.effects.get(e.type); const ok = !d || T.fxUsable(t, d); if (!ok) SB.tracks.drop(o, 'fx:' + e.id + ':'); return ok; });

@@ -11,7 +11,9 @@
       if (!items.length) return;
       items.forEach(o => { const l = tree.listOf(o), i = l.indexOf(o); if (i >= 0) l.splice(i, 1); });
       const gone = new Set(items.flatMap(o => tree.all([o]).map(x => x.id)));
-      tree.all().forEach(o => { if (o.bind && gone.has(o.bind.rig)) delete o.bind; if (o.phys && gone.has(o.phys.rig)) o.phys.rig = null; });
+      tree.all().forEach(o => { if (o.bind && gone.has(o.bind.rig)) delete o.bind; if (o.phys && gone.has(o.phys.rig)) o.phys.rig = null;
+        if (o.drv) { o.drv = o.drv.filter(L => !gone.has(L.ctrl)); if (!o.drv.length) delete o.drv; } // a deleted controller: its links on the layers go too (Undo brings both back)
+        if (o.cons) { const keep = o.cons.filter(k => !gone.has(k.target)); if (keep.length !== o.cons.length) { o.cons.filter(k => gone.has(k.target)).forEach(k => SB.tracks.drop(o, 'cn:' + k.id + ':')); o.cons = keep; } } });
       tree.select([]); tree.reindex(); SB.media.prune(); SB.commit();
       toast(items.length > 1 ? `Deleted ${items.length} layers.` : `Deleted ${items[0].name}.`);
     },
@@ -43,6 +45,7 @@
     },
     duplicate(items = tree.selected(), off = 40) {
       if (!items.length) return []; const ids = [], out = [];
+      if (items.length === 1 && items[0].seq && SB.symbols) return [SB.symbols.duplicate(items[0])]; // a symbol: another linked copy
       items.forEach(o => {
         const c = U.deep(o); tree.reid(c); c.name = o.name + ' copy';
         if (visual(o) && off) { (c.tracks.x || []).forEach(k => k.v += off); (c.tracks.y || []).forEach(k => k.v += off); c.x += off; c.y += off; }
@@ -98,27 +101,26 @@
       tree.reindex(); tree.select(g.children.map(c => c.id)); SB.commit();
       toast(lost ? "Ungrouped. The group's own keyframes and effects were removed." : 'Ungrouped.');
     },
-    // ---------- shots: groups with their own time, edited like clips (see tree.js)
-    /** Turn the selected layers into a shot. */
-    makeShot(items = tree.selected()) {
-      if (!items.length) return toast('Select layers first, then make a shot from them.');
+    // ---------- symbols (js/model/symbols.js): groups with their own time, edited like clips (see tree.js), always in the Library
+    /** Turn the selected layers into a symbol. */
+    makeShot(items = tree.selected(), quiet) {
+      if (!items.length) return toast('Select layers first, then make a symbol from them.');
       if (items.length === 1 && items[0].type === 'group' && !items[0].seq) items = [items[0]];
       const g = items.length === 1 && items[0].type === 'group' && !items[0].seq ? items[0] : ops.group(items); if (!g) return;
-      g.seq = true; g.inPoint = 0; g.collapsed = true; g.name = `Shot ${tree.all().filter(x => x.seq).length}`;
-      g.children.forEach(c => (function shift(x) { x.start = U.r3(x.start - g.start); })(c));
-      SB.commit(); toast(`${g.name} made. Move and trim it like a clip, double-click it to edit inside.`); return g;
+      const one = items.length === 1 && items[0] === g; SB.symbols.makeSeq(g); if (!one || /^Group \d+$/.test(g.name)) g.name = `Symbol ${tree.all().filter(x => x.seq).length}`;
+      SB.symbols.ensure(g); SB.commit(); if (!quiet) toast(`${g.name} made, and it is in the Library. Move and trim it like a clip; double-click it to work inside.`); return g;
     },
-    /** A new empty shot at the playhead, opened for editing. */
+    /** A new empty symbol at the playhead, opened for editing. */
     newShot() {
       const p = S.project, g = tree.make('group', { seq: true, inPoint: 0, children: [], x: tree.ctx() ? 0 : p.w / 2, y: tree.ctx() ? 0 : p.h / 2, dur: 4, collapsed: true, frames: [] });
-      g.name = `Shot ${tree.all().filter(x => x.seq).length + 1}`; tree.add(g); tree.enter(g); return g;
+      g.name = `Symbol ${tree.all().filter(x => x.seq).length + 1}`; g.start = U.r3(Math.max(0, tree.dom.now())); SB.symbols.ensure(g); tree.add(g); tree.enter(g); return g;
     },
-    /** Make a shot exactly as long as what is inside it. */
-    fitShot(g) { if (!g || !g.seq || !g.children.length) return; const a = Math.min(...g.children.map(c => c.start)), b = Math.max(...g.children.map(c => c.start + c.dur)); g.inPoint = U.r3(Math.max(0, a)); g.dur = U.r3(Math.max(0.1, b - g.inPoint)); SB.commit(); },
-    /** Put the shots at this level one after another, in their current order. */
+    /** Make a symbol exactly as long as what is inside it. */
+    fitShot(g) { if (!g || !g.seq || !g.children.length) return; const a = Math.min(...g.children.map(c => c.start)), b = Math.max(...g.children.map(c => c.start + c.dur)); g.inPoint = g.from0 ? 0 : U.r3(Math.max(0, a)); g.dur = U.r3(Math.max(0.1, b - g.inPoint)); SB.commit(); },
+    /** Put the symbols at this level one after another, in their current order. */
     lineUpShots() {
-      const shots = tree.rootList().filter(x => x.seq).sort((a, b) => a.start - b.start); if (shots.length < 2) return toast('Make two or more shots first.');
-      let t = shots[0].start; shots.forEach(q => { q.start = U.r3(t); t += q.dur; }); SB.commit(); toast(`Lined up ${shots.length} shots end to end.`);
+      const shots = tree.rootList().filter(x => x.seq).sort((a, b) => a.start - b.start); if (shots.length < 2) return toast('Make two or more symbols first.');
+      let t = shots[0].start; shots.forEach(q => { q.start = U.r3(t); t += q.dur; }); SB.commit(); toast(`Lined up ${shots.length} symbols end to end.`);
     },
     /** Put a video's sound on its own audio layer (just below it), so you can move, cut and trim them apart. */
     /** Main times of the keyframes of the selected layers (and what is inside them), or of every layer. */
@@ -226,7 +228,8 @@
       const SH = ['w', 'h', 'radius', 'fill', 'stroke', 'strokeW'], def = SB.types.get('shape'), lt0 = tree.localTime(o), anim = SH.some(id => TR.animated(o, id));
       const firstShown = i => { if (!anim || o.frames.length < 2) return lt0; if (SB.frames.index(o, lt0) === i) return lt0; const st = 1 / (S.project.fps || 24); for (let t = 0; t <= o.dur + 1e-6; t += st) if (SB.frames.index(o, t) === i) return t; return lt0; };
       const src = o.frames && o.frames.length ? o.frames : [{ strokes: [] }];
-      const frames = src.map((fr, i) => Object.assign(U.deep(fr), { strokes: [def.asPath(SB.scene.viewOf(o, firstShown(i)))].concat(U.deep(fr.strokes || [])) }));
+      SB.frames.shapeSync([o]); if (o.frames && o.frames.length > 1 && o._sfi != null && o.frames[o._sfi]) o.frames[o._sfi].shp = Object.fromEntries(['shape', 'w', 'h', 'radius', 'sides', 'fill', 'fillOn', 'stroke', 'strokeW'].filter(k => o[k] !== undefined).map(k => [k, o[k]])); // the frame on screen keeps what was just changed
+      const frames = src.map((fr, i) => { const f = Object.assign(U.deep(fr), { strokes: [def.asPath(SB.frames.shapeAt(o, i, SB.scene.viewOf(o, firstShown(i))))].concat(U.deep(fr.strokes || [])) }); delete f.shp; return f; }); // each frame as its own shape: kind, size, colors
       const tracks = {}; for (const id in o.tracks) if (!SH.includes(id)) tracks[id] = o.tracks[id];
       const d = Object.assign(U.deep(o), { type: 'draw', tracks, frames });
       ['shape', 'w', 'h', 'radius', 'sides', 'fill', 'fillOn', 'stroke', 'strokeW'].forEach(k => delete d[k]);
@@ -323,7 +326,7 @@
       if (c.type === 'keys') return pasteKeys(c);
       if (c.type === 'parts') return pasteParts(c);
       const ids = [];
-      c.list.forEach(src => { const o = U.deep(src); tree.reid(o); o.name = src.name + ' copy'; if (visual(o)) { (o.tracks.x || []).forEach(k => k.v += 30); (o.tracks.y || []).forEach(k => k.v += 30); o.x += 30; o.y += 30; } S.objects.unshift(o); ids.push(o.id); });
+      c.list.forEach(src => { const o = U.deep(src); if (src.seq && SB.symbols) { SB.screens.remapIds([o]); o.name = src.name; } else { tree.reid(o); o.name = src.name + ' copy'; } /* a symbol pastes as another linked copy */ if (visual(o)) { (o.tracks.x || []).forEach(k => k.v += 30); (o.tracks.y || []).forEach(k => k.v += 30); o.x += 30; o.y += 30; } S.objects.unshift(o); ids.push(o.id); });
       c.list.forEach(o => { (o.tracks.x || []).forEach(k => k.v += 30); (o.tracks.y || []).forEach(k => k.v += 30); o.x += 30; o.y += 30; });
       tree.reindex(); tree.select(ids); SB.commit();
     },

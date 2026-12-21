@@ -8,6 +8,7 @@
   /** Which layer a click at P should pick, at the current group level. */
   function pick(P, deep, enter) {
     const leaf = scene.hit(P); if (!leaf || deep) return leaf;
+    const g = SB.symbols && SB.symbols.outer(leaf); if (g && g !== leaf && g.pickIn && !tree.locked(leaf)) return leaf; // a symbol whose layers can be picked from outside
     const sel = tree.sel(), allowed = new Set([tree.ctx(), ...(sel ? tree.ancestors(sel) : [])]);
     if (enter && sel && sel.type === 'group') allowed.add(sel);
     for (let x = leaf; x; x = tree.parentOf(x)) { if (allowed.has(tree.parentOf(x)) && !tree.locked(x)) return x; }
@@ -201,12 +202,12 @@
       if (SB.select.ctrlDbl && SB.select.ctrlDbl(P)) return; // a timeline controller: open its timeline
       const ph = SB.motionPath.hit(P), on = tree.sel() && scene.inside(tree.sel(), P); if (ph && (ph.kind !== 'line' || !on)) return SB.motionPath.dbl(ph, e);
       const sel = tree.sel(), hit = pick(P, false, true), top = scene.hit(P);
-      { const c = SB.rigLib && SB.rigLib.copyInfo(top || hit); if (c) return SB.rigLib.edit(c.entry); } // an instance of a Library master: open the master to edit it (like a symbol)
+      { const c = SB.rigLib && SB.rigLib.copyInfo(top || hit); if (c && !c.entry.sym) return SB.rigLib.edit(c.entry); } // an instance of a Library master: open the master to edit it (like a symbol)
       if (top && top.isMask) { // a mask (selected or shown) is on top: double-click picks the layer it cuts there, not the mask
         const g = tree.parentOf(top), leaf = scene.hit(P, g ? g.children : undefined, true);
         if (leaf) { let x = leaf; while (x && tree.parentOf(x) !== g) x = tree.parentOf(x); tree.select([(x || leaf).id]); return; }
       }
-      if (sel && sel.seq && hit === sel) return tree.enter(sel); // double-click a shot to open it
+      if (sel && sel.seq && hit === sel) return tree.enter(sel); // double-click a symbol to work inside it
       if (sel && sel.type === 'group' && hit && hit !== sel) return tree.select([hit.id]);
       const leaf = scene.hit(P); if (!leaf) return;
       if (leaf.type === 'text') return SB.textEdit.start(leaf);

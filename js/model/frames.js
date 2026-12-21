@@ -8,17 +8,41 @@
 
   /** Frame library: frames after `from` moved by d (a frame was added or deleted), so every keyframe keeps showing the same drawing. */
   function renumber(o, from, d) {
-    const fix = v => v >= from ? Math.max(0, v + d) : v; (o.tracks.frame || []).forEach(k => k.v = fix(Math.round(k.v))); if (typeof o.frame === 'number') o.frame = fix(o.frame); if (d > 0 && o._sfi != null && o._sfi >= from) o._sfi += d; // a shape's frame on screen keeps its place
+    const fix = v => v >= from ? Math.max(0, v + d) : v; remap(o, fix); if (d > 0 && o._sfi != null && o._sfi >= from) o._sfi += d; // a shape's frame on screen keeps its place
+  }
+  /** Frame numbers moved (map: old → new; call it after o.frames changed): keyframes, controller poses and timelines, and
+      a frame switch's knob keep showing the same drawings, and a frame switch gets a point for each new frame. */
+  function remap(o, map) {
+    const fx = v => map(Math.round(v)); (o.tracks.frame || []).forEach(k => k.v = fx(k.v)); if (typeof o.frame === 'number') o.frame = fx(o.frame);
+    for (const L of o.drv || []) { if (L.fswitch) continue; (L.states || []).forEach(s => { if (s.p && typeof s.p.frame === 'number') s.p.frame = fx(s.p.frame); }); [L.tracks, L.tracksY].forEach(T => T && T.frame && T.frame.forEach(k => k.v = fx(k.v))); }
+    if (SB.frameSwitch && SB.frameSwitch.remap) tree.all().forEach(c => { if (c.type === 'null' && c.frameSwitch === o.id) SB.frameSwitch.remap(c, map); });
+  }
+  /** The controller that picks o's frame, if one does: { c, fs } (fs: it is o's frame switch). Its pick wins over keyframes. */
+  function driver(o) {
+    for (const L of o.drv || []) {
+      const c = tree.find(L.ctrl); if (!c || c.type !== 'null') continue;
+      if (L.fswitch || (L.states || []).some(s => s.p && s.p.frame !== undefined) || (L.tracks && L.tracks.frame) || (L.tracksY && L.tracksY.frame)) return { c, fs: L.fswitch ? c : null };
+    }
+    return null;
+  }
+  /** A controller picks o's frames: show frame i so it can be drawn on (it shows while you edit; when it plays, the controller picks). */
+  function drivenShow(o, i, isNew) {
+    const dv = driver(o); if (!dv) return false; const nm = (o.frames[i] && o.frames[i].name) || `Frame ${i + 1}`;
+    if (dv.fs && S.autoKey && SB.frameSwitch.show) { SB.frameSwitch.show(dv.fs, i); S.frameOverride = null; SB.toast(`${nm}: ${dv.fs.name} is keyed to show it.${isNew ? ' Draw on it.' : ''}`); }
+    else { S.frameOverride = { id: o.id, i }; SB.commit(); SB.toast(dv.fs ? `${isNew ? `New ${nm.toLowerCase()} is in ${dv.fs.name} too. ` : ''}Showing it so you can draw. To use it in the animation, move or key ${dv.fs.name} to it (or turn on Auto key).`
+      : `Showing ${nm.toLowerCase()} so you can draw on it. ${dv.c.name} picks the frame when it plays: to use this one, record it in one of its poses.`); }
+    SB.invalidate('frames', 'inspector', 'timeline'); SB.dirty(); return true;
   }
   /** Frame library: show frame i at the playhead. With Auto key on it gets a keyframe there, so you can draw on it right away. */
   function libShow(o, i) {
-    const lt = tree.localTime(o); SB.time.pause();
+    const lt = tree.localTime(o); SB.time.pause(); if (drivenShow(o, i, true)) return;
     if (S.autoKey) { TR.put(o, 'frame', lt, i, 'hold'); S.frameOverride = null; SB.commit(); SB.toast(`New frame keyed at ${U.r2(S.time)}s. Keep drawing.`); }
     else if (!TR.animated(o, 'frame')) { TR.setBase(o, 'frame', i); S.frameOverride = null; SB.commit(); }
     else { const k = TR.keyAt(o.tracks.frame, lt); if (k) { k.v = i; S.frameOverride = null; } else S.frameOverride = { id: o.id, i }; SB.commit(); if (!k) SB.toast('Showing the new frame here. Press the keyframe button (or turn on Auto key) to keep it.'); }
     SB.invalidate('frames', 'inspector', 'timeline'); SB.dirty();
   }
   const F = SB.frames = {
+    remap, driver, drivenShow,
     hold: f => Math.max(1, Math.round(f.hold || 1)),
     /** Total length in frame units when some frames are held longer, else 0. */
     units(o) { let t = 0, any = false; for (const f of o.frames) { const h = F.hold(f); if (h > 1) any = true; t += h; } return any ? t : 0; },
@@ -80,24 +104,41 @@
   F.blankKey = (o = tree.sel(), quiet) => {
     const why = F.blankWhy(o); if (why) { SB.toast(why + ': a blank keyframe starts an empty frame on a drawing.'); return false; }
     if (!tree.inRange(o)) tree.goLocal(o, 0.0001);
+    if (driver(o)) { const i = F.currentIndex(o) + 1; o.frames.splice(i, 0, { strokes: [] }); renumber(o, i, 1); F.shapeSync([o]); SB.commit(); return drivenShow(o, i, true); } // a controller picks its frames: a new frame to draw on
     if (o.play !== 'library') { if (o.frames.length > 1) { F.toKeys(o); SB.toast('Its frames now hold until a keyframe picks another (they play the same).'); } else o.play = 'library'; }
     const lt = tree.localTime(o), tol = TR.tol(), cur = F.index(o, lt);
-    const tr = o.tracks.frame || []; if (!tr.some(k => k.t <= tol) && lt > tol) TR.put(o, 'frame', 0, cur, 'hold');
-    const i = cur + 1; renumber(o, i, 1); o.frames.splice(i, 0, { strokes: [] }); // right after the frame showing here
+    const tr = o.tracks.frame || []; if (!tr.length && lt > tol) TR.put(o, 'frame', 0, cur, 'hold'); // only when it has no keyframes yet
+    const first = tr.length && lt < Math.min(...tr.map(k => k.t)) - tol; // before the first keyframe: the new frame goes before the one shown there
+    const i = first ? cur : cur + 1; o.frames.splice(i, 0, { strokes: [] }); renumber(o, i, 1); // right after the frame showing here
     TR.put(o, 'frame', lt, i, 'hold'); S.frameOverride = null; F.shapeSync([o]); SB.commit();
     SB.invalidate('frames', 'timeline', 'inspector'); SB.dirty(); if (!quiet) SB.toast(`Blank keyframe at ${U.r2(S.time)}s: frame ${i + 1} is empty, draw on it.`); return true;
   };
   F.autoFrame = (o, dup) => {
-    if (!o || o.play !== 'library' || !S.autoKey || S.playing || S.recording || !SB.types.get(o.type).frames) return false;
+    if (!o || o.play !== 'library' || !S.autoKey || S.playing || S.recording || !SB.types.get(o.type).frames || driver(o)) return false; // a controller picks its frames: draw on the one showing
     const T = SB.tracks, lt = tree.localTime(o), tol = T.tol ? T.tol() : 1e-3, tr = o.tracks.frame || [], cur = F.index(o, lt);
     if (tr.some(k => Math.abs(k.t - lt) <= tol)) return false; // a keyframe here: draw on its frame
-    if (!tr.some(k => k.t <= tol)) T.put(o, 'frame', 0, dup ? cur : 0, 'hold'); // the start shows the first frame (or the one copied)
+    if (!tr.length) T.put(o, 'frame', 0, dup ? cur : 0, 'hold'); // no keyframes yet: the start shows the first frame (or the one copied); with keyframes, nothing is added at the start
     if (lt <= tol) { S.frameOverride = null; return false; }
     // the new frame goes right after the one showing here, so the library keeps the order of the timeline (frames after it move up one)
-    const at = cur + 1, nf = dup ? U.deep(o.frames[cur] || { strokes: [] }) : { strokes: [] }; if (dup) delete nf.name;
-    renumber(o, at, 1); o.frames.splice(at, 0, nf); T.put(o, 'frame', lt, at, 'hold'); S.frameOverride = null;
+    const first = tr.length && lt < Math.min(...tr.map(k => k.t)) - tol; // before the first keyframe: the new frame goes before the one shown there
+    const at = first ? cur : cur + 1, nf = dup ? U.deep(o.frames[cur] || { strokes: [] }) : { strokes: [] }; if (dup) delete nf.name;
+    o.frames.splice(at, 0, nf); renumber(o, at, 1); T.put(o, 'frame', lt, at, 'hold'); S.frameOverride = null;
     SB.invalidate('frames', 'timeline'); SB.toast(dup ? `Frame ${cur + 1} copied to a new frame ${at + 1}, keyed at ${U.r2(S.time)}s.` : `New frame ${at + 1} keyed at ${U.r2(S.time)}s.`); return true;
   };
+  /** Auto key for vector edits (Edit points: moving, bending, recoloring, reshaping parts): when an edit is about to be
+      kept (an undo step) at a time with no keyframe of the frame library, the frame you changed is kept as it was for the
+      times it was already showing, and the changed one becomes a new frame keyed here, as a brush stroke would make. */
+  let mark = null;
+  F.markEdit = (o = tree.sel()) => { if (!o || !o.frames || o.play !== 'library') { mark = null; return; } const lt = tree.localTime(o), i = F.index(o, lt), fr = o.frames[i]; if (!fr) { mark = null; return; } if (mark && mark.id === o.id && mark.fr === fr && Math.abs(mark.lt - lt) < 1e-6) return; mark = { id: o.id, lt, fr, json: JSON.stringify(fr) }; }; // the frame as it was before this edit (an undo step forgets it)
+  SB.beforeCommit.push(() => {
+    const m = mark; mark = null; if (!m || !S.autoKey || S.playing || S.recording || S.tool !== 'points') return;
+    const o = tree.find(m.id); if (!o || o.play !== 'library' || driver(o)) return; const T = SB.tracks, lt = tree.localTime(o), tol = T.tol ? T.tol() : 1e-3, tr = o.tracks.frame || [];
+    if (Math.abs(lt - m.lt) > tol || tr.some(k => Math.abs(k.t - lt) <= tol)) return; // its own keyframe is here: the edit is on that frame
+    const cur = F.index(o, lt), fr = o.frames[cur]; if (fr !== m.fr) return; const now = JSON.stringify(fr); if (now === m.json) return;
+    if (!tr.length && lt > tol) T.put(o, 'frame', 0, cur, 'hold'); if (lt <= tol && !tr.length) return; // at the very start with no keys: just the edit
+    o.frames[cur] = JSON.parse(m.json); o.frames.splice(cur + 1, 0, fr); renumber(o, cur + 1, 1); T.put(o, 'frame', lt, cur + 1, 'hold'); S.frameOverride = null;
+    SB.invalidate('frames', 'timeline'); SB.toast(`Auto key: your change is a new frame ${cur + 2}, keyed at ${U.r2(S.time)}s (frame ${cur + 1} stays as it was).`);
+  });
   // ---------- straight ahead: step forward and start the next drawing (blank, or a copy of the one before)
   /** The next drawing (key N). On Hold (a frame library): moves the playhead S.fbStep frames on (1, 2 or 3: "on ones, twos, threes") and starts a new
       frame there, blank or (S.fbCopy) a copy of the one before, with onion skin on. Where a keyframe already sits it just

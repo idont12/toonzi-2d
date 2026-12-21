@@ -22,7 +22,7 @@
       Without it, an existing key at the playhead is changed, a layer with no frame keys
       just changes its frame, and otherwise the frame shows as a preview until you key it. */
   function pickFromLibrary(o, i, name) {
-    const TR = SB.tracks, lt = tree.localTime(o), tr = o.tracks.frame;
+    const TR = SB.tracks, lt = tree.localTime(o), tr = o.tracks.frame; if (F.drivenShow(o, i)) return; // a controller picks its frames
     if (S.autoKey) { TR.put(o, 'frame', lt, i, 'hold'); S.frameOverride = null; SB.commit(); return SB.toast(`${name} keyed at ${U.r2(S.time)}s.`); }
     if (!TR.animated(o, 'frame')) { TR.setBase(o, 'frame', i); S.frameOverride = null; SB.commit(); return; }
     const k = TR.keyAt(tr, lt); if (k) { k.v = i; S.frameOverride = null; SB.commit(); return SB.toast(`Keyframe at ${U.r2(S.time)}s now shows ${name}.`); }
@@ -50,8 +50,8 @@
   function deleteFrames(o, list) {
     if (list.length >= o.frames.length) { o.frames = [{ strokes: [] }]; renumberLib(o, () => 0); SB.commit(); F.go(o, 0); return; }
     const gone = new Set(list), keep = o.frames.map((f, k) => k).filter(k => !gone.has(k)), where = new Map(keep.map((old, now) => [old, now]));
-    renumberLib(o, v => { let k = v; while (k > 0 && !where.has(k)) k--; return where.has(k) ? where.get(k) : 0; });
-    o.frames = keep.map(k => o.frames[k]); pick.set.clear(); SB.commit(); F.go(o, Math.max(0, Math.min(list[0], o.frames.length) - 1));
+    o.frames = keep.map(k => o.frames[k]); renumberLib(o, v => { let k = v; while (k > 0 && !where.has(k)) k--; return where.has(k) ? where.get(k) : 0; });
+    pick.set.clear(); SB.commit(); F.go(o, Math.max(0, Math.min(list[0], o.frames.length) - 1));
     SB.toast(list.length > 1 ? `Deleted ${list.length} frames. The layer stays.` : 'Frame deleted. The layer stays.');
   }
   /** Move frames (indices, in order) so they sit together starting at place `to` (counted among the frames that stay). */
@@ -77,7 +77,7 @@
     if (i !== F.currentIndex(o)) F.go(o, i); F.act('dup');
   }
   /** Frame library keys point at frame numbers: keep them on the same drawings when frames move. */
-  function renumberLib(o, map) { (o.tracks.frame || []).forEach(k => k.v = map(Math.round(k.v))); if (typeof o.frame === 'number') o.frame = map(o.frame); }
+  function renumberLib(o, map) { F.remap(o, map); } // after o.frames changed
   function moveFrame(o, from, to) {
     if (from === to || to < 0 || to >= o.frames.length) return; const order = o.frames.map((f, k) => k), [f] = o.frames.splice(from, 1); o.frames.splice(to, 0, f);
     const [x] = order.splice(from, 1); order.splice(to, 0, x); const where = new Map(order.map((old, now) => [old, now])); renumberLib(o, v => where.has(v) ? where.get(v) : v);

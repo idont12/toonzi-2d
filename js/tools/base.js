@@ -64,12 +64,13 @@
 
     /** The drawing layer to draw on: the selection if it has frames, the layer under P, or a new one. */
     drawTarget(P, create) {
-      let o = tree.sel(); const ok = x => x && SB.types.get(x.type).frames && !tree.locked(x) && !tree.hidden(x) && !inst(x); // never into a Library instance
+      const Y = SB.symbols, shut = x => { const g = Y && Y.outer(x); return !!(g && g !== x && !g.drawIn); }; // inside a closed symbol that doesn't let you draw on its layers from outside
+      let o = tree.sel(); const ok = x => x && SB.types.get(x.type).frames && !tree.locked(x) && !tree.hidden(x) && !inst(x) && !shut(x); // never into a Library instance
       if (ok(o)) return o;
       if (P) { const hit = SB.scene.hit(P); if (ok(hit)) { tree.select([hit.id]); return hit; } }
       if (!create) return null;
       // a new drawing layer: in the selected group, else in the shot that is open (or the main timeline), at the screen's middle
-      const sel = o && o.type === 'group' && !tree.locked(o) ? o : null, parent = sel || tree.ctx();
+      const sel = o && o.type === 'group' && !tree.locked(o) && !(Y && Y.isSym(o) && !Y.entered(o) && !o.drawIn) && !shut(o) ? o : null, parent = sel || tree.ctx(); // a closed symbol gets no new layer from outside (unless it lets you draw on it)
       const mid = parent ? SB.xf.world(parent).inverse().transformPoint(U.pt(S.project.w / 2, S.project.h / 2)) : null;
       o = tree.make('draw', mid ? { x: U.r1(mid.x), y: U.r1(mid.y) } : {}); o._fresh = true;
       (parent ? parent.children : S.objects).unshift(o); tree.reindex(); tree.select([o.id]);

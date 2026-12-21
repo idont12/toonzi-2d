@@ -51,7 +51,7 @@
   const BAKE_BASE = 2e9, PIXEL_KEY = 'toonzi-pixel-art', FLAT_KEY = 'toonzi-frames';
   /** Effects on o that the game engines can't do (they are drawn into the pictures when baked). */
   const warpMoves = o => !!(o.type !== 'warp' && o.warp && SB.warp && SB.warp.moves(o));
-  const fxBad = (o, t = 'game', live = false) => (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); }).map(e => SB.effects.get(e.type).label).concat(!live && warpMoves(o) ? ['Warp grid'] : []); // bending with a warp: frame by frame (live: a mesh that bends, see warpMesh)
+  const fxBad = (o, t = 'game', live = false) => o.type === 'adjust' ? [] : (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); }).map(e => SB.effects.get(e.type).label).concat(!live && warpMoves(o) ? ['Warp grid'] : []); // bending with a warp: frame by frame (live: a mesh that bends, see warpMesh)
   /** Still looks: effects that never change (Looks, not keyed), drawn into the layer's own picture (opt.stillFx). */
   const STILL_NO = ['duplicate']; // a grid of copies sits in the parent's space: not one sprite
   const varies = (o, e) => Object.keys(o.tracks || {}).some(k => k.startsWith('fx:' + e.id + ':') && k !== 'fx:' + e.id + ':on' && new Set(o.tracks[k].map(q => JSON.stringify(q.v))).size > 1)
@@ -60,7 +60,7 @@
   const fxStill = (o, t = 'game', live = false) => {
     if (o.type === 'group' || o.type === 'particles' || o.isMask || o.type === 'video' || o.type === 'audio' || (!live && warpMoves(o))) return false;
     const bad = (o.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && SB.targets && !SB.targets.fxOk(t, d); });
-    return bad.length > 0 && bad.every(e => { const d = SB.effects.get(e.type); return d.cat === 'static' && !STILL_NO.includes(d.id) && !varies(o, e); });
+    return bad.length > 0 && bad.every(e => { const d = SB.effects.get(e.type); return d.cat === 'static' && !STILL_NO.includes(d.id) && !(d.moves && d.moves(e)) && !varies(o, e); });
   };
   /** Effects the engines can draw with a small shader on the layer's own sprite (Unity, Godot), so the layer keeps its bones,
       controllers and keys: Change color (one), Black & white, Rainbow. */
@@ -95,7 +95,7 @@
   /** A layer's picture with its still looks drawn in (outline, shadow, glow…), in its own space like raster(). */
   function rasterStill(info, f) {
     const base = raster(info, f); if (!base) return null;
-    const o = info.o, v = info.v, looks = (v.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && d.cat === 'static' && !STILL_NO.includes(d.id); });
+    const o = info.o, v = info.v, looks = (v.effects || []).filter(e => { const d = SB.effects.get(e.type); return e.on !== false && d && d.cat === 'static' && !STILL_NO.includes(d.id) && !(d.moves && d.moves(e)); });
     if (!looks.length) return base;
     const pad = Math.ceil(Math.max(base.w, base.h) * 0.25 + 80), k = Math.min(base.k, 4096 / (Math.max(base.w, base.h) + 2 * pad)), W = Math.max(1, Math.round((base.w + 2 * pad) * k)), H = Math.max(1, Math.round((base.h + 2 * pad) * k));
     const src = U.h('canvas', { width: W, height: H }), sc = src.getContext('2d'); sc.imageSmoothingEnabled = true; sc.drawImage(base.cv, pad * k, pad * k, base.w * k, base.h * k);

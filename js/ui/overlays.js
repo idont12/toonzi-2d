@@ -51,7 +51,7 @@
       for (const s of fr.strokes) {
         if (s.er) continue; const sel = S.selStrokes.has(s);
         if (sel) { c.strokeStyle = 'rgba(255,79,139,.9)'; c.lineWidth = 2 * d; c.setLineDash(s.f ? [4 * d, 3 * d] : []); for (const L of G.lines(s)) { c.beginPath(); for (let i = 0; i < L.length; i += 2) { const p = q(L[i], L[i + 1]); i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y); } c.stroke(); } c.setLineDash([]); }
-        if (s.b) {
+        if (s.b && !(SB.liveShape && SB.liveShape.is(s))) { // a shape object shows its box and diamonds, not its points
           for (const sub of s.subs) {
             const p = sub.p, n = (p.length - 2) / 6 + 1;
             if (sel) { c.strokeStyle = 'rgba(91,61,245,.6)'; c.lineWidth = d; for (const hd of SB.pathEdit.shownHandles(fr)) { if (hd.sub !== sub) continue; const k = hd.j % 6 === 2 ? hd.j - 2 : hd.j + 2, a = q(p[k], p[k + 1]), hh = q(p[hd.j], p[hd.j + 1]); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(hh.x, hh.y); c.stroke(); c.beginPath(); c.arc(hh.x, hh.y, 3.5 * d, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill(); c.stroke(); } }
@@ -59,7 +59,7 @@
             for (let i = 0; i < n - (sub.cl ? 1 : 0); i++) { const a = q(p[6 * i], p[6 * i + 1]), on = picked && picked.has(i), hs = (on ? 5.5 : sel ? 4.5 : 3) * d; c.beginPath(); c.rect(a.x - hs, a.y - hs, hs * 2, hs * 2); c.fillStyle = on ? HOT : '#fff'; void some; c.strokeStyle = on ? HOT : BRAND; c.lineWidth = 1.2 * d; c.fill(); c.stroke(); }
           }
           if (S.selPt && S.selPt.s === s && s.subs[S.selPt.si]) { const sp = s.subs[S.selPt.si].p, a = q(sp[6 * S.selPt.i], sp[6 * S.selPt.i + 1]); c.beginPath(); c.arc(a.x, a.y, 9 * d, 0, Math.PI * 2); c.strokeStyle = HOT; c.lineWidth = 2 * d; c.stroke(); }
-        } else if (sel) {
+        } else if (sel && !s.b) {
           for (const L of (s.f ? s.loops : [s.pts])) { const st = Math.max(2, Math.floor(L.length / 160) * 2); for (let i = 0; i < L.length; i += st) { const a = q(L[i], L[i + 1]); c.beginPath(); c.arc(a.x, a.y, 2.6 * d, 0, Math.PI * 2); c.fillStyle = '#fff'; c.strokeStyle = BRAND; c.lineWidth = 1.2 * d; c.fill(); c.stroke(); } }
         }
       }

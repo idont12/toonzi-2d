@@ -113,7 +113,9 @@
   // around a component you edit, or Blender's tweak mode). A bar above the timeline says it and switches; the stage gets a
   // colored frame with a label, so you always see whether a change goes into the sequence or into an action.
   const C = () => SB.controls;
-  function mode() {
+  /** Inside a symbol (js/model/symbols.js) with nothing else going on: a frame of its own, like a controller's timeline. */
+  function mode() { const m = mode0(), q = tree.ctx(); if ((!m || m.kind === 'main') && q && SB.symbols && SB.symbols.isSym(q)) return { kind: 'sym', g: q }; return m; }
+  function mode0() {
     if (S.tool === 'collider' && S.colEdit) return { kind: 'col', o: tree.find(S.colEdit.id) }; // a collision shape is being edited (orange)
     const ed = S.project.ctlEdit, c = ed && tree.find(ed.cid); if (ed) return { kind: 'ctl', c };
     if (!A() || !SB.rig) return null; const rigs = SB.rig.rigs().filter(r => r.aseq && r.aseq.length && src(r));
@@ -127,12 +129,12 @@
   AS.editAction = (id, m = mode()) => { if (!m) return; (m.rigs || []).forEach(r => { r.aseqOff = true; }); if (id && m.ow) A().switchTo(m.ow, id, true); SB.commit(); SB.invalidate(); const c = A().current(m.ow); SB.toast(`Editing the action ${c ? c.name : ''}.${m.rigs ? ' Done (above the timeline) plays the strips again.' : ' Main timeline (above the timeline) goes back.'}`); };
   /** Done editing: the strips play again. */
   AS.playStrips = (m = mode()) => { (m && m.muted || []).forEach(r => { delete r.aseqOff; }); SB.commit(); SB.invalidate(); SB.toast('The action strips play again.'); };
-  const KINDS = ['seq', 'edit', 'main', 'ctl', 'col'];
+  const KINDS = ['seq', 'edit', 'main', 'ctl', 'col', 'sym'];
   SB.panel('actmode', () => {
     const dock = U.$('#dock'); if (!dock) return; let bar = U.$('#actMode');
     if (!bar) { bar = h('div.actmode', { id: 'actMode', role: 'status' }); dock.insertBefore(bar, U.$('#transport')); }
     const m = mode(), wrap = U.$('#stageWrap'); bar.hidden = !m;
-    const many = m && m.ow ? (A().of(m.ow) || { list: [] }).list.length : 0, frame = m && (m.kind === 'seq' || m.kind === 'ctl' || m.kind === 'col' || (m.kind === 'edit' && (m.muted.length > 0 || many > 1)));
+    const many = m && m.ow ? (A().of(m.ow) || { list: [] }).list.length : 0, frame = m && (m.kind === 'seq' || m.kind === 'ctl' || m.kind === 'col' || m.kind === 'sym' || (m.kind === 'edit' && (m.muted.length > 0 || many > 1)));
     KINDS.forEach(k => { dock.classList.toggle('am-' + k, !!m && m.kind === k); wrap.classList.toggle('am-' + k, !!m && m.kind === k && frame); });
     if (!m) { delete wrap.dataset.am; return; }
     const menuAt = (b, items) => { const r = b.getBoundingClientRect(); SB.menu.open(r.left, r.top - 4, items); };
@@ -144,6 +146,12 @@
       bar.replaceChildren(h('span.am-ic', { html: SB.icon('collider') }), h('span.am-txt', null, h('b', null, 'Editing collision shape'), h('span', null, ` ${o ? o.name : ''}`), h('small', null, '  drag the points, Alt-click removes one, double-click adds one')),
         W.btn('Back', () => SB.colEdit.back(), { cls: 'sm ghost', icon: 'back', title: 'Leave without saving: the shape goes back to how it was' }),
         W.btn('Save', () => SB.colEdit.save(), { cls: 'sm primary am-done', icon: 'check', title: 'Keep this collision shape' }));
+      return;
+    }
+    if (m.kind === 'sym') { // inside a symbol (blue): what you change goes into every copy
+      const g = m.g, Y = SB.symbols, n = Y.count(Y.entryOf(g)); wrap.dataset.am = `Inside ${g.name}`;
+      bar.replaceChildren(h('span.am-ic', { html: SB.icon('shot') }), h('span.am-txt', null, h('b', null, 'Inside the symbol'), h('span', null, ` ${g.name}`), h('small', null, n > 1 ? `  changes here go into all ${n} copies` : '  changes here go into it in the Library too')),
+        W.btn('Done', () => tree.exit(), { cls: 'sm primary am-done', icon: 'check', title: 'Back out of the symbol (Esc)' }));
       return;
     }
     if (m.kind === 'ctl') { // a controller's own timeline is open (amber)

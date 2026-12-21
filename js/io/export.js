@@ -277,9 +277,10 @@
       export (the layer keeps it) and one to delete it from the layer. */
   /** bulk (optional): { mark(), clear(), marked, removeAll() } — mark every listed layer red in the timeline, or remove
       every listed effect at once. head / text: the box's own title and words (other formats than the engines). */
-  function fxWarnBox(items, who, open, bulk, head, text) {
+  /** level 'break' (red): what the format can't do at all, left out of the file; otherwise (yellow) "not recommended": it works, drawn into pictures. */
+  function fxWarnBox(items, who, open, bulk, head, text, level) {
     if (!items.length) return null; const n = items.length, on = items.filter(it => it.how !== 'hidden').length;
-    const li = it => h('li' + (it.how === 'hidden' ? '.off' : ''), null, h('span', null, it.label), it.how === 'hidden' ? null : h('span.nr', null, ` (${it.how === 'out' ? 'left out' : SB.targets ? SB.targets.NOT_REC : 'not recommended'})`), h('small', null, ` · ${it.how === 'hidden' ? 'hidden from this export' : it.how === 'out' ? `${who} can’t show it` : HOW[it.how] || it.how}`),
+    const li = it => h('li' + (it.how === 'hidden' ? '.off' : ''), null, h('span', null, it.label), it.how === 'hidden' ? null : h('span.nr', null, ` (${it.how === 'out' ? (level === 'break' ? 'breaks: left out' : 'left out') : SB.targets ? SB.targets.NOT_REC : 'not recommended'})`), h('small', null, ` · ${it.how === 'hidden' ? 'hidden from this export' : it.how === 'out' ? `${who} can’t show it` : HOW[it.how] || it.how}`),
       it.act ? h('span.fx-acts', null,
         it.act.hide ? W.btn(it.how === 'hidden' ? 'Show' : 'Hide', it.act.hide, { cls: 'sm ghost', icon: it.how === 'hidden' ? 'eye' : 'eyeOff', title: it.how === 'hidden' ? 'Put this effect back in the export' : `Leave this effect out of the export (the layer keeps it in the editor)` }) : null,
         it.act.del ? W.btn('', it.act.del, { cls: 'sm ghost icon', icon: 'trash', title: it.act.delTitle || 'Delete this effect from the layer' }) : null) : null);
@@ -288,7 +289,7 @@
       bulk.marked ? W.btn('Clear the red marks', bulk.clear, { cls: 'sm ghost', title: 'The layers stop being marked red in the timeline' })
         : W.btn('Mark them red', bulk.mark, { cls: 'sm', icon: 'flag', title: 'Mark every layer listed here red in the timeline, so you can find and fix them' }),
       canDel ? W.btn(`Remove all (${canDel})`, bulk.removeAll, { cls: 'sm danger', icon: 'trash', title: 'Delete every listed effect from its layer (Undo brings them back)' }) : null) : null;
-    return h('div.hint.bake.fx-warn', null, head ? h('b', null, head + ' ') : on ? h('b', null, '⚠ You are using visual effects. ') : h('b', null, 'Visual effects hidden from this export. '),
+    return h('div.hint.bake.fx-warn' + (level === 'break' ? '.fx-break' : ''), null, head ? h('b', null, head + ' ') : on ? h('b', null, '⚠ You are using visual effects. ') : h('b', null, 'Visual effects hidden from this export. '),
       text != null ? text : on ? `${who} can’t make them itself, so they are drawn into pictures. That can make your animation heavier and can have small bugs (an edge cut off, a shadow turning with the layer), so be aware and check it in ${who}.` : `The layers keep them in the editor.`,
       acts, h('details.fx-where', open ? { open: true } : null, h('summary', null, `Show where (${n} item${n > 1 ? 's' : ''})`), h('ul', null, items.map(li))));
   }
@@ -369,7 +370,7 @@
         // Unity, Godot: the whole screen as a flipbook (one picture a frame), nothing else to set up
         const flatOk = o.kind === 'unity' || o.kind === 'godot', flatRow = flatOk ? W.row('Frame by frame', W.check(!!o.flatFrames, 'Frame by frame (no rig, no colliders)', v => { o.flatFrames = v; form(true); }),
           W.info(`Each screen goes as one picture a frame (a flipbook), exactly as it looks here, effects and all. No bones, controllers, colliders or separate layers in ${who}: simplest to use, heavier, and only changeable by exporting again.`)) : null;
-        if (flatOk && o.flatFrames) return [flatRow];
+        if (flatOk && o.flatFrames) { const av = issueItems(scr, REQ[o.kind], who).filter(it => /: (video|sound)$/.test(it.label)); return [flatRow, fxWarnBox(av, who, whereOpen, bulkFor(av, who), `⛔ Break warning: ${who} can’t play these.`, `Video and sound layers are left out of the ${who} file.`, 'break')]; } // frame by frame: the pictures carry everything else
         const pix = PIXEL_KINDS[o.kind] && scr.some(sc => sc.proj && sc.proj.pixel && sc.proj.pixel.on), fx = scr.some(sc => SB.tree.all(sc.objects || []).some(x => SB.engines.fxBad(x, t, flatOk && o.warpMode !== 'frames').length)); // a live warp is no effect to bake
         const opt = { bakeFx: o.bakeFx !== false, stillFx: stillOk && o.stillFx !== false, pixelFrames: !!pix && o.pixelFrames !== false, shaderFx: flatOk, warpLive: flatOk && o.warpMode !== 'frames' };
         const restore = offApply(scr); let list, places; try { list = SB.engines.bakeList(scr, opt, t); places = SB.engines.fxPlaces(scr, opt, t); } finally { restore(); }
@@ -392,7 +393,8 @@
           pix ? W.row('Pixel art', W.check(o.pixelFrames !== false, 'Pixel art screens frame by frame', v => { o.pixelFrames = v; form(true); }), W.info(`A pixel art screen goes as one sharp picture a frame (no smoothing), so it keeps its pixel look in ${who}. Off: its layers go one by one, smooth, like any screen.`)) : null,
           fx && stillOk ? W.row('Effects', W.check(opt.stillFx, 'Still effects onto the sprite (keeps rigs and controllers)', v => { o.stillFx = v; form(true); }), W.info(`An outline, shadow, glow or other look that doesn’t change is drawn into the layer’s picture once. The layer stays one sprite in ${who}, so its bones, controllers and keyframes keep working. Off: those layers go frame by frame instead, without their rig or controllers.`)) : null,
           fx ? W.row(stillOk ? '' : 'Effects', W.check(o.bakeFx !== false, stillOk ? 'Other effects frame by frame' : `Effects ${who} can’t do: frame by frame`, v => { o.bakeFx = v; form(true); }), W.info(`Effects that change over time${stillOk ? ' (or all of them, when the box above is off)' : ''} become a picture a frame for those layers, so they look the same. Off: they are left out.`)) : null,
-          ...bakeLines(list, who), items.some(it => it.warped) ? fxWarnBox(items, who, whereOpen, bulkFor(items, who), `⚠ Not recommended in ${who}.`, `${who} can’t make these itself: effects are drawn into pictures, and layers bending with a moving warp grid go frame by frame. That makes your animation heavier and can have small bugs, so check it in ${who}.`) : fxWarnBox(items, who, whereOpen, bulkFor(items, who))];
+          ...bakeLines(list, who), (() => { const yl = items.filter(it => it.how !== 'out' && !it.brk); return yl.some(it => it.warped) ? fxWarnBox(yl, who, whereOpen, bulkFor(yl, who), `⚠ Not recommended in ${who}.`, `${who} can’t make these itself: effects are drawn into pictures, and layers bending with a moving warp grid go frame by frame. That makes your animation heavier and can have small bugs, so check it in ${who}.`) : fxWarnBox(yl, who, whereOpen, bulkFor(yl, who)); })(),
+          (() => { const br = items.filter(it => it.how === 'out' || it.brk).concat(issueItems(scr, REQ[o.kind], who)); return fxWarnBox(br, who, whereOpen, bulkFor(br, who), `⛔ Break warning: ${who} can’t do these.`, `They are left out of the ${who} file, so it won’t look like it does here.${flatOk ? ' Frame by frame (above) keeps them: the screen goes as pictures, exactly as it looks.' : ''} Remove them, or mark them red to find them.`, 'break'); })()];
       };
       /** A warp grid (in screen sc) that bends x and moves: x goes frame by frame in the engine. */
       const moveWarp = (sc, x) => { const g = SB.tree.all(sc.objects || []).find(y => y.id === x.warp); if (!g) return false; const TR = SB.tracks;
@@ -412,8 +414,29 @@
           if (o.kind === 'rive' && x.type === 'particles') items.push({ label: `${pre(sc.name)}${x.name}: particles`, how: 'out', oid: x.id });
           if (x.isMask && o.kind !== 'lottie') items.push({ label: `${pre(sc.name)}${x.name}: mask`, how: 'out', oid: x.id });
         }
-        return fxWarnBox(items, who, whereOpen, bulkFor(items, who), `⚠ ${who} leaves some things out.`, `These won’t be in the ${who} file (the layers keep them in the editor). Remove them, or mark them to find them.`);
+        items.push(...issueItems(scr, REQ[o.kind], who));
+        return fxWarnBox(items, who, whereOpen, bulkFor(items, who), `⛔ Break warning: ${who} leaves some things out.`, `These won’t be in the ${who} file, so it won’t look like it does here (the layers keep them in the editor). Remove them, or mark them red to find them.`, 'break');
       };
+      /** Adjustment layers (js/effects/adjust.js) in the chosen screens: formats that place layers one by one can't change what is under one, so they are left out (a break). */
+      const adjItems = (scr, who) => { const out = [], pre = sc => scr.length > 1 ? sc + ' › ' : '';
+        for (const sc of scr) for (const x of SB.tree.all(sc.objects || [])) if (x.type === 'adjust' && !x.hidden) out.push({ label: `${pre(sc.name)}${x.name}: adjustment layer${(x.effects || []).length ? ' (' + x.effects.map(e => (SB.effects.get(e.type) || { label: e.type }).label).join(', ') + ')' : ''}`, how: 'out', brk: true, oid: x.id,
+          act: { del: () => { const L = SB.tree.listOf(x); if (L) L.splice(L.indexOf(x), 1); SB.tree.reindex(); SB.commit(); SB.toast(`Deleted ${x.name}. Undo brings it back.`); whereOpen = true; form(true); }, delTitle: 'Delete this adjustment layer' } });
+        return out; };
+      /** What layers use that format want can't carry (besides effects, listed apart): blend modes, masks, adjustment layers,
+          eraser strokes, video and sound, each with its layer and a button to take it away. No target to check: adjustment layers only. */
+      const ISSUES = ['video', 'sound', 'blend mode', 'outside mask', 'mask', 'eraser strokes', 'adjustment layer'];
+      const issueItems = (scr, want, who) => {
+        if (!want || !SB.targets) return adjItems(scr, who); const out = [], pre = sc => scr.length > 1 ? sc + ' › ' : '', T = SB.targets, done = () => { SB.commit(); whereOpen = true; form(true); };
+        const drop = x => { const L = SB.tree.listOf(x); if (L && L.includes(x)) L.splice(L.indexOf(x), 1); SB.tree.reindex(); };
+        for (const sc of scr) for (const x of SB.tree.all(sc.objects || [])) for (const k of T.issues(x, want).filter(k => ISSUES.includes(k))) {
+          const what = k === 'blend mode' ? `blend mode (${(SB.BLEND_MODES || {})[x.blend] || x.blend})` : k === 'adjustment layer' && (x.effects || []).length ? `adjustment layer (${x.effects.map(e => (SB.effects.get(e.type) || { label: e.type }).label).join(', ')})` : k;
+          const del = k === 'blend mode' ? [() => { delete x.blend; done(); SB.toast(`${x.name} is back to Normal blending.`); }, 'Set this layer back to Normal blending']
+            : k === 'mask' || k === 'outside mask' ? [() => { delete x.isMask; delete x.maskVisible; done(); }, 'Stop using this layer as a mask']
+            : k === 'eraser strokes' ? [() => { (x.frames || []).forEach(f => { f.strokes = f.strokes.filter(st => !st.er); }); done(); }, 'Remove the eraser strokes of this layer']
+            : [() => { drop(x); done(); SB.toast(`Deleted ${x.name}. Undo brings it back.`); }, 'Delete this layer'];
+          out.push({ label: `${pre(sc.name)}${x.name}: ${what}`, how: 'out', brk: true, oid: x.id, act: { del: del[0], delTitle: del[1] } });
+        }
+        return out; };
       /** Effects hidden from this export (o.fxOff: 'layerId:effectId'): the layers keep them, the export leaves them out. */
       let whereOpen = false;
       const fxIn = (scr, key) => { const [oid, eid] = key.split(':'); for (const sc of scr) { const x = SB.tree.all(sc.objects || []).find(y => y.id === oid), e = x && (x.effects || []).find(y => y.id === eid); if (e) return { sc, o: x, e }; } return null; };
@@ -435,6 +458,7 @@
           try { linked = await SB.gameLink.ready(o.kind); } catch (e) { if (e && e.name === 'AbortError') return; SB.toast(e.message || String(e)); return; } if (!linked) return; }
         bar.hidden = false; status.textContent = ''; body.replaceChildren(bar, status); go.hidden = true; cancel.textContent = 'Stop'; S.exporting = true; S.cancelExport = false; S.playing = false; SB.media.pauseAll();
         Sc.sync(); const refs = S.screens.flatMap(sc => SB.tree.all(sc.objects || [])).filter(x => x.refOnly && !x.hidden); refs.forEach(x => { x.hidden = true; }); // reference layers stay out of every export
+        const unflat = SB.symbols ? SB.symbols.flatten() : null; // keyframes set on a symbol's copy from outside go inside it for the export (js/model/symbols.js)
         try {
           for (let j = 0; j < list.length; j++) {
             const job = list[j], name = (Sc.many() || job.act) && !job.engine ? `${proj}-${U.slug(job.name)}` : proj, sub = (f, msg) => prog((j + f) / list.length, (sep ? `${job.name}: ` : '') + (msg || ''));
@@ -462,7 +486,7 @@
           go.hidden = false; go.textContent = 'Export again';
         }
         catch (e) { console.error(e); bar.hidden = true; status.textContent = e === 'cancel' ? 'Export stopped.' : 'Export failed: ' + (e && e.message ? e.message : e); go.hidden = false; go.textContent = 'Try again'; }
-        finally { refs.forEach(x => { delete x.hidden; }); S.exporting = false; S.cancelExport = false; cancel.textContent = 'Close'; SB.media.sync(false, true); SB.dirty(); }
+        finally { if (unflat) unflat(); refs.forEach(x => { delete x.hidden; }); S.exporting = false; S.cancelExport = false; cancel.textContent = 'Close'; SB.media.sync(false, true); SB.dirty(); }
       }, { cls: 'primary' });
       const cancel = h('button.btn.ghost', { type: 'button', onclick: () => { if (S.exporting) { S.cancelExport = true; status.textContent = 'Stopping…'; } else dlg.close(); } }, 'Cancel');
 
@@ -517,11 +541,11 @@
             if (!SB.actions) return null; Sc.sync(); const acts = chosen().flatMap(sc => SB.actions.variants(sc.objects, sc.proj).map(v => v.act.name)); if (!acts.length) return null;
             return h('p.hint.exp-sub', null, engine || o.kind === 'rive' ? `Animations from the actions: ${acts.join(', ')} (plus one per screen without actions).` : o.kind === 'blender' ? `One FBX per action: ${acts.join(', ')}.` : o.kind === 'sheet' && o.allActs !== false && !(chosen().length > 1 && o.combine) ? `A sprite sheet for each action: ${acts.join(', ')}.` : `This exports the action shown now; sprite sheets, Unity, Godot, Blender and Rive export every action (${acts.join(', ')}).`);
           })(),
-          (() => { // only when a chosen screen has something this format can't show
-            const T = SB.targets, want = REQ[o.kind]; if (!T || !want) return null; Sc.sync();
+          (() => { // only when a chosen screen has something this format can't show (listed layer by layer in the red box below; here: only what no box lists)
+            const T = SB.targets, want = REQ[o.kind]; if (!T || !want || BAKE_KINDS[o.kind] || OUT_KINDS[o.kind]) return null; Sc.sync();
             const bad = chosen().map(sc => [sc, leftOut(sc, want)]).filter(([, pr]) => pr.length); if (!bad.length) return null;
             const fmt = o.kind === 'unity' ? 'Unity' : o.kind === 'godot' ? 'Godot' : o.kind === 'lottie' ? 'Lottie' : 'Blender';
-            return h('p.hint.warn', null, `${bad.map(([sc, pr]) => `${sc.name} uses ${pr.slice(0, 3).join(', ')}`).join('; ')}: ${fmt} can’t show ${bad.length > 1 || bad[0][1].length > 1 ? 'these' : 'it'}, so ${bad.length > 1 || bad[0][1].length > 1 ? 'they are' : 'it is'} left out.`); })(),
+            return h('p.hint.break', null, h('b', null, '⛔ Break warning: '), `${bad.map(([sc, pr]) => `${sc.name} uses ${pr.slice(0, 3).join(', ')}`).join('; ')}: ${fmt} can’t show ${bad.length > 1 || bad[0][1].length > 1 ? 'these' : 'it'}, so ${bad.length > 1 || bad[0][1].length > 1 ? 'they are' : 'it is'} left out.`); })(),
           ...bakeRows(), outRows(),
           o.kind === 'lottie' ? W.row('', W.check(o.html, 'Also make a web page that plays it', v => { o.html = v; })) : null,
           MORPH_KINDS[o.kind] && (hasMorph() || o.kind === 'unity' || o.kind === 'godot') ? W.row('Morph frames', W.num(o.morphSteps ?? 3, { min: 0, max: 60, step: 1, label: 'Morph frames (default)', change: v => { o.morphSteps = Math.max(0, Math.round(+v || 0)); S.project.expMorph = o.morphSteps; SB.commit(); } }), h('span.hint', null, hasMorph() ? 'in-betweens per morph (default)' : 'in-betweens per morph (default; nothing morphs yet)'),

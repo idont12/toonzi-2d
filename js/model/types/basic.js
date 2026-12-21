@@ -38,7 +38,7 @@
   SB.types.add({
     id: 'shape', label: 'Shape', icon: 'shape', color: '--c-shape', visual: true, frames: true, fx: true,
     defaults: () => ({ shape: 'round', radius: 18, w: 400, h: 260, fill: '#7B5CFF', fillOn: true, stroke: '#24213F', strokeW: 0, play: 'library' }), // frames hold until a keyframe picks another; each frame has its own shape (frames.js)
-    asPath(v) { const line = v.shape === 'line'; return { b: 1, subs: G.shape(v.shape, v.w, v.h, v.radius, v.sides), c: v.stroke, s: line ? Math.max(1, v.strokeW || 6) : v.strokeW, fc: !line && v.fillOn ? v.fill : null, lj: 'round' }; },
+    asPath(v) { const line = v.shape === 'line'; return { b: 1, subs: G.shape(v.shape, v.w, v.h, v.radius, v.sides), c: v.stroke, s: line ? Math.max(1, v.strokeW || 6) : v.strokeW, fc: !line && v.fillOn ? v.fill : null, lj: 'round', al: line ? undefined : v.strokeAlign }; },
     bounds(o) { return o.shape === 'line' ? { x0: -o.w / 2, y0: -Math.max(10, o.strokeW), x1: o.w / 2, y1: Math.max(10, o.strokeW) } : { x0: -o.w / 2, y0: -o.h / 2, x1: o.w / 2, y1: o.h / 2 }; },
     draw(c, v, fr, st, opt) { if (fr && fr.noBase) return; if (v.pxArt && SB.pixel && SB.pixel.drawShape && SB.pixel.drawShape(c, v)) return; SB.strokes.draw(c, [this.asPath(v)], opt); }, // noBase: a morph already drew the outline; pxArt: square by square on a pixel art screen
     props: o => [['w', 'Width'], ['h', 'Height'], ...(o && o.shape === 'round' ? [['radius', 'Corner roundness']] : []), ['fill', 'Fill'], ['stroke', 'Outline'], ['strokeW', 'Outline width']],
@@ -49,6 +49,7 @@
       ...(o.shape === 'round' ? [{ k: 'radius', label: 'Corners', type: 'range', min: 0, max: 50, anim: true, def: 18 }] : []),
       { k: 'fillOn', label: 'Fill', type: 'check', with: { k: 'fill', type: 'color', anim: true } },
       { k: 'stroke', label: 'Outline', type: 'color', anim: true, with: { k: 'strokeW', type: 'num', min: 0, max: 80, anim: true } },
+      o.shape !== 'line' ? { k: 'strokeAlign', label: 'Outline position', type: 'select', options: [['center', 'Center'], ['in', 'Inside'], ['out', 'Outside']], get: x => x.strokeAlign || 'center', set: (x, v) => { if (v === 'center') delete x.strokeAlign; else x.strokeAlign = v; } } : null,
       { type: 'buttons', items: [{ label: 'Convert to editable path', run: o => SB.ops.shapeToPath(o) }] },
     ] }],
   });

@@ -118,6 +118,9 @@
       if (screens && screens.length) { const a = screens.find(s => s.active) || screens.find(s => s.id === active) || screens[0]; if (!a.active && a.proj) { project = a.proj; objects = a.objects; } screens = screens.map(s => s === a ? Object.assign({}, s, { active: true, proj: undefined, objects: undefined }) : Object.assign({}, s, { active: false })); }
       S.project = Object.assign(SB.defaultProject(), project); S.objects = migrateList(objects, out); S.ctx = null;
       SB.screens.restore(screens && screens.length ? screens : null, list => migrateList(list, out)); tree.reindex();
+      if (SB.pixel && SB.pixel.migrateAll) SB.pixel.migrateAll(); // Pixel art layers become drawings with Pixel layer on
+      if (SB.liveShape) SB.liveShape.migrateAll(); // shape layers become drawings with a shape object (unless their size or colors are animated)
+      if (SB.symbols) SB.symbols.migrate(); // shots and Library objects become symbols (once)
     },
     saveSoon() { clearTimeout(saveT); saveT = setTimeout(P.autosave, 700); },
     async autosave() {

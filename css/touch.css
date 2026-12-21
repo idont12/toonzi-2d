@@ -155,6 +155,10 @@ select.tui-cat { flex: 1; min-width: 0; height: 42px; font-weight: 600; font-siz
 .tui-vlist .vl-row { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; font-size: 13.5px; }
 .tui-vlist .vl-row .vl-lbl { flex: 1 1 auto; }
 .tui-vlist .vl-row select { max-width: 96px; }
+.tui-vp-clip { position: absolute; bottom: -3px; height: 8px; min-width: 6px; border-radius: 4px; background: color-mix(in srgb, var(--brand) 38%, transparent); border: 1px solid color-mix(in srgb, var(--brand) 70%, transparent); cursor: grab; z-index: 0; box-sizing: border-box; }
+.tui-vp-clip.drag { cursor: grabbing; background: color-mix(in srgb, var(--brand) 55%, transparent); } .tui-vp-clip.off { opacity: .45; cursor: not-allowed; }
+.tui-vp-clip .h { position: absolute; top: -3px; bottom: -3px; width: 9px; cursor: ew-resize; } .tui-vp-clip .h.l { left: -4px; } .tui-vp-clip .h.r { right: -4px; }
+.tui-vp-clip .h::after { content: ""; position: absolute; top: 2px; bottom: 2px; left: 3px; width: 3px; border-radius: 2px; background: var(--brand); }
 .tui-vp-key:hover, .tui-vp-key.drag { outline: 2px solid var(--brand); outline-offset: 1px; z-index: 3; }
 .tui-cleanbody .tui-ctl { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .tui-cleanbody .tui-ctl .vsep { width: 1px; height: 22px; background: var(--line); margin: 0 2px; }

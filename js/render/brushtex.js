@@ -217,13 +217,14 @@
     const a = arcOf(p), L = a[a.length - 1], out = []; if (L < 0.5) return { pts: out, L };
     const n = Math.max(2, Math.ceil(L / gap)), e = Math.max(gap, s.s * 0.3); let j = 0;
     for (let i = 0; i <= n; i++) { const d = L * i / n, q = at(p, a, d, j); j = q.j; const b0 = at(p, a, Math.max(0, d - e)), b1 = at(p, a, Math.min(L, d + e)); let dx = b1.x - b0.x, dy = b1.y - b0.y, l = Math.hypot(dx, dy); if (l < 1e-6) { dx = Math.cos(q.ang); dy = Math.sin(q.ang); l = 1; }
-      out.push({ x: q.x, y: q.y, dx: dx / l, dy: dy / l, u: d / L, d, w: s.s * widthK(s, d / L, wp) }); }
+      const ct = s.cut, uo = ct ? ct.u0 + (ct.u1 - ct.u0) * d / L : d / L; // a cut piece: where it sat along the line it came from
+      out.push({ x: q.x, y: q.y, dx: dx / l, dy: dy / l, u: d / L, d, uc: uo, dc: ct ? uo * ct.L : d, w: s.s * widthK(s, d / L, wp) }); } // uc, dc: along the first line (dry bristles carry on)
     return { pts: out, L };
   }
   const shade = (c, col, a) => { c.strokeStyle = c.fillStyle = a > 0 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${-a})`; };
   /** Dry brush: separate bristles side by side; each runs dry here and there, more towards the end and at the edges. */
   function dry(c, s, col, W) {
-    const bs = s.bs || {}, N = bs.bc ? U.clamp(Math.round(bs.bc), 3, 48) : U.clamp(Math.round(s.s / 1.6), 10, 30), dryK = (bs.dry ?? 0.6) / 0.6, wash = bs.wash ?? 0.22, seed = (s.pts ? s.pts.length : 3) % 97, ga = c.globalAlpha, P = W.pts; // bs.bc: bristles, bs.dry: how dry, bs.wash: the paint under them
+    const bs = s.bs || {}, N = bs.bc ? U.clamp(Math.round(bs.bc), 3, 48) : U.clamp(Math.round(s.s / 1.6), 10, 30), dryK = (bs.dry ?? 0.6) / 0.6, wash = bs.wash ?? 0.22, seed = (s.cut ? s.cut.pl : s.pts ? s.pts.length : 3) % 97, ga = c.globalAlpha, P = W.pts; // bs.bc: bristles, bs.dry: how dry, bs.wash: the paint under them
     // a thin wash of paint under the bristles, then the bristles: long streaks that break up as the brush runs dry
     c.fillStyle = col; c.globalAlpha = ga * wash; c.beginPath(); P.forEach((q, i) => { const x = q.x - q.dy * q.w * 0.45, y = q.y + q.dx * q.w * 0.45; i ? c.lineTo(x, y) : c.moveTo(x, y); }); for (let i = P.length - 1; i >= 0; i--) { const q = P[i]; c.lineTo(q.x + q.dy * q.w * 0.45, q.y - q.dx * q.w * 0.45); } c.closePath(); c.fill();
     c.strokeStyle = col; c.lineCap = 'butt'; c.lineJoin = 'round';
@@ -231,7 +232,7 @@
       const o = (i / (N - 1) * 2 - 1) * 0.94 + (rnd(i, seed) - 0.5) * 0.06, bw = s.s / N * (1.6 + rnd(i, seed + 1) * 0.8), al = 0.7 + rnd(i, seed + 2) * 0.3, edge = Math.abs(o);
       c.globalAlpha = ga * al; c.beginPath(); let pen = false, wSum = 0, cnt = 0;
       for (const q of P) {
-        const wet = U.noise(q.d / Math.max(6, s.s * 2.4) + i * 5.1, seed + i) * 0.5 + 0.5, thr = (-0.05 + Math.pow(q.u, 1.8) * 0.62 + edge * edge * 0.32) * dryK - (1 - Math.min(1, dryK)) * 0.3; // dries out towards the end and at the edges
+        const wet = U.noise(q.dc / Math.max(6, s.s * 2.4) + i * 5.1, seed + i) * 0.5 + 0.5, thr = (-0.05 + Math.pow(q.uc, 1.8) * 0.62 + edge * edge * 0.32) * dryK - (1 - Math.min(1, dryK)) * 0.3; // dries out towards the end and at the edges
         const off = o * q.w / 2, x = q.x - q.dy * off, y = q.y + q.dx * off;
         if (wet > thr && q.w > 0.4) { pen ? c.lineTo(x, y) : c.moveTo(x, y); pen = true; wSum += q.w; cnt++; } else pen = false;
       }

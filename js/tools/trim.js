@@ -126,14 +126,15 @@
         const backAt = v => { let best = 0; for (const [d, b] of pull) if (Math.abs(d - v) < 1e-6 || Math.abs(d + tot - v) < 1e-6 || Math.abs(d - tot - v) < 1e-6) best = Math.max(best, b); return best; };
         if (pull.length) ranges = ranges.map(([a0, b0]) => [a0 + backAt(a0), b0 - backAt(b0)]).filter(([a0, b0]) => b0 - a0 > 0.5);
         const piece = ([d0, d1]) => d1 <= tot + 1e-6 ? (sub ? subPiece(sub, F, AL, d0, Math.min(d1, tot)) : slice(L, AL, d0, Math.min(d1, tot))) : sub ? subPiece(sub, F, AL, d0, tot).concat(subPiece(sub, F, AL, 0, d1 - tot).slice(2)) : slice(L, AL, d0, tot).concat(slice(L, AL, 0, d1 - tot).slice(2));
-        res.push(ranges.map(rg => ({ pts: piece(rg), u0: rg[0] / tot, u1: rg[1] / tot })));
+        res.push(ranges.map(rg => ({ pts: piece(rg), u0: rg[0] / tot, u1: rg[1] / tot, tot })));
       });
       if (!hit) continue; n++;
       const i = fr.strokes.indexOf(s), add = [];
       if (s.b) { // a path: what is left of each crossed sub stays as open curves, exactly on the old ones
-        const subs = []; s.subs.forEach((sub, li) => { const R = res[li]; if (!R) return subs.push(sub); for (const p of R) if (p.pts.length >= 8) { const ns = { p: p.pts, cl: 0 }; const w = subWp(sub.wp, p.u0, p.u1); if (w) ns.wp = w; subs.push(ns); } });
-        if (subs.length) { const c = Object.assign({}, s, { subs }); G.touch(c); add.push(c); }
-      } else for (const p of res[0] || []) if (p.pts.length >= 4) { const c = Object.assign({}, U.deep(s), { pts: p.pts }); const w = subWp(s.wp, p.u0, p.u1); if (w) c.wp = w; else delete c.wp; G.touch(c); add.push(c); }
+        const tp = !!(s.bs && (s.bs.ts || s.bs.te)); // thin ends: every part keeps the widths it had, so the new ends don't thin out
+        const subs = []; s.subs.forEach((sub, li) => { const R = res[li]; if (!R) { if (!tp) return subs.push(sub); const w = G.pieceWp(s, sub.wp, 0, 1); return subs.push(Object.assign({}, sub, w ? { wp: w } : {})); } for (const p of R) if (p.pts.length >= 8) { const ns = { p: p.pts, cl: 0 }; const w = G.pieceWp(s, sub.wp, p.u0, p.u1); if (w) ns.wp = w; subs.push(ns); } });
+        if (subs.length) { const c = Object.assign({}, s, { subs }); delete c.sh; if (tp) c.bs = Object.assign({}, s.bs, { ts: 0, te: 0 }); G.touch(c); add.push(c); }
+      } else for (const p of res[0] || []) if (p.pts.length >= 4) { const c = Object.assign({}, U.deep(s), { pts: p.pts }); const w = G.pieceWp(s, s.wp, p.u0, p.u1); if (w) c.wp = w; else delete c.wp; G.asPiece(c, s, p.u0, p.u1, p.tot); G.touch(c); add.push(c); }
       fr.strokes.splice(i, 1, ...add); S.selStrokes.delete(s); if (changed) { changed.add(s); add.forEach(c => changed.add(c)); }
     }
     if (n) SB.bump(); return n;

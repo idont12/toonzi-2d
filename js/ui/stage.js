@@ -51,22 +51,31 @@
       // while it plays or something is dragged, a slow frame lowers the stage's resolution (down to 35%) so the motion stays smooth;
       // once it stops, the next frame is sharp again. Exports always render at full size.
       const now = performance.now(), motion = S.playing || S.ixPlay || pointers.size > 0, gap = V._last ? now - V._last : 0; V._last = now;
-      const q = motion ? V.q : 1, ropt = { preview: true, noFx: SB.tool.noFxSet(), showSel: SB.tool.showSelSet(), noBg: !!SB.playerClear };
-      if (q < 0.99) {
+      const q = motion && !(S.playing && S.playQ === 'every') ? V.q : 1, ropt = { preview: true, noFx: SB.tool.noFxSet(), showSel: SB.tool.showSelSet(), noBg: !!SB.playerClear, fadeOut: S.ctx && !SB.player ? tree.find(S.ctx) : null }; // inside a symbol: what is outside it shows faded
+      // a heavy animation plays one kept picture per frame (js/render/framecache.js): drawn once, shown at once the next time round
+      const FC = SB.frameCache, ids = s => s ? [...s].map(x => x && x.id || x).join(',') : '', F = FC && S.playing && !S.ixPlay && !S.recording && pointers.size === 0 ? FC.begin({ W: stage.width, H: stage.height, sx, sy, sc, rw: r.width * dpr, rh: r.height * dpr, ropt: Object.assign({}, ropt), sel: ids(ropt.noFx) + '/' + ids(ropt.showSel) }) : null;
+      const tD = F ? F.t : S.time, t0 = performance.now();
+      if (F && F.hit) { ctx.save(); ctx.imageSmoothingEnabled = true; ctx.drawImage(F.hit.cv, 0, 0, F.hit.cv.width, F.hit.cv.height, 0, 0, stage.width, stage.height); ctx.restore(); }
+      else if (q < 0.99) {
         const lw = Math.max(1, Math.round(stage.width * q)), lh = Math.max(1, Math.round(stage.height * q)), lo = V._lo || (V._lo = document.createElement('canvas'));
         if (lo.width !== lw || lo.height !== lh) { lo.width = lw; lo.height = lh; } const lc = lo.getContext('2d');
         lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, lw, lh); lc.save(); lc.beginPath(); lc.rect(sx * q, sy * q, r.width * dpr * q, r.height * dpr * q); lc.clip();
-        SB.scene.render(lc, S.time, sc * q, Object.assign(ropt, { origin: [sx * q, sy * q] })); lc.restore();
+        SB.scene.render(lc, tD, sc * q, Object.assign(ropt, { origin: [sx * q, sy * q] })); lc.restore();
         ctx.save(); ctx.imageSmoothingEnabled = true; ctx.drawImage(lo, 0, 0, lw, lh, 0, 0, stage.width, stage.height); ctx.restore();
+        if (F) { FC.cost(performance.now() - t0, q); if (F.idx >= 0) FC.store(F.idx, lo, q); }
       } else {
         ctx.save(); ctx.beginPath(); ctx.rect(sx, sy, r.width * dpr, r.height * dpr); ctx.clip();
-        SB.scene.render(ctx, S.time, sc, Object.assign(ropt, { origin: [sx, sy] }));
+        SB.scene.render(ctx, tD, sc, Object.assign(ropt, { origin: [sx, sy] }));
         ctx.restore();
+        if (F) { FC.cost(performance.now() - t0, 1); if (F.idx >= 0) FC.store(F.idx, stage, 1); }
       }
       if (S.ixPlay && SB.ix && SB.ix.drawCtrls) { ctx.save(); ctx.beginPath(); ctx.rect(sx, sy, r.width * dpr, r.height * dpr); ctx.clip(); ctx.setTransform(sc, 0, 0, sc, sx, sy); SB.ix.drawCtrls(ctx); ctx.restore(); } // controllers the viewer can drag
-      if (motion) {
-        const cost = Math.max(performance.now() - now, S.playing && gap > 0 && gap < 1000 ? gap - 16.7 : 0); // drawing time, or (playing) how late the frame came
-        V.q = cost > 24 ? Math.max(0.35, V.q * Math.max(0.6, Math.sqrt(16 / cost))) : cost < 9 ? Math.min(1, V.q * 1.06) : V.q; // pixels cost ~ q²
+      if (motion && !(F && F.hit)) {
+        // lower the sharpness only when a frame doesn't fit in its time: the screen's frame rate while it plays (a heavy animation draws
+        // each of its frames once), about 60 a second while you drag
+        const fb = S.playing ? 1000 / Math.min(60, S.project.fps || 24) : 16.7, heavyPlay = F && FC.heavy;
+        const cost = Math.max(performance.now() - now, S.playing && !heavyPlay && gap > 0 && gap < 1000 ? gap - Math.max(16.7, fb) : 0); // drawing time, or (playing) how late the frame came
+        V.q = cost > fb * 0.85 ? Math.max(0.35, V.q * Math.max(0.6, Math.sqrt(fb * 0.65 / cost))) : cost < fb * 0.4 ? Math.min(1, V.q * 1.06) : V.q; // pixels cost ~ q²
         clearTimeout(V._sharpT); if (q < 0.99) V._sharpT = setTimeout(() => SB.dirty(), 180); // sharp again when it stops
       }
       const W = Math.round(wr.width * dpr), H = Math.round(wr.height * dpr); if (ovl.width !== W || ovl.height !== H) { ovl.width = W; ovl.height = H; }

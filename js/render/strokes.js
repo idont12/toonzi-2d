@@ -241,9 +241,13 @@
         }
         c.restore(); return budget;
       }
+      // line position (s.al): inside or outside a closed path, the line is drawn twice as wide and cut to that side
+      const al = (s.al === 'in' || s.al === 'out') && outline && !trimmed && s.subs.some(sb => sb.cl), trace = () => { if (simple) G.trace(c, s.subs); else for (const L of G.lines(s)) { let p = L; if (boil) p = G.jitter(p, boil); if (map) p = G.mapList(G.densify(p), map); polyPath(c, p, false); } };
+      if (al) { c.save(); c.beginPath(); if (s.al === 'out') c.rect(-1e7, -1e7, 2e7, 2e7); trace(); c.clip(s.al === 'out' || s.fr === 'evenodd' ? 'evenodd' : 'nonzero'); c.beginPath(); trace(); c.lineWidth = s.s * 2; }
       if (s.dash) c.setLineDash(s.dash); else if (bs.an) BT().march(c, s, Tl, scaleAn(bs.an, opt.amt));
       if (dash) { const a = Math.max(0.2, dash.amt); c.setLineDash([s.s * 2.2 * a, s.s * 1.6 * a]); c.lineDashOffset = -dash.T * s.s * 6; }
       (TEXTURES[s.tx] || TEXTURES.solid).draw(c, s, col, () => evenStroke(c, c.lineWidth), trimmed || (!simple ? G.lines(s).map(L => map ? G.mapList(G.densify(L), map) : L) : G.lines(s)));
+      if (al) c.restore();
     } else if (budget < Infinity) budget -= G.lines(s).reduce((q, L) => q + G.length(L), 0);
     c.restore();
     return budget;

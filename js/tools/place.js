@@ -2,8 +2,7 @@
    you drag on the stage (the box you drag becomes the shape; Shift keeps it even, Alt grows it from the middle; a line
    follows the drag) or click (the usual size, centered there). Text: click where it goes (it grows with what you type),
    or drag a box (a text box: lines break to fit it, like Figma), then type. Afterwards it's back to Select. Esc or Done cancels.
-   On a pixel art screen a shape is drawn square by square: a Shape layer you can still change (pxArt), or, with Pixels
-   picked in the bar, squares painted on a Pixel art layer (SB.pixel.shapes, js/tools/pixelart.js).
+   A shape goes into the selected drawing (or a new one) as a shape object (js/tools/liveshape.js): no layer of its own.
    SB.place.shape(kind), SB.place.text(), SB.place.kind() ('shape' | 'text' | null) */
 'use strict';
 (function (SB) {
@@ -16,42 +15,44 @@
   function toParent(P) { const q = tree.ctx(); if (!q) return P; const m = X.world(q).inverse().transformPoint(U.pt(P.x, P.y)); return { x: m.x, y: m.y }; }
   const px = () => 1 / Math.max(0.01, SB.view.k ? SB.view.k() : 1); // one screen pixel in project units
 
-  function makeShape(a, b, e) {
-    const k = arm.shape, p = S.project, base = Math.min(p.w, p.h), dm = DIMS[k] || [0.42, 0.28];
-    const fill = k === 'bubble' ? '#FFFFFF' : FILLS[tree.all().filter(o => o.type === 'shape').length % FILLS.length];
-    const o = tree.make('shape', { name: SB.SHAPES[k] || 'Shape', shape: k, w: Math.round(base * dm[0]), h: Math.round(base * dm[1]), fill, strokeW: k === 'bubble' ? 6 : k === 'line' ? 8 : 0 }); if (k === 'line') o.stroke = fill; // a line is all outline: in the shape's color
-    const A = toParent(a); o.x = U.r1(A.x); o.y = U.r1(A.y);
-    if (b) fit(o, a, b, e);
-    return o;
+  // ---------- shapes: a shape object drawn into a drawing (js/tools/liveshape.js), not a layer of its own
+  const LS = () => SB.liveShape;
+  const okDraw = o => { if (!o || o.type !== 'draw' || tree.locked(o) || tree.hidden(o) || !tree.inRange(o) || (SB.rigLib && SB.rigLib.isInstance(o))) return false; const g = SB.symbols && SB.symbols.outer(o); return !(g && g !== o && !g.drawIn); }; // (a layer inside a closed symbol only if it lets you draw on it)
+  /** The drawing a new shape goes into: the selected one, or a new drawing named after the shape. */
+  function drawingFor(k) {
+    const sel = tree.sel(); if (okDraw(sel)) return { o: sel, made: false };
+    const o = tree.make('draw', { name: SB.SHAPES[k] || 'Shape' }); tree.rootList().unshift(o); tree.reindex(); tree.select([o.id]); return { o, made: true };
   }
-  /** Size and place o (a shape) to the box from a to b (stage points). */
-  function fit(o, a, b, e) {
-    const A = toParent(a), B = toParent(b), min = 2;
-    if (o.shape === 'line') { const dx = B.x - A.x, dy = B.y - A.y; let ang = Math.atan2(dy, dx) * 180 / Math.PI; if (e && e.shiftKey) ang = Math.round(ang / 15) * 15;
-      const len = Math.max(min, Math.hypot(dx, dy)), r = ang * Math.PI / 180; o.w = U.r1(len); o.rot = U.r1(ang); o.x = U.r1(A.x + Math.cos(r) * len / 2); o.y = U.r1(A.y + Math.sin(r) * len / 2); return; }
-    let w = Math.abs(B.x - A.x), hh = Math.abs(B.y - A.y);
-    if (e && e.shiftKey) w = hh = Math.max(w, hh);
+  /** Size and place shape object s (in drawing o, space sp) to the box from a to b (stage points). */
+  function fitShape(d, a, b, e) {
+    const sp = d.sp, A = sp.toLocal(a), B = sp.toLocal(b), sh = d.s.sh, min = 2 / Math.max(1e-6, sp.ws);
+    if (sh.k === 'line') { const dx = B.x - A.x, dy = B.y - A.y; let ang = Math.atan2(dy, dx) * 180 / Math.PI; if (e && e.shiftKey) ang = Math.round(ang / 15) * 15; const len = Math.max(min, Math.hypot(dx, dy)), r = ang * Math.PI / 180;
+      sh.w = U.r1(len); sh.h = U.r1(Math.max(1, d.s.s || 8)); const M = new DOMMatrix().translate(A.x + Math.cos(r) * len / 2, A.y + Math.sin(r) * len / 2).rotate(ang); sh.m = [M.a, M.b, M.c, M.d, M.e, M.f].map(U.r3); return LS().regen(d.s); }
+    let w = Math.abs(B.x - A.x), hh = Math.abs(B.y - A.y); if (e && e.shiftKey) w = hh = Math.max(w, hh);
     const sx = Math.sign(B.x - A.x) || 1, sy = Math.sign(B.y - A.y) || 1, mid = e && e.altKey;
-    o.w = U.r1(Math.max(min, mid ? w * 2 : w)); o.h = U.r1(Math.max(min, mid ? hh * 2 : hh));
-    o.x = U.r1(mid ? A.x : A.x + sx * w / 2); o.y = U.r1(mid ? A.y : A.y + sy * hh / 2);
+    sh.w = U.r1(Math.max(min, mid ? w * 2 : w)); sh.h = U.r1(Math.max(min, mid ? hh * 2 : hh));
+    sh.m = [1, 0, 0, 1, U.r3(mid ? A.x : A.x + sx * w / 2), U.r3(mid ? A.y : A.y + sy * hh / 2)]; LS().regen(d.s);
   }
   function done(o) { arm = null; SB.tool.set('select'); if (o) tree.select([o.id]); SB.invalidate('rail', 'ctxbar'); }
+  /** A shape was drawn: Edit points with it picked, so its box and diamonds show. */
+  function doneShape(o, s) { arm = null; tree.select([o.id]); SB.tool.set('points'); S.selStrokes = new Set([s]); S.selPts = []; S.selPt = null; SB.invalidate('rail', 'ctxbar'); SB.dirty();
+    SB.toast('Shape added to the drawing. Drag the orange diamond to round it, the box to size or turn it. Esc goes back to Select.'); }
 
   SB.tools.add({
     id: 'place', label: 'Place', icon: 'shape', hidden: true, cursor: 'crosshair', tip: 'Drag on the stage to place it',
     down(P) {
       if (!arm) return SB.tool.set('select');
       if (arm.kind === 'text') { SB.tool.drag = { kind: 'place', a: P, b: P }; return; }
-      if (SB.pixel && SB.pixel.shapes && SB.pixel.shapes.on()) { SB.tool.drag = { kind: 'pxshape', a: P, b: P, e: { shiftKey: false } }; return; } // pixel art: square by square
-      const o = makeShape(P, null); o.w = o.h = 1; if (o.shape === 'line') o.w = 1;
-      tree.rootList().unshift(o); tree.reindex(); tree.select([o.id]);
-      SB.tool.drag = { kind: 'place', a: P, b: P, o, moved: false }; SB.dirty();
+      const k0 = arm.shape, k = LS().OLD[k0] || k0, tg = drawingFor(k0), o = tg.o; SB.frames.autoFrame(o); const fr = SB.frames.current(o); if (!fr) return;
+      const n = fr.strokes.filter(x => x.sh).length, fill = FILLS[n % FILLS.length], s = LS().make(LS().KINDS[k] ? k : 'rect', 1, 1, null, { fill, r: k0 === 'round' ? 18 : 0, stroke: fill, strokeW: k === 'line' ? 8 : 0 });
+      fr.strokes.push(s); const sp = SB.tool.space(o);
+      SB.tool.drag = { kind: 'place', a: P, b: P, o, s, fr, sp, made: tg.made, moved: false }; fitShape(SB.tool.drag, P, P, null); SB.dirty();
     },
     move(P, e) {
       const d = SB.tool.drag; if (d && d.kind === 'pxshape') { d.b = P; d.e = { shiftKey: !!(e && e.shiftKey) }; SB.dirty(); return; }
       if (!d || d.kind !== 'place') return; d.b = P;
       if (Math.hypot(P.x - d.a.x, P.y - d.a.y) > 3 * px()) d.moved = true;
-      if (d.o) { if (d.moved) fit(d.o, d.a, P, e); SB.bump ? SB.bump() : SB.dirty(); } else SB.dirty();
+      if (d.s) { if (d.moved) fitShape(d, d.a, P, e); SB.bump ? SB.bump() : SB.dirty(); } else SB.dirty();
     },
     up(P, e) {
       const d = SB.tool.drag; SB.tool.drag = null; if (d && d.kind === 'pxshape') { const o = SB.pixel.shapes.put(arm.shape, d.a, P, e); return done(o); }
@@ -62,12 +63,13 @@
         if (drag && Math.abs(B.x - A.x) > 12) { o.boxW = Math.round(Math.abs(B.x - A.x)); o.boxH = Math.round(Math.abs(B.y - A.y)); o.talign = 'left'; o.text = 'Type here'; o.fontSize = Math.round(S.project.h * 0.045); o.bold = false; o.weight = 500; } // a dragged box: a text box, like Figma (lines break to fit it)
         tree.add(o); done(o); setTimeout(() => SB.textEdit.start(o), 40); return;
       }
-      const o = d.o; if (!o) return done(null);
-      if (!d.moved) { const k = o.shape, base = Math.min(S.project.w, S.project.h), dm = DIMS[k] || [0.42, 0.28], A = toParent(d.a); o.w = Math.round(base * dm[0]); o.h = Math.round(base * dm[1]); o.rot = 0; o.x = U.r1(A.x); o.y = U.r1(A.y); }
-      else fit(o, d.a, P, e);
-      SB.commit(); done(o);
+      const o = d.o; if (!o || !d.s) return done(null);
+      if (!d.moved) { const k = arm.shape, base = Math.min(S.project.w, S.project.h) / Math.max(1e-6, d.sp.ws), dm = DIMS[k] || [0.42, 0.28], A = d.sp.toLocal(d.a), sh = d.s.sh;
+        sh.w = Math.round(base * dm[0]); sh.h = k === 'line' ? Math.max(1, d.s.s || 8) : Math.round(base * dm[1]); sh.m = [1, 0, 0, 1, U.r3(A.x), U.r3(A.y)]; LS().regen(d.s); }
+      else fitShape(d, d.a, P, e);
+      SB.raster.refreshFills(d.fr, new Set([d.s]), false); SB.commit(); doneShape(o, d.s);
     },
-    cancel() { const d = SB.tool.drag; SB.tool.drag = null; if (d && d.o) { const L = tree.listOf(d.o), i = L.indexOf(d.o); if (i >= 0) L.splice(i, 1); tree.reindex(); tree.select([]); SB.dirty(); } },
+    cancel() { const d = SB.tool.drag; SB.tool.drag = null; if (d && d.s) { const i = d.fr.strokes.indexOf(d.s); if (i >= 0) d.fr.strokes.splice(i, 1); if (d.made) { const L = tree.listOf(d.o), j = L.indexOf(d.o); if (j >= 0) L.splice(j, 1); tree.reindex(); tree.select([]); } SB.dirty(); } },
     overlay(O) {
       const dp0 = SB.tool.drag; if (dp0 && dp0.kind === 'pxshape' && arm) return SB.pixel.shapes.preview(O, arm.shape, dp0.a, dp0.b, dp0.e);
       const d = SB.tool.drag; if (!d || d.kind !== 'place' || d.o || !d.moved && Math.hypot(d.b.x - d.a.x, d.b.y - d.a.y) < 3 * px()) return;
@@ -76,12 +78,9 @@
     },
     leave() { if (SB.tool.drag && (SB.tool.drag.kind === 'place' || SB.tool.drag.kind === 'pxshape')) SB.tool.drag = null; arm = null; SB.invalidate('rail'); },
     bar() {
-      const W = SB.w, txt = arm && arm.kind === 'text', PXS = !txt && SB.pixel && SB.pixel.on() ? SB.pixel.shapes : null;
-      if (PXS) return [h('span.lbl', null, h('b', null, SB.SHAPES[arm && arm.shape] || 'Shape')),
-        ...PXS.bar(), SB.straightSwitch ? SB.straightSwitch() : null, h('span.lbl', null, S.pxShapeTo === 'pixels' ? 'Drag to paint it square by square on the Pixel art layer. Shift: even.' : 'Drag to draw it, square by square. Select it later to change its colors, fill, outline or size. Shift: even.'),
-        W.btn('Cancel', () => { arm = null; SB.tool.set('select'); }, { cls: 'sm ghost' })];
+      const W = SB.w, txt = arm && arm.kind === 'text', into = tree.sel() && okDraw(tree.sel()) ? tree.sel().name : null;
       return [h('span.lbl', null, h('b', null, txt ? 'Text' : SB.SHAPES[arm && arm.shape] || 'Shape')),
-        h('span.lbl', null, txt ? 'Click where the text goes, or drag a box for a text box (lines break to fit), then type.' : 'Drag on the stage to draw it, or click for the usual size. Shift: even; Alt: from the middle.'),
+        h('span.lbl', null, txt ? 'Click where the text goes, or drag a box for a text box (lines break to fit), then type.' : `Drag to draw it into ${into ? `the drawing “${into}”` : 'a new drawing'} (click: the usual size). Shift: even; Alt: from the middle.`),
         W.btn('Cancel', () => { arm = null; SB.tool.set('select'); }, { cls: 'sm ghost' })];
     },
   });

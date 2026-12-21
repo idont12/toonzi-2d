@@ -148,13 +148,13 @@
         const tot = al[n - 1] || 1, wp = s.b ? (s.subs[li] || {}).wp : s.wp;
         const tiny = Math.max(1.5 / ws, (s.s || 0) * 0.3), len = q => { let L = 0; for (let i = 2; i < q.length; i += 2) L += Math.hypot(q[i] - q[i - 2], q[i + 1] - q[i - 1]); return L; };
         runs.forEach(r => { if (r.pts.length < 4 || len(r.pts) < tiny) return; /* crumbs left between eraser strokes go too */ const u0 = al[r.a] / tot, u1 = r.wrap ? al[r.b] / tot + 1 : al[r.b] / tot;
-          const nwp = wp ? Array.from({ length: wp.length }, (_, k) => { const u = u0 + (u1 - u0) * k / (wp.length - 1); return G.prof(wp, u > 1 ? u - 1 : u); }) : null; pieces.push({ li, pts: r.pts, wp: nwp }); });
+          pieces.push({ li, pts: r.pts, wp: G.pieceWp(s, wp, u0, u1), u0, u1, tot }); }); // each piece as wide as it was there (thin ends and pressure)
       });
       if (!hit) { out.push(s); continue; } changed++;
       for (const pc of pieces) {
         if (pc.whole && s.b) { const n = U.deep(s); n.subs = [U.deep(s.subs[pc.li])]; out.push(n); continue; }
-        if (s.b) { const n = U.deep(s); delete n.fc; const sub = G.fitFreehand(pc.pts, 0.35 / ws, false); if (pc.wp) sub.wp = pc.wp.map(U.r3); else delete sub.wp; n.subs = [sub]; out.push(n); }
-        else { const n = U.deep(s); n.pts = G.rdp(pc.pts, 0.25 / ws).map(U.r1); if (pc.wp) n.wp = pc.wp.map(U.r3); else delete n.wp; if (n.pts.length >= 4) out.push(n); }
+        if (s.b) { const n = U.deep(s); delete n.fc; delete n.sh; const sub = G.fitFreehand(pc.pts, 0.35 / ws, false); if (pc.wp) sub.wp = pc.wp.map(U.r3); else delete sub.wp; n.subs = [sub]; G.asPiece(n, s, pc.u0, pc.u1, pc.tot); out.push(n); }
+        else { const n = U.deep(s); n.pts = G.rdp(pc.pts, 0.25 / ws).map(U.r1); if (pc.wp) n.wp = pc.wp.map(U.r3); else delete n.wp; G.asPiece(n, s, pc.u0, pc.u1, pc.tot); if (n.pts.length >= 4) out.push(n); }
       }
     }
     fr.strokes = out; return changed;
