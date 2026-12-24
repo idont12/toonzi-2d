@@ -88,6 +88,9 @@
       { label: 'Delete', kbd: K('del'), run: () => ops.remove() },
       !many && (o.effects || []).length && { label: 'Remove an effect', icon: 'trash', sub: [...o.effects.map(e => ({ label: (SB.effects.get(e.type) || { label: e.type }).label, run: () => { SB.fx.remove(o, e.id); SB.commit(); } })), '-', { label: 'All effects and transitions', run: () => { o.effects = []; TR.drop(o, 'fx:'); SB.commit(); } }] },
       items.some(x => Object.keys(x.tracks || {}).some(id => x.tracks[id].length > 1 && TR.type(id) !== 'bool' && TR.type(id) !== 'int')) && { label: 'Tween to frame by frame…', icon: 'frames', run: () => tweenToFrames(items) },
+      !many && (o.type === 'draw' || o.type === 'shape') && o.frames && o.frames.length > 1 && { label: 'Morph style', icon: 'frames', sub: [
+        { label: (o.morphMode !== 'points' ? '✓ ' : '') + 'Smart: keep the shapes', run: () => { delete o.morphMode; SB.commit(); SB.invalidate(); } },
+        { label: (o.morphMode === 'points' ? '✓ ' : '') + 'By point order', run: () => { o.morphMode = 'points'; SB.commit(); SB.invalidate(); } }] },
       !many && (SB.frames.bakeable(o) || (o.type === 'shape' && o.frames && o.frames.length > 1 && (o.tracks.frame || []).some(k => k.morph))) && { label: 'Bake into frames…', icon: 'frames', run: () => bakeFrames(o) },
       tree.inRange(o) && !many && { label: 'Cut at the playhead', kbd: K('split'), run: () => ops.split(o) },
       o.parts && S.selPart && S.selPart.id === o.id && { label: 'Delete this part', kbd: 'Del', run: () => ops.removePart(o, S.selPart.i) },

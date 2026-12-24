@@ -314,7 +314,7 @@
     const chg = (o.type === 'draw' || o.type === 'shape') && o.frames.length > 1 ? SB.frames.change(o, lt) : null; let fade = null;
     if (o.type === 'pixels' && o.frames.length > 1 && SB.pixel && SB.pixel.morph) { const pc = SB.frames.change(o, lt); if (pc) fr = { strokes: [], px: SB.pixel.morph(o, pc.a, pc.b, pc.u) }; } // pixel art morphs square by square
     if (chg) { const sh = o.type === 'shape', withShape = (i, list) => sh ? [def.asPath(SB.frames.shapeAt(o, i, v))].concat(list) : list; // a shape morphs (or fades) its own outline too
-      const pa = withShape(chg.a, (o.frames[chg.a] || { strokes: [] }).strokes), pb = withShape(chg.b, (o.frames[chg.b] || fr).strokes), pairs = chg.mode === 'morph' ? SB.frames.morphPairs(pa, pb) : null; if (pairs) fr = { strokes: SB.frames.morphAt(pairs, chg.u), noBase: sh }; else { fr = sh ? { strokes: pb, noBase: true } : o.frames[chg.b] || fr; fade = { prev: pa, u: chg.u }; } }
+      const pa = withShape(chg.a, (o.frames[chg.a] || { strokes: [] }).strokes), pb = withShape(chg.b, (o.frames[chg.b] || fr).strokes), pairs = chg.mode === 'morph' ? SB.frames.morphPairs(pa, pb, { mode: o.morphMode }) : null; if (pairs) fr = { strokes: SB.frames.morphAt(pairs, chg.u), noBase: sh }; else { fr = sh ? { strokes: pb, noBase: true } : o.frames[chg.b] || fr; fade = { prev: pa, u: chg.u }; } }
     const vec = o.type === 'draw' || o.type === 'shape';
     const Mo = placed(o, M, st, opt), bm = scene.deformer && o.bind ? scene.deformer(o, opt.T, Mo, opt.root) : null, wm = scene.warper && o.warp ? scene.warper(o, opt.T, Mo, opt.root) : null; // bones, then a warp grid (js/rig/warp.js)
     const map = bm && wm ? (x, y) => { const q = bm(x, y); return wm(q[0], q[1]); } : bm || wm;

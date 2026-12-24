@@ -16,7 +16,7 @@
     if (!steps || (o.type !== 'draw' && o.type !== 'shape') || !o.frames || o.frames.length < 2) return null;
     const c = SB.frames.change(o, lt); if (!c || c.mode !== 'morph') return null;
     const sh = o.type === 'shape', v = sh ? SB.scene.viewOf(o, lt) : null, def = SB.types.get(o.type), withShape = (i, list) => sh ? [def.asPath(SB.frames.shapeAt(o, i, v))].concat(list) : list; // a shape morphs its outline too
-    const pa = withShape(c.a, (o.frames[c.a] || { strokes: [] }).strokes), pb = withShape(c.b, (o.frames[c.b] || { strokes: [] }).strokes), pairs = SB.frames.morphPairs(pa, pb); if (!pairs) return null;
+    const pa = withShape(c.a, (o.frames[c.a] || { strokes: [] }).strokes), pb = withShape(c.b, (o.frames[c.b] || { strokes: [] }).strokes), pairs = SB.frames.morphPairs(pa, pb, { mode: o.morphMode }); if (!pairs) return null;
     const q = Math.round(U.clamp(c.u, 0, 1) * (steps + 1)); if (q <= 0) return { fi: c.a }; if (q >= steps + 1) return { fi: c.b };
     return { fi: MORPH_BASE + (c.a * 1000 + c.b) * 64 + q, strokes: SB.frames.morphAt(pairs, q / (steps + 1)), noBase: sh, label: `${c.a + 1} to ${c.b + 1} ${Math.round(q / (steps + 1) * 100)}%` };
   }

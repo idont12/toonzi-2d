@@ -34,7 +34,7 @@
     const lt = tree.localTime(o), tr = TR.transform(o, lt), W = X.world(o), PInv = X.parentWorld(o).inverse(), aw = W.transformPoint(U.pt(tr.ax, tr.ay));
     // tr (with controllers, constraints, physics) places the handles; tr0 (keyframes only) is what the drag edits,
     // so a layer that follows something moves by exactly what you drag, keeping its offset from what it follows
-    const k0 = TR.keyed(o, lt), full = c => c.space !== 'local' && tree.find(c.target) && TR.value(o, 'cn:' + c.id + ':amt', lt) >= 0.999;
+    const k0 = TR.keyed(o, lt); if (o.type === 'null' && SB.controls) [k0.x, k0.y] = SB.controls.clampKnob(o, k0.x, k0.y); /* a knob saved past its line starts from where it shows */ const full = c => c.space !== 'local' && tree.find(c.target) && TR.value(o, 'cn:' + c.id + ':amt', lt) >= 0.999;
     const cons = (o.cons || []).filter(full).map(c => ({ c, ox: c.ox || 0, oy: c.oy || 0, off: c.offset || 0, k: c.k || 1 }));
     if (cons.length && !o._consHint) { o._consHint = 1; const t = tree.find(cons[0].c.target); SB.toast(`This changes ${o.name}'s offset from ${t ? t.name : 'its target'}.`); }
     const d = SB.tool.drag = { kind: 'xf', mode, o, P0: P, tr0: k0, cons, PInv, aw, Winv: W.inverse(), al: { x: tr.ax, y: tr.ay }, pl0: PInv.transformPoint(U.pt(P.x, P.y)), d0: Math.max(1, Math.hypot(P.x - aw.x, P.y - aw.y)), a0: Math.atan2(P.y - aw.y, P.x - aw.x), acc: 0, moved: false };
@@ -44,7 +44,7 @@
       const cx = [0, S.project.w / 2, S.project.w], cy = [0, S.project.h / 2, S.project.h];
       (function walk(list) { for (const x of list) { if (moving.has(x.id) || x.hidden || !tree.inRange(x) || !SB.types.get(x.type).visual || x.isMask) continue; if (x.type === 'group') { walk(x.children); continue; } const b = scene.box(x); if (!b) continue; const q = b.aabb; if (q.x1 - q.x0 > S.project.w * 0.95 && q.y1 - q.y0 > S.project.h * 0.9) continue; cx.push(q.x0, (q.x0 + q.x1) / 2, q.x1); cy.push(q.y0, (q.y0 + q.y1) / 2, q.y1); } })(S.objects);
       d.snapB = bx ? bx.aabb : null; d.cands = { x: cx, y: cy };
-      d.others = tree.selected().filter(x => x !== o && (editable(x) || (x.type === 'null' && tree.inRange(x) && !tree.locked(x) && !tree.hidden(x))) && !x.rigLock && !tree.isDesc(x, o) && !tree.isDesc(o, x)).map(x => { const PI = X.parentWorld(x).inverse(); return { o: x, tr0: TR.keyed(x, tree.localTime(x)), PInv: PI, pl0: PI.transformPoint(U.pt(P.x, P.y)) }; });
+      d.others = tree.selected().filter(x => x !== o && (editable(x) || (x.type === 'null' && tree.inRange(x) && !tree.locked(x) && !tree.hidden(x))) && !x.rigLock && !tree.isDesc(x, o) && !tree.isDesc(o, x)).map(x => { const PI = X.parentWorld(x).inverse(), k = TR.keyed(x, tree.localTime(x)); if (x.type === 'null' && SB.controls) [k.x, k.y] = SB.controls.clampKnob(x, k.x, k.y); return { o: x, tr0: k, PInv: PI, pl0: PI.transformPoint(U.pt(P.x, P.y)) }; });
     }
     if (mode === 'scale') { // which corner: the opposite one stays put (Alt: the pivot does)
       const b = scene.bounds(o, lt), l = W.inverse().transformPoint(U.pt(P.x, P.y)), cs = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]];

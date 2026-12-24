@@ -31,7 +31,7 @@
     const shown = lt => {
       const c = steps ? F.change(o, lt) : null;
       if (c && c.mode === 'morph') {
-        const pairs = F.morphPairs(src[c.a].strokes, src[c.b].strokes), q = Math.round(U.clamp(c.u, 0, 1) * (steps + 1));
+        const pairs = F.morphPairs(src[c.a].strokes, src[c.b].strokes, { mode: o.morphMode }), q = Math.round(U.clamp(c.u, 0, 1) * (steps + 1));
         if (pairs && q > 0 && q < steps + 1) {
           const mv = moving(src[c.a]) || moving(src[c.b]), j = mv ? pose(lt) : 0;
           return frameFor(`m${c.a}.${c.b}.${q}.${j}`, () => ({ name: `${c.a + 1}→${c.b + 1} ${Math.round(q / (steps + 1) * 100)}%${mv && N ? ' · pose ' + (j + 1) : ''}`, strokes: mv && N ? freeze(F.morphAt(pairs, q / (steps + 1)), poseT(j)) : U.deep(F.morphAt(pairs, q / (steps + 1))) }));

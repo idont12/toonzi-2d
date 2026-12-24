@@ -996,7 +996,7 @@
       note('Each point shows one layer and hides the others. Drag the knob, key it, or drive it from an interaction. Right-click layers › Controller › Add to the toggle adds several at once.')];
   }
   /** The "Moves" choices: Custom only once the controller has been designed. */
-  const ctypeOptions = o => Object.fromEntries(Object.entries(C.CTYPES).filter(([k]) => k !== 'custom' || (o.ctype === 'custom' && !o.lock && o.points && o.points.length)));
+  const ctypeOptions = o => Object.fromEntries(Object.entries(C.CTYPES).filter(([k]) => o.tlDur && !o.toggle && !o.frameSwitch ? k === 'x' || k === 'y' || k === 'xy' || k === C.motion(o) : k !== 'custom' || (o.ctype === 'custom' && !o.lock && o.points && o.points.length))); // a timeline controller: a line or a box
   /** What the Moves menu shows: a designed controller on a line counts as left–right or up–down. */
   const movesOf = o => { const m = C.motion(o); return m; };
 

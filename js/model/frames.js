@@ -252,22 +252,123 @@
   // the cache key covers where the points are, not only how many: moving a shape on one frame must change its morph
   const sumOf = a => { let t = a.length; for (let i = 0; i < a.length; i++) t = (t * 31 + Math.round(a[i] * 10)) % 1000000007; return t; };
   const cache = new WeakMap(), sig = st => st.map(s => s.pts ? sumOf(s.pts) : s.loops ? s.loops.map(sumOf).join('.') : s.subs ? s.subs.map(b => sumOf(b.p)).join('.') : 0).join('|');
-  /** Can frames a and b morph? Returns the paired strokes (cached), or null (they crossfade). */
-  F.morphPairs = (sa, sb) => {
-    let m = cache.get(sa); if (!m) cache.set(sa, m = new WeakMap()); const key = sig(sa) + ':' + sig(sb), hit = m.get(sb); if (hit && hit.key === key) return hit.pairs;
-    let pairs = null; if (sa.length === sb.length && sa.length) { pairs = sa.map((x, i) => pairOf(x, sb[i])); if (pairs.some(p => !p)) pairs = null; }
-    m.set(sb, { key, pairs }); return pairs;
+  // ---------- smart morph (the default): strokes pair up by where they are and how big (not by their order), closed
+  // loops start at the matching spot, and a part that turned or grew turns and grows as it morphs, keeping its shape on the
+  // way, instead of every point sliding straight to the point with the same number. Layer setting o.morphMode = 'points'
+  // keeps the old way (by order and point number).
+  const ptsOf = a => { const r = []; for (let i = 0; i + 1 < a.length; i += 2) r.push([a[i], a[i + 1]]); return r; }, flat = q => q.flat();
+  const cenOf = a => { let x = 0, y = 0; const n = a.length / 2 || 1; for (let i = 0; i < a.length; i += 2) { x += a[i]; y += a[i + 1]; } return [x / n, y / n]; };
+  /** Fit B onto A with a turn and a size (Procrustes): the turn th, size sc, and how far apart the shapes stay without the turn (r0) and with it (rR), 0 = the same shape. */
+  function fit(A, B) {
+    const ca = cenOf(A), cb = cenOf(B); let aa = 0, bb = 0, sxx = 0, sxy = 0;
+    for (let i = 0; i + 1 < A.length && i + 1 < B.length; i += 2) { const ax = A[i] - ca[0], ay = A[i + 1] - ca[1], bx = B[i] - cb[0], by = B[i + 1] - cb[1]; aa += ax * ax + ay * ay; bb += bx * bx + by * by; sxx += ax * bx + ay * by; sxy += ax * by - ay * bx; }
+    const d = Math.sqrt(aa * bb); if (!(d > 1e-6)) return { ca, cb, th: 0, sc: 1, r0: 0, rR: 0, flat: true };
+    const th = Math.atan2(sxy, sxx); return { ca, cb, th, sc: U.clamp(Math.sqrt(bb / aa), 0.02, 50), r0: 2 - 2 * sxx / d, rR: 2 - 2 * Math.hypot(sxx, sxy) / d };
+  }
+  const turnCost = th => 0.05 * (th / Math.PI) ** 2;
+  /** Turning is worth it only when it keeps the shape a lot better than sliding the points. */
+  const turns = f => !f.flat && Math.abs(f.th) > 0.02 && f.rR + turnCost(f.th) < 0.5 * f.r0 - 0.01;
+  const cyc = (q, r) => q.slice(r).concat(q.slice(0, r));
+  const area = q => q.reduce((t, c, i) => { const d = q[(i + 1) % q.length]; return t + c[0] * d[1] - d[0] * c[1]; }, 0);
+  /** The start of closed loop qb (points, same count as qa) that lines it up best with qa: as it is, or turned if that keeps the shape much better. */
+  function bestStart(qa, qb) {
+    const n = qa.length; if (n < 3) return 0; const ca = cenOf(flat(qa)), cb = cenOf(flat(qb));
+    const A = qa.map(p => [p[0] - ca[0], p[1] - ca[1]]), B = qb.map(p => [p[0] - cb[0], p[1] - cb[1]]); let aa = 0, bb = 0; A.forEach(p => aa += p[0] * p[0] + p[1] * p[1]); B.forEach(p => bb += p[0] * p[0] + p[1] * p[1]);
+    const d = Math.sqrt(aa * bb); if (!(d > 1e-6)) return 0; const step = Math.max(1, Math.floor(n / 96)); // long loops: every few points first, then the ones near the best
+    const score = r => { let sxx = 0, sxy = 0; for (let k = 0; k < n; k += step) { const a = A[k], b = B[(k + r) % n]; sxx += a[0] * b[0] + a[1] * b[1]; sxy += a[0] * b[1] - a[1] * b[0]; } const dd = d / step, th = Math.atan2(sxy, sxx); return { r0: 2 - 2 * sxx / dd, rR: 2 - 2 * Math.hypot(sxx, sxy) / dd + turnCost(th) }; };
+    const pick = rs => { let bN = rs[0], bR = rs[0], vN = Infinity, vR = Infinity; for (const r of rs) { const c = score(r); if (c.r0 < vN) { vN = c.r0; bN = r; } if (c.rR < vR) { vR = c.rR; bR = r; } } return { bN, bR, vN, vR }; };
+    const all = []; for (let r = 0; r < n; r += step) all.push(r); let b = pick(all);
+    if (step > 1) { const near = c => { const r = []; for (let k = -step; k <= step; k++) r.push(((c + k) % n + n) % n); return r; }; const fN = pick(near(b.bN)), fR = pick(near(b.bR)); b = { bN: fN.bN, vN: fN.vN, bR: fR.bR, vR: fR.vR }; }
+    return b.vR < 0.5 * b.vN - 0.01 ? b.bR : b.bN;
+  }
+  /** Open line, or loop? A hand-drawn line that ends where it started counts as a loop. */
+  const closedLine = s => { const p = s.pts, n = p.length; if (n < 8) return false; let L = 0; for (let i = 2; i < n; i += 2) L += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return Math.hypot(p[n - 2] - p[0], p[n - 1] - p[1]) <= Math.max((s.s || 2) * 1.5, L * 0.06); };
+  const ones = () => Array(48).fill(1), rot48 = (w, f) => { const r = Math.round(f * w.length) % w.length; return cyc(w, (r + w.length) % w.length); };
+  /** Resample a hand-drawn loop to n points (no repeat of the first at the end). */
+  const loopPts = (pts, n) => { const p = pts.slice(), m = p.length; if (m >= 4 && Math.hypot(p[m - 2] - p[0], p[m - 1] - p[1]) < 1e-6) p.length = m - 2; return resample(p, n, true); };
+  /** One stroke on each frame, lined up: lists of point arrays A and B (same lengths), extras (widths, closed loops). */
+  function smartPair(x, y) {
+    const k = kind(x); if (k !== kind(y) || k === 'er') return null;
+    if (k === 'l') {
+      const cl = closedLine(x) && closedLine(y), N = U.clamp(Math.round(Math.max(x.pts.length, y.pts.length) / 2), cl ? 12 : 2, 1200);
+      if (cl) { let qa = ptsOf(loopPts(x.pts, N)), qb = ptsOf(loopPts(y.pts, N)), rev = false; if (area(qa) * area(qb) < 0) { qb = qb.reverse(); rev = true; } const r = bestStart(qa, qb); qb = cyc(qb, r);
+        let wb = x.wp || y.wp ? (y.wp || ones()).slice() : null; if (wb) { if (rev) wb.reverse(); wb = rot48(wb, r / N); }
+        return { k, x, y, A: [flat(qa)], B: [flat(qb)], cl: true, wa: x.wp || y.wp ? (x.wp || ones()) : null, wb }; }
+      const A = resample(x.pts, N, false), B = resample(y.pts, N, false), Bv = ptsOf(B).reverse().flat(), f1 = fit(A, B), f2 = fit(A, Bv), sc = f => Math.min(f.r0, f.rR + turnCost(f.th)), rv = sc(f2) < 0.5 * sc(f1) - 0.06; // keep the drawing direction (a turned line turns, even half way round) unless that way round really doesn't fit
+      const wb = x.wp || y.wp ? (y.wp || ones()).slice() : null; if (wb && rv) wb.reverse();
+      return { k, x, y, A: [A], B: [rv ? Bv : B], wa: x.wp || y.wp ? (x.wp || ones()) : null, wb };
+    }
+    if (k === 'f') { if (x.loops.length !== y.loops.length) return null; const A = [], B = [];
+      x.loops.forEach((l, i) => { const N = U.clamp(Math.round(Math.max(l.length, y.loops[i].length) / 2), 12, 1200); let qa = ptsOf(resample(l, N, true)), qb = ptsOf(resample(y.loops[i], N, true)); if (area(qa) * area(qb) < 0) qb = qb.reverse(); qb = cyc(qb, bestStart(qa, qb)); A.push(flat(qa)); B.push(flat(qb)); });
+      return { k, x, y, A, B }; }
+    if (x.subs.length !== y.subs.length || x.subs.some((s, i) => !!s.cl !== !!y.subs[i].cl)) return null;
+    const A = [], B = []; x.subs.forEach((s, i) => { const n = Math.max((s.p.length - 2) / 6, (y.subs[i].p.length - 2) / 6), a = grow(s.p, n); A.push(a); B.push(s.cl ? alignSmart(a, grow(y.subs[i].p, n)) : grow(y.subs[i].p, n)); }); return { k, x, y, A, B };
+  }
+  /** A closed path b turned to start where it lines up best with a (and run the same way round). */
+  function alignSmart(a, b) {
+    const n = (b.length - 2) / 6; if (n < 2) return b; const segs = []; for (let k = 0; k < n; k++) segs.push(b.slice(6 * k, 6 * k + 8));
+    const anchors = p => { const r = []; for (let k = 0; k < n; k++) r.push([p[6 * k], p[6 * k + 1]]); return r; };
+    const qa = anchors(a); let sg = segs; if (area(qa) * area(anchors(b)) < 0) sg = segs.slice().reverse().map(z => [z[6], z[7], z[4], z[5], z[2], z[3], z[0], z[1]]);
+    const best = bestStart(qa, sg.map(z => [z[0], z[1]])), R = sg.slice(best).concat(sg.slice(0, best)), out = [R[0][0], R[0][1]]; R.forEach(z => out.push(z[2], z[3], z[4], z[5], z[6], z[7])); return out;
+  }
+  // a turn-and-size move T, from none (u = 0) to all of it (u = 1)
+  const moveAt = (arr, T, u) => { if (!T) return arr; const c = Math.cos(T.th * u), sn = Math.sin(T.th * u), k = Math.pow(T.sc, u), tx = T.ca[0] + (T.cb[0] - T.ca[0]) * u, ty = T.ca[1] + (T.cb[1] - T.ca[1]) * u, out = new Array(arr.length);
+    for (let i = 0; i + 1 < arr.length; i += 2) { const dx = arr[i] - T.ca[0], dy = arr[i + 1] - T.ca[1]; out[i] = tx + k * (c * dx - sn * dy); out[i + 1] = ty + k * (sn * dx + c * dy); } return out; };
+  const moveBack = (arr, T) => { const c = Math.cos(-T.th), sn = Math.sin(-T.th), k = 1 / T.sc, out = new Array(arr.length);
+    for (let i = 0; i + 1 < arr.length; i += 2) { const dx = arr[i] - T.cb[0], dy = arr[i + 1] - T.cb[1]; out[i] = T.ca[0] + k * (c * dx - sn * dy); out[i + 1] = T.ca[1] + k * (sn * dx + c * dy); } return out; };
+  const turnOf = (A, B) => { const f = fit(A, B); return turns(f) ? { ca: f.ca, cb: f.cb, th: f.th, sc: f.sc } : null; };
+  // where a stroke is and how big, to pair strokes up across frames
+  const boxOf = s => { const all = s.pts || (s.loops ? s.loops.flat() : s.subs ? s.subs.flatMap(b => b.p) : []); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (let i = 0; i + 1 < all.length; i += 2) { x0 = Math.min(x0, all[i]); x1 = Math.max(x1, all[i]); y0 = Math.min(y0, all[i + 1]); y1 = Math.max(y1, all[i + 1]); } return x0 > x1 ? null : { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, r: Math.max(1, Math.hypot(x1 - x0, y1 - y0)) }; };
+  function smartPairs(sa, sb, strict) {
+    if (!sa.length || !sb.length || sa.some(s => s.er) || sb.some(s => s.er)) return null;
+    const ba = sa.map(boxOf), bb = sb.map(boxOf), all = ba.concat(bb).filter(Boolean); if (!all.length) return null;
+    let X0 = Infinity, Y0 = Infinity, X1 = -Infinity, Y1 = -Infinity; all.forEach(b => { X0 = Math.min(X0, b.cx - b.r / 2); X1 = Math.max(X1, b.cx + b.r / 2); Y0 = Math.min(Y0, b.cy - b.r / 2); Y1 = Math.max(Y1, b.cy + b.r / 2); }); const D = Math.max(1, Math.hypot(X1 - X0, Y1 - Y0));
+    const cand = []; sa.forEach((x, i) => sb.forEach((y, j) => { const a = ba[i], b = bb[j]; if (!a || !b || kind(x) !== kind(y)) return; if (kind(x) === 'f' && x.loops.length !== y.loops.length) return; if (kind(x) === 'b' && (x.subs.length !== y.subs.length || x.subs.some((s, t) => !!s.cl !== !!y.subs[t].cl))) return;
+      const c = Math.hypot(a.cx - b.cx, a.cy - b.cy) / D + 0.4 * Math.abs(Math.log(a.r / b.r)) + 0.25 * Math.abs(i / Math.max(1, sa.length - 1) - j / Math.max(1, sb.length - 1)) + (sa.length === sb.length && i === j ? -0.05 : 0); // close by, same size, about the same place in the stack
+      if (c < 1.2) cand.push([c, i, j]); }));
+    cand.sort((p, q) => p[0] - q[0]); const ia = new Map(), jb = new Set(); for (const [, i, j] of cand) if (!ia.has(i) && !jb.has(j)) { ia.set(i, j); jb.add(j); }
+    if (!ia.size || (strict && (ia.size !== sa.length || sa.length !== sb.length))) return null;
+    const pairs = []; for (const [i, j] of ia) { const P = smartPair(sa[i], sb[j]); if (!P) { if (strict) return null; continue; } P.ia = i; P.jb = j; pairs.push(P); }
+    if (!pairs.length) return null; const used = new Set(pairs.map(P => P.jb)), usedA = new Set(pairs.map(P => P.ia));
+    // the whole drawing turned (or grew): it turns as one, about its middle; then each part on its own
+    let G = null; if (pairs.length > 1) { G = turnOf(pairs.flatMap(P => P.A.flat()), pairs.flatMap(P => P.B.flat())); }
+    for (const P of pairs) { let B = P.B; if (G) B = B.map(b => moveBack(b, G)); P.T = turnOf(P.A.flat(), B.flat()); if (P.T) B = B.map(b => moveBack(b, P.T)); P.Bl = B; P.G = G; }
+    const nA = sa.length, nB = sb.length; // strokes only on one frame shrink away or grow in
+    sa.forEach((x, i) => { if (!usedA.has(i) && !strict && kind(x) !== 'er') pairs.push({ gone: true, x, ia: i, jb: (i + 0.5) * nB / nA - 0.5, c: boxOf(x) }); });
+    sb.forEach((y, j) => { if (!used.has(j) && !strict && kind(y) !== 'er') pairs.push({ born: true, y, jb: j, ia: (j + 0.5) * nA / nB - 0.5, c: boxOf(y) }); });
+    pairs.smart = true; return pairs;
+  }
+  const shrink = (s, k, c) => { const r = Object.assign({}, s), sc = a => a.map((v, i) => (i % 2 ? c.cy : c.cx) + (v - (i % 2 ? c.cy : c.cx)) * k);
+    if (s.pts) r.pts = sc(s.pts); if (s.loops) { r.loops = s.loops.map(sc); delete r.seed; delete r.links; } if (s.subs) r.subs = s.subs.map(b => Object.assign({}, b, { p: sc(b.p) })); if (s.s) r.s = s.s * Math.max(0.05, k); return r; };
+  /** Can frames a and b morph? Returns the paired strokes (cached), or null (they crossfade). opt: { mode: 'smart' | 'points', strict: every stroke has a partner (Lottie) }. */
+  F.morphPairs = (sa, sb, opt) => {
+    const mode = opt && opt.mode === 'points' ? 'points' : 'smart', strict = !!(opt && opt.strict);
+    let m = cache.get(sa); if (!m) cache.set(sa, m = new WeakMap()); const key = mode + (strict ? '!' : '') + sig(sa) + ':' + sig(sb); let hit = m.get(sb); if (!hit) m.set(sb, hit = {}); if (key in hit) return hit[key];
+    let pairs = null; if (mode === 'smart') pairs = smartPairs(sa, sb, strict);
+    else if (sa.length === sb.length && sa.length) { pairs = sa.map((x, i) => pairOf(x, sb[i])); if (pairs.some(p => !p)) pairs = null; }
+    for (const k in hit) delete hit[k]; hit[key] = pairs; return pairs;
   };
   const mix = (a, b, u) => a.map((v, i) => v + (b[i] - v) * u), col = (a, b, u) => typeof a === 'string' && typeof b === 'string' && /^#[0-9a-f]{6}$/i.test(a) && /^#[0-9a-f]{6}$/i.test(b) ? U.lerpColor(a, b, u) : (u < 0.5 ? a : b), num = (a, b, u) => typeof a === 'number' && typeof b === 'number' ? a + (b - a) * u : (u < 0.5 ? a : b);
   const pmix = (a, b, u) => a === b ? a : a == null || b == null ? (u < 0.5 ? a : b) : SB.paint ? SB.paint.mix(a, b, u) : col(a, b, u);
   /** The strokes part-way (u) from one frame to the next. */
-  F.morphAt = (pairs, u) => pairs.map(P => {
-    const s = Object.assign({}, u < 0.5 ? P.x : P.y);
-    if (P.k === 'l') { s.pts = mix(P.A, P.B, u); s.s = num(P.x.s, P.y.s, u); s.c = pmix(P.x.c, P.y.c, u); }
-    else if (P.k === 'f') { s.loops = P.A.map((l, i) => mix(l, P.B[i], u)); s.c = pmix(P.x.c, P.y.c, u); delete s.seed; delete s.links; }
-    else { s.subs = P.A.map((p, i) => ({ p: mix(p, P.B[i], u), cl: P.x.subs[i].cl })); s.c = pmix(P.x.c, P.y.c, u); s.fc = pmix(P.x.fc, P.y.fc, u); /* gradients blend too */ s.s = num(P.x.s, P.y.s, u); if (P.x.op != null || P.y.op != null) s.op = num(P.x.op ?? 1, P.y.op ?? 1, u); }
-    return s;
-  });
+  F.morphAt = (pairs, u) => {
+    if (!pairs.smart) return pairs.map(P => {
+      const s = Object.assign({}, u < 0.5 ? P.x : P.y);
+      if (P.k === 'l') { s.pts = mix(P.A, P.B, u); s.s = num(P.x.s, P.y.s, u); s.c = pmix(P.x.c, P.y.c, u); }
+      else if (P.k === 'f') { s.loops = P.A.map((l, i) => mix(l, P.B[i], u)); s.c = pmix(P.x.c, P.y.c, u); delete s.seed; delete s.links; }
+      else { s.subs = P.A.map((p, i) => ({ p: mix(p, P.B[i], u), cl: P.x.subs[i].cl })); s.c = pmix(P.x.c, P.y.c, u); s.fc = pmix(P.x.fc, P.y.fc, u); /* gradients blend too */ s.s = num(P.x.s, P.y.s, u); if (P.x.op != null || P.y.op != null) s.op = num(P.x.op ?? 1, P.y.op ?? 1, u); }
+      return s;
+    });
+    const out = pairs.map(P => {
+      if (P.gone || P.born) { const k = P.gone ? 1 - u : u; return k <= 0.001 || !P.c ? null : { s: shrink(P.gone ? P.x : P.y, k, P.c), ia: P.ia, jb: P.jb }; }
+      const arr = P.A.map((a, i) => moveAt(moveAt(mix(a, P.Bl[i], u), P.T, u), P.G, u)), s = Object.assign({}, u < 0.5 ? P.x : P.y);
+      if (P.k === 'l') { s.pts = P.cl ? arr[0].concat(arr[0].slice(0, 2)) : arr[0]; s.s = num(P.x.s, P.y.s, u); s.c = pmix(P.x.c, P.y.c, u); if (P.wa) s.wp = mix(P.wa, P.wb, u).map(v => Math.round(v * 1000) / 1000); else delete s.wp; }
+      else if (P.k === 'f') { s.loops = arr; s.c = pmix(P.x.c, P.y.c, u); delete s.seed; delete s.links; }
+      else { s.subs = arr.map((p, i) => ({ p, cl: P.x.subs[i].cl })); s.c = pmix(P.x.c, P.y.c, u); s.fc = pmix(P.x.fc, P.y.fc, u); s.s = num(P.x.s, P.y.s, u); if (P.x.op != null || P.y.op != null) s.op = num(P.x.op ?? 1, P.y.op ?? 1, u); }
+      return { s, ia: P.ia, jb: P.jb };
+    }).filter(Boolean);
+    const key = u < 0.5 ? 'ia' : 'jb'; return out.sort((a, b) => a[key] - b[key]).map(e => e.s); // stacked as on the frame it is nearer to
+  };
 
   // ---------- shapes with several frames: each frame keeps its own shape (kind, size, corners, fill, outline)
   // The frame on screen is edited through the layer's own values (so every control works as usual); the other frames

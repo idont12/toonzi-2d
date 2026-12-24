@@ -65,6 +65,21 @@
     else if (t === 'xy' || t === 'custom') { r.x = U.clamp(r.x, rx - W, rx + W); r.y = U.clamp(r.y, ry - H, ry + H); }
     else if (t === 'rot') { const dx = r.x - rx, dy = r.y - ry, d = Math.hypot(dx, dy); let a = d < 1e-6 ? 0 : angOf(dx, dy); if (o.rotLim) a = limAng(o, a); const q = a * Math.PI / 180; r.x = rx + Math.cos(q) * W; r.y = ry + Math.sin(q) * W; } // a dial: on its circle (or the part of it it may turn in)
   });
+  /** Where the knob may be: (x, y) moved inside its box, circle or line (a dial: onto its circle). A free controller stays as it is. */
+  function clampKnob(o, x, y) {
+    const W = RX(o), H = RY(o), rx = o.rx ?? o.x, ry = o.ry ?? o.y, t = motion(o);
+    if (t === 'x') return [U.clamp(x, rx - W, rx + W), ry]; if (t === 'y') return [rx, U.clamp(y, ry - H, ry + H)];
+    if (isCircle(o)) { const dx = (x - rx) / W, dy = (y - ry) / H, d = Math.hypot(dx, dy); return d > 1 ? [rx + dx / d * W, ry + dy / d * H] : [x, y]; }
+    if (t === 'xy' || t === 'custom') return [U.clamp(x, rx - W, rx + W), U.clamp(y, ry - H, ry + H)];
+    if (t === 'rot') { const dx = x - rx, dy = y - ry, d = Math.hypot(dx, dy); let a = d < 1e-6 ? 0 : angOf(dx, dy); if (o.rotLim) a = limAng(o, a); const q = a * Math.PI / 180; return [rx + Math.cos(q) * W, ry + Math.sin(q) * W]; }
+    return [x, y];
+  }
+  // a knob is never saved past its box or line: dragged past the end, it stays at the end, so it answers at once when dragged back
+  // (a dial and a free controller are not changed here: a dial's angle is its value wherever the knob is dragged)
+  TR.knobClamp = (o, id, v) => {
+    const t = motion(o), ed = S.project.ctlEdit; if (t === 'free' || t === 'rot' || (ed && ed.cid === o.id) || typeof v !== 'number') return v;
+    const lt = tree.localTime(o), r = clampKnob(o, id === 'x' ? v : TR.value(o, 'x', lt), id === 'y' ? v : TR.value(o, 'y', lt)); return U.r1(id === 'x' ? r[0] : r[1]);
+  };
   /** Controller value at main time T: u, v from -1 to 1. */
   function value(c, T) { const k = TR.transform(c, ltAt(c, T)); return [U.clamp((k.x - (c.rx ?? c.x)) / RX(c), -1, 1), U.clamp((k.y - (c.ry ?? c.y)) / RY(c), -1, 1)]; }
   function make(near) {
@@ -492,8 +507,57 @@
   //  the points are laid out again in the new shape in the same order, the poses stay on their points, and the knob (and its
   //  keyframes) go to the same place between the same two points.
   const DEF_NAME = /^(Top|Left|Center|Right|Bottom|Up|Down|(Right|Down|Left|Up) \d+°|\d+(\.\d+)?°|Point \d+)$/;
+  /** A timeline controller changes between a line and a box: it gets the usual points of its new shape (a box: top, left,
+      center, right, bottom; points it lacked are added), the poses and its timelines go along, and the knob keeps its place.
+      A line's points follow their order onto the other line; a box keeps the ones on the new line. Nothing is thrown away:
+      poses and a timeline the new shape has no place for wait (L.statesOff, L.tracksOff) until it gets one again. */
+  function reshapeTl(c, from, to) {
+    const P0 = slotsFor(c).map(p => Object.assign({}, p)), rx = c.rx ?? c.x, ry = c.ry ?? c.y, RX0 = RX(c), RY0 = RY(c);
+    const lineOf = m => m === 'x' || m === 'y', axV = (m, p) => m === 'y' ? p.v : p.u; // place along a line, -1 … 1
+    const NEW = (to === 'x' ? ['left', 'center', 'right'] : to === 'y' ? ['top', 'center', 'bottom'] : ['top', 'left', 'center', 'right', 'bottom']).map(k => ({ k, u: SLOTS[k][0], v: SLOTS[k][1], name: SLOTS[k][2] }));
+    /** Where an old point (u, v) goes: [u, v] in the new shape, or null (no place for it). */
+    const moveUV = p => {
+      if (lineOf(from) && lineOf(to)) { const w = axV(from, p); return to === 'x' ? [w, 0] : [0, w]; }
+      if (lineOf(from)) { const w = axV(from, p); return from === 'x' ? [w, 0] : [0, w]; } // a line into a box: on the box's line of the same way
+      if (to === 'x') return Math.abs(p.v) < 0.05 ? [p.u, 0] : null; if (to === 'y') return Math.abs(p.u) < 0.05 ? [0, p.v] : null;
+      return [p.u, p.v];
+    };
+    // which old point becomes which new one (nearest, each once)
+    const map = {}; const used = new Set();
+    P0.map(p => ({ p, q: moveUV(p) })).filter(e => e.q).forEach(({ p, q }) => { const n = NEW.filter(x => !used.has(x.k)).sort((a, b) => Math.hypot(a.u - q[0], a.v - q[1]) - Math.hypot(b.u - q[0], b.v - q[1]))[0]; if (n && Math.hypot(n.u - q[0], n.v - q[1]) < 0.6) { map[p.k] = n; used.add(n.k); } });
+    // the knob and its keyframes keep their place along the timeline
+    const kx = c.tracks && c.tracks.x, ky = c.tracks && c.tracks.y, times = [...new Set([...(kx || []), ...(ky || [])].map(k => k.t))].sort((a, b) => a - b);
+    const ek = t => { const k = (kx || []).find(q => Math.abs(q.t - t) < 1e-6) || (ky || []).find(q => Math.abs(q.t - t) < 1e-6); return k ? k.e : 'smooth'; };
+    const uvAt = (x, y) => ({ u: U.clamp((x - rx) / RX0, -1, 1), v: U.clamp((y - ry) / RY0, -1, 1) });
+    const keyed = times.map(t => ({ t, e: ek(t), uv: uvAt(TR.value(c, 'x', t), TR.value(c, 'y', t)) })), base = uvAt(c.x ?? rx, c.y ?? ry);
+    const knob = p => { const q = lineOf(from) && lineOf(to) || lineOf(from) ? moveUV(p) : to === 'x' ? [p.u, 0] : to === 'y' ? [0, p.v] : [p.u, p.v]; return q; };
+    // the timelines: a line's one goes on the box's line of the same way; a box keeps the one of the line it becomes
+    const sizeX = from === 'y' ? RY0 : RX0, sizeY = from === 'x' ? RX0 : RY0;
+    tree.all().forEach(o => (o.drv || []).forEach(L => { if (L.ctrl !== c.id || !L.tl) return; const off = L.tracksOff || {};
+      if (from === 'y' && to === 'xy') { L.tracksY = L.tracks || {}; L.tracks = off.x || {}; delete off.x; }
+      else if (from === 'x' && to === 'xy') { L.tracksY = off.y || L.tracksY || {}; delete off.y; }
+      else if (from === 'xy' && to === 'x') { if (L.tracksY && Object.keys(L.tracksY).length) off.y = L.tracksY; delete L.tracksY; }
+      else if (from === 'xy' && to === 'y') { if (L.tracks && Object.keys(L.tracks).length) off.x = L.tracks; L.tracks = L.tracksY || {}; delete L.tracksY; }
+      if (Object.keys(off).length) L.tracksOff = off; else delete L.tracksOff; }));
+    if (from === 'y' && to === 'xy') { c.tlDurY = c.tlDur || 1; c.tlDur = c.tlDurOff || 1; delete c.tlDurOff; }
+    else if (from === 'x' && to === 'xy') { c.tlDurY = c.tlDurY || 1; }
+    else if (from === 'xy' && to === 'y') { c.tlDurOff = c.tlDur; c.tlDur = c.tlDurY || 1; }
+    // the new shape: a plain line or box (its points are the usual ones)
+    c.ctype = to; delete c.lock; delete c.cshape; delete c.points; c.rw = U.r1(sizeX); c.rh = U.r1(sizeY); if (to === 'x' && from === 'y') c.rw = U.r1(RY0); if (to === 'y' && from === 'x') c.rh = U.r1(RX0); c.range = Math.max(RX(c), RY(c));
+    const put = uv => { const q = knob(uv); return [U.r1(rx + q[0] * RX(c)), U.r1(ry + q[1] * RY(c))]; };
+    if (keyed.length) { c.tracks.x = keyed.map(k => ({ t: k.t, v: put(k.uv)[0], e: k.e })); c.tracks.y = keyed.map(k => ({ t: k.t, v: put(k.uv)[1], e: k.e })); }
+    [c.x, c.y] = put(base); delete c._live;
+    // poses on points: onto their new point; the rest wait for a shape that has a place for them
+    tree.all().forEach(o => (o.drv || []).forEach(L => { if (L.ctrl !== c.id || L.tl) return; const keep = [], off = L.statesOff || [];
+      L.states.forEach(st => { const old = P0.find(p => p.k === st.slot) || P0.slice().sort((a, b) => Math.hypot(a.u - st.u, a.v - st.v) - Math.hypot(b.u - st.u, b.v - st.v))[0], n = old && map[old.k];
+        if (n && !keep.some(x => x.slot === n.k)) keep.push(Object.assign(st, { slot: n.k, u: n.u, v: n.v })); else off.push(st); });
+      NEW.forEach(n => { if (keep.some(x => x.slot === n.k)) return; const i = off.findIndex(x => x.slot === n.k); if (i >= 0) keep.push(Object.assign(off.splice(i, 1)[0], { u: n.u, v: n.v })); });
+      L.states = keep; if (off.length) L.statesOff = off; else delete L.statesOff; L._rbf = null; }));
+    return true;
+  }
   function reshape(c, to) {
     const from = motion(c); if (from === to || !c) return false;
+    if (c.tlDur && !c.toggle && !c.frameSwitch && (to === 'x' || to === 'y' || to === 'xy')) return reshapeTl(c, from, to);
     if (to === 'free') { c.ctype = 'free'; return true; }
     const P0 = slotsFor(c).map(p => Object.assign({}, p)), n = P0.length; if (!n) { c.ctype = to; return true; }
     const key = p => from === 'rot' ? angOf(p.u, p.v) : from === 'x' ? p.u : from === 'y' ? p.v : p.u + p.v * 1e-3, ord = P0.slice().sort((a, b) => key(a) - key(b));
@@ -530,5 +594,5 @@
       L._rbf = null; }));
     return true;
   }
-  SB.controls = { reshape, layoutPoint, limAng, limSpan, angOf, rotPoint, ROT_DEF, tlEdit, tlDone, tlUsers, makeTl, along, tlAxes, isBoxTl, tlProps, overrides, setGrab, ctrlOn, frameMorph, targetAt, activeSpans, setActive, CTYPES, SLOTS, CONS, RX, RY, motion, varying, slotsFor, slotOf, isCircle, stateOf, stateProps, value, make, stateVals, driven, drive, enterSlot, saveSlot, cancelSlot, enterMulti, saveMulti, unlink, linksOf, changedOthers, clearSlot, eyesFollow, driveWithNew, captureRest, addConstraint, constrainAll, usersOf, lockedProps };
+  SB.controls = { clampKnob, reshape, layoutPoint, limAng, limSpan, angOf, rotPoint, ROT_DEF, tlEdit, tlDone, tlUsers, makeTl, along, tlAxes, isBoxTl, tlProps, overrides, setGrab, ctrlOn, frameMorph, targetAt, activeSpans, setActive, CTYPES, SLOTS, CONS, RX, RY, motion, varying, slotsFor, slotOf, isCircle, stateOf, stateProps, value, make, stateVals, driven, drive, enterSlot, saveSlot, cancelSlot, enterMulti, saveMulti, unlink, linksOf, changedOthers, clearSlot, eyesFollow, driveWithNew, captureRest, addConstraint, constrainAll, usersOf, lockedProps };
 })(window.SB);

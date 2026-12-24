@@ -54,7 +54,7 @@
   function vectorItems(info, warn) {
     const { o, v, fi } = info, def = SB.types.get(o.type); let fr = o.frames[fi] || o.frames[0] || { strokes: [] };
     // morphing frames: the lines as they morph, and after it in the same resampled form, so each frame keeps one point count (Lottie animates the paths)
-    if (o.type === 'draw' && !info.fadeOnly) { const lib = o.play === 'library', chg = (lib || (o.morph && o.morph.mode === 'morph')) && SB.frames.change(o, info.lt, !lib), pairs = chg && chg.mode === 'morph' && SB.frames.morphPairs((o.frames[chg.a] || { strokes: [] }).strokes, (o.frames[chg.b] || fr).strokes); if (pairs) fr = { strokes: SB.frames.morphAt(pairs, chg.u) }; }
+    if (o.type === 'draw' && !info.fadeOnly) { const lib = o.play === 'library', chg = (lib || (o.morph && o.morph.mode === 'morph')) && SB.frames.change(o, info.lt, !lib), pairs = chg && chg.mode === 'morph' && SB.frames.morphPairs((o.frames[chg.a] || { strokes: [] }).strokes, (o.frames[chg.b] || fr).strokes, { mode: o.morphMode, strict: true }); if (pairs) fr = { strokes: SB.frames.morphAt(pairs, chg.u) }; }
     const bent = !!(o.bind && o.bind.mode === 'deform' && SB.scene.deformer); // bending layers are always point lists, so every frame has the same points
     const bones = bent ? SB.scene.deformer(o, info.T, info.M, new DOMMatrix()) || ((x, y) => [x, y]) : null;
     // bending with a warp (grid, sphere, line): its paths become point lists, moved where the warp puts them each frame
@@ -109,7 +109,7 @@
         const o = info.o; let nd = nodes.get(o.id); if (!nd) nodes.set(o.id, nd = { o, parent: info.parent, order: order++, M: [], a: [], fi: [], geo: {}, pics: {}, picAt: [] });
         nd.M[i] = info.M; nd.a[i] = info.alpha; nd.fi[i] = info.fi;
         if (o.type === 'draw' && o.frames.length > 1) { // crossfades: frames that change without morphing (a fade setting, or lines that don't match)
-          const c = SB.frames.change(o, info.lt), fades = c && (c.mode === 'fade' || !SB.frames.morphPairs((o.frames[c.a] || { strokes: [] }).strokes, (o.frames[c.b] || { strokes: [] }).strokes));
+          const c = SB.frames.change(o, info.lt), fades = c && (c.mode === 'fade' || !SB.frames.morphPairs((o.frames[c.a] || { strokes: [] }).strokes, (o.frames[c.b] || { strokes: [] }).strokes, { mode: o.morphMode, strict: true }));
           if (fades) { (nd.fade = nd.fade || [])[i] = c; if (info.visible) { const keep = info.fi; info.fadeOnly = true; for (const f of [c.a, c.b]) if (f !== keep) { info.fi = f; (nd.geo[f] = nd.geo[f] || [])[i] = vectorItems(info, warn); } info.fi = keep; } }
         }
         if (o.type === 'draw' || o.type === 'shape') { if (info.visible) (nd.geo[info.fi] = nd.geo[info.fi] || [])[i] = vectorItems(info, warn); }

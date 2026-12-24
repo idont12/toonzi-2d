@@ -136,6 +136,7 @@
           press the keyframe button (K), which keeps it, or move the playhead, which drops it. */
     set(o, id, v) {
       if (T.symRedirect) { const g = T.symRedirect(o, id); if (g) return T.set(g, 'ov:' + (o.link || o.id) + ':' + id, v); } // inside a symbol, from outside: on its copy
+      if (o.type === 'null' && (id === 'x' || id === 'y') && T.knobClamp) v = T.knobClamp(o, id, v); // a controller's knob stays inside its box or line
       const lt = SB.tree.localTime(o);
       if (!T.animated(o, id)) { if (S.autoKey && !T.noAuto && !S.poseLink && SB.tree.inRange && SB.tree.inRange(o)) { T.startKey(o, id, lt); T.put(o, id, lt, v); return; } T.setBase(o, id, v); SB.bump(); return; }
       if (S.autoKey || T.keyAt(o.tracks[id], lt)) { if (S.autoKey) T.startKey(o, id, lt); T.put(o, id, lt, v); return; }

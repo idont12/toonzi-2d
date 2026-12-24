@@ -51,7 +51,9 @@
     const G = [], P = (id, label) => ({ id, label }), def = SB.types.get(o.type);
     if (def.visual) G.push({ title: 'Transform', props: [P('vis', 'Shown'), P('x', 'X'), P('y', 'Y'), P('scale', 'Scale %'), P('scx', 'Stretch W %'), P('scy', 'Stretch H %'), P('rot', 'Rotation'), P('opacity', 'Opacity %'), P('ax', 'Origin X'), P('ay', 'Origin Y')] });
     if (def.frames && o.frames.length > 1 && o.play === 'library') G.push({ title: 'Frames', props: [P('frame', 'Frame shown')] });
-    const own = def.props ? def.props(o) : []; if (own.length) G.push({ title: def.label, props: own.map(([id, l]) => P(id, l)) });
+    if (o.type === 'null') { const m = SB.controls ? SB.controls.motion(o) : 'xy'; // a controller: where its knob is (the keys that move it), whatever kind it is
+      G.push({ title: 'Controller', key: 'ctrl', props: [m !== 'y' && P('x', m === 'rot' ? 'Knob X (turn)' : 'Knob X'), m !== 'x' && P('y', m === 'rot' ? 'Knob Y (turn)' : 'Knob Y'), P('ctrl:on', 'On')].filter(Boolean) }); }
+    const own = o.type === 'null' ? [] : def.props ? def.props(o) : []; if (own.length) G.push({ title: def.label, props: own.map(([id, l]) => P(id, l)) });
     for (const e of o.effects || []) { const d = SB.effects.get(e.type); if (!d) continue; G.push({ title: d.label, key: 'fx:' + e.id, props: [P(`fx:${e.id}:on`, 'On')].concat(Object.entries(d.params).filter(([k, p]) => k !== 'dir' && p.ui !== 'curves' && p.ui !== 'levels').map(([k, p]) => P(`fx:${e.id}:${k}`, p.group ? `${p.group}: ${p.label}` : p.label))) }); }
     for (const extra of SB.timeline.extraGroups) { const g = extra(o); if (g) G.push(g); }
     return G;
@@ -530,12 +532,12 @@
       (d.rows || [d.row]).forEach(r => { r.classList.remove('dragging'); r.style.transform = ''; r.style.position = ''; r.style.zIndex = ''; });
       if (d.moved) { const t = dropTarget(e, d.o, d.list); clearMarks(); if (t) { moveRows(d.list || [d.o], t); SB.commit(); } else render(); return; }
       const now = performance.now();
-      if (lastHead.id === d.o.id && now - lastHead.t < 380 && d.o.id === S.sel) { lastHead = { id: null, t: 0 }; return d.o.seq && !e.target.closest('.nm') ? tree.enter(d.o) : rename(d.o); }
+      if (lastHead.id === d.o.id && now - lastHead.t < 380 && d.o.id === S.sel) { lastHead = { id: null, t: 0 }; return d.o.seq && !e.target.closest('.nm') ? tree.enter(d.o) : d.o.type === 'null' && d.o.tlDur && !d.o.toggle && !d.o.frameSwitch && SB.controls && !e.target.closest('.nm') ? SB.controls.tlEdit(d.o) : rename(d.o); }
       lastHead = { id: d.o.id, t: now }; if (d.o.id !== S.sel || S.multi.size > 1) tree.select([d.o.id]); return;
     }
     if (d.kind === 'clip' && d.moved) { if (d.need && SB.symbols) SB.symbols.shifted(d.o, d.need); return SB.commit(); }
     if (d.kind === 'clip') { // double-click a clip: open a shot, fold a group (done here because the row redraws between clicks)
-      const now = performance.now(); if (lastClip.id === d.o.id && now - lastClip.t < 400) { lastClip = { id: null, t: 0 }; if (d.o.seq) return tree.enter(d.o); if (d.o.type === 'group') { d.o.collapsed = !d.o.collapsed; return SB.commit(); } if (d.o.type === 'text') return SB.textEdit.start(d.o); return; }
+      const now = performance.now(); if (lastClip.id === d.o.id && now - lastClip.t < 400) { lastClip = { id: null, t: 0 }; if (d.o.seq) return tree.enter(d.o); if (d.o.type === 'null' && d.o.tlDur && !d.o.toggle && !d.o.frameSwitch && SB.controls) return SB.controls.tlEdit(d.o); /* a timeline controller: open its timeline */ if (d.o.type === 'group') { d.o.collapsed = !d.o.collapsed; return SB.commit(); } if (d.o.type === 'text') return SB.textEdit.start(d.o); return; }
       lastClip = { id: d.o.id, t: now };
     }
   }
